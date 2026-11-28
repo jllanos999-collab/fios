@@ -24,21 +24,55 @@ jobs:
           java-version: 21
       - name: Preparar la web
         run: |
-          mkdir -p www assets
+          mkdir -p www
           cp ../index.html www/index.html
           cp ../privacy.html www/privacy.html || true
-          cp icon.png assets/icon-only.png 2>/dev/null || cp ../icon.png assets/icon-only.png 2>/dev/null || true
+          if [ ! -f icon.png ] && [ ! -f ../icon.png ]; then echo "FALTA icon.png (debe estar en la carpeta app)"; exit 1; fi
       - name: Instalar dependencias
         run: npm install
       - name: Crear proyecto Android
         run: |
           npx cap add android
           npx cap sync android
-      - name: Iconos (si falla, usa el icono por defecto)
-        continue-on-error: true
+      - name: Bloquear modo vertical
         run: |
-          npm install --no-save @capacitor/assets
-          npx capacitor-assets generate --android --iconBackgroundColor '#050a1c' --iconBackgroundColorDark '#050a1c'
+          python3 - <<'PY'
+          import re
+          f='android/app/src/main/AndroidManifest.xml'
+          t=open(f,encoding='utf8').read()
+          if 'screenOrientation' not in t:
+              t=re.sub(r'<activity\b','<activity android:screenOrientation="portrait"',t,count=1)
+              open(f,'w',encoding='utf8').write(t)
+          print('orientacion vertical:', 'screenOrientation="portrait"' in open(f,encoding='utf8').read())
+          PY
+      - name: Aplicar icono de Fi.OS
+        run: |
+          python3 -m pip install pillow --break-system-packages || python3 -m pip install pillow
+          python3 - <<'PY'
+          import os,glob
+          from PIL import Image,ImageDraw
+          src=Image.open('icon.png' if os.path.exists('icon.png') else '../icon.png').convert('RGBA')
+          res='android/app/src/main/res'
+          for d,(s,f) in {'mdpi':(48,108),'hdpi':(72,162),'xhdpi':(96,216),'xxhdpi':(144,324),'xxxhdpi':(192,432)}.items():
+              dd=res+'/mipmap-'+d
+              os.makedirs(dd,exist_ok=True)
+              a=src.resize((s,s),Image.LANCZOS)
+              a.save(dd+'/ic_launcher.png')
+              m=Image.new('L',(s,s),0)
+              ImageDraw.Draw(m).ellipse((0,0,s-1,s-1),fill=255)
+              r=a.copy()
+              r.putalpha(m)
+              r.save(dd+'/ic_launcher_round.png')
+              src.resize((f,f),Image.LANCZOS).save(dd+'/ic_launcher_foreground.png')
+          for x in glob.glob(res+'/drawable*/ic_launcher_foreground.xml'):
+              os.remove(x)
+          os.makedirs(res+'/values',exist_ok=True)
+          open(res+'/values/ic_launcher_background.xml','w').write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#050A1C</color>\n</resources>\n')
+          os.makedirs(res+'/mipmap-anydpi-v26',exist_ok=True)
+          for n in ('ic_launcher','ic_launcher_round'):
+              open(res+'/mipmap-anydpi-v26/'+n+'.xml','w').write('<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/ic_launcher_background"/>\n    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n</adaptive-icon>\n')
+          print('Icono de Fi.OS aplicado')
+          PY
       - name: Compilar APK
         working-directory: app/android
         run: |
