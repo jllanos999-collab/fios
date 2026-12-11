@@ -1,23 +1,35 @@
 # Fi.OS · demo de simulación financiera
 
-| Archivo | Qué es |
+| Ruta | Qué es |
 |---|---|
-| `index.html` | La app completa (web + APK vía Capacitor). |
-| `beta.html` | Registro web del Programa Fundadores Beta (acuerdo + firma). |
+| `index.html` | La app (web + APK de testers vía Capacitor). |
+| `beta.html` | Solicitud de acceso al Programa Fundadores Beta (acuerdo + firma). |
 | `privacy.html` | Política de privacidad de la demo. |
-| `worker.js` + `wrangler.jsonc` | Servidor intermedio en Cloudflare: Fia (Gemini) y API del programa beta (`/beta/*`). |
-| `schema.sql` | Esquema de la base D1 `fios-beta`. |
-| `app/` | Configuración de Capacitor e icono; `.github/workflows/apk.yml` compila el APK. |
+| `admin/index.html` | Panel admin web: revisar solicitudes, aprobar, generar IDs y enviarlos. |
+| `admin-apk/` | APK privado de analíticas (métricas de testers + análisis con Gemini). |
+| `worker.js` + `wrangler.jsonc` | Servidor en Cloudflare: Fia (Gemini con respaldo de modelos), API de la beta y análisis del panel. |
+| `supabase/schema.sql` | Base de datos en Supabase (tablas, seguridad y funciones). |
+| `app/` | Configuración de Capacitor e icono del APK de testers. |
+| `docs/` | Guías paso a paso (Supabase y publicación). |
 
-## Puesta en marcha del programa beta
+## Flujo de la beta
 
-1. Crear la base D1: `npx wrangler d1 create fios-beta` y pegar su ID en `wrangler.jsonc` (`PEGA_AQUI_EL_ID`).
-2. Crear las tablas: `npx wrangler d1 execute fios-beta --remote --file=schema.sql`.
-3. Secretos del Worker: `GEMINI_API_KEY` (obligatorio), `GEMINI_API_KEY_PRO` (opcional), `ADMIN_KEY` (para `/beta/report?k=...`).
-4. Variables: `ALLOWED_ORIGIN` con la URL de GitHub Pages **y** `https://localhost` (origen del APK), separadas por coma; `APK_URL` con el enlace de descarga; `MAX_FOUNDERS` y `BETA_OPEN` ya vienen en `wrangler.jsonc`.
-5. Desplegar: `npx wrangler deploy`.
+1. La persona envía su solicitud en `beta.html` → queda **pendiente** en Supabase.
+2. El admin entra a `admin/` y la **aprueba**: se genera el ID `FND-XXXXXX` y un mensaje listo para WhatsApp o correo con el enlace del APK.
+3. El tester instala el APK, escribe su ID y la app envía su uso al Worker → Supabase.
+4. El APK de analíticas muestra las métricas; el botón *Analizar con Gemini* pide conclusiones al Worker, que verifica que quien pregunta es admin.
 
-Reporte de validación: `https://<worker>/beta/report?k=<ADMIN_KEY>` (imprimible como PDF).
+## Publicación automática (GitHub Actions)
+
+- `apk.yml`: APK de testers → GitHub Releases (`FiOS-demo.apk`).
+- `apk-admin.yml`: APK de analíticas → solo como *artifact* privado de la ejecución.
+- `deploy-worker.yml`: publica `worker.js` en Cloudflare al cambiar en `main` (requiere los secretos `CLOUDFLARE_API_TOKEN` y `CLOUDFLARE_ACCOUNT_ID`).
+
+## Secretos del Worker (Cloudflare → Settings → Variables and Secrets)
+
+`GEMINI_API_KEY`, `GEMINI_API_KEY_PRO` (opcional), `GEMINI_API_KEY_ADMIN`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `ALLOWED_ORIGIN` (`https://jllanos999-collab.github.io,https://localhost`).
+
+Diagnóstico: `https://fios.manueljllanos999.workers.dev/models` muestra qué modelo real usa cada nombre y si Supabase está conectado.
 
 ## Versionado del acuerdo
 

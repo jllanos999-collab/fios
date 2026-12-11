@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#050a1c"><title>Fi.OS · Panel de administración</title>
+<style>
+:root{--bg:#050a1c;--c1:#0a1736;--c2:#10245a;--bd:#1f3f9a;--ac:#2f6bff;--tx:#fff;--mu:#8fa3c7;--ok:#2ecc71;--ko:#ff5a6e;--wa:#ffcc33}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+body{font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--tx);min-height:100vh;padding:calc(env(safe-area-inset-top,0px) + 14px) 14px 40px}
+main{max-width:760px;margin:0 auto}h1{font-size:22px}h2{font-size:16px;margin:18px 0 8px}.mu{color:var(--mu);font-size:13px}a{color:#9ec1ff}
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}.logo{display:flex;align-items:center;gap:10px;font-weight:800}.lg{width:34px;height:34px;border-radius:10px;background:linear-gradient(145deg,#16356b,#0a1a3a);border:1px solid var(--bd);display:grid;place-items:center;font-size:14px}
+.card{background:linear-gradient(160deg,var(--c2),var(--c1));border:1px solid var(--bd);border-radius:16px;padding:14px;margin:10px 0}
+.btn{display:inline-block;background:var(--ac);color:#fff;border:0;border-radius:12px;padding:11px 14px;font:inherit;font-weight:700;cursor:pointer;text-decoration:none;text-align:center}.btn.s{background:var(--c2);border:1px solid var(--bd)}.btn.ko{background:#5a1020;border:1px solid var(--ko)}.btn.okb{background:#145c34;border:1px solid var(--ok)}.btn.w{width:100%;margin-top:10px}.btn:disabled{opacity:.5}
+input,textarea,select{width:100%;background:#071226;border:1px solid var(--bd);color:#fff;border-radius:12px;padding:12px;font:inherit;margin:6px 0 10px}textarea{min-height:120px}label{font-size:13px;color:var(--mu)}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin:6px 0}.tabs button{background:var(--c1);border:1px solid var(--bd);color:var(--mu);border-radius:20px;padding:8px 14px;white-space:nowrap;font:inherit;cursor:pointer}.tabs .on{background:var(--ac);color:#fff;border-color:var(--ac)}
+.kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}.kp div{background:var(--c1);border:1px solid var(--bd);border-radius:12px;padding:10px}.kp b{display:block;font-size:22px}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.st{font-size:12px;border-radius:20px;padding:3px 10px;white-space:nowrap}.st.pendiente{background:#3a2a0a;color:var(--wa)}.st.aprobada{background:#0d3a22;color:var(--ok)}.st.rechazada{background:#3a0d16;color:var(--ko)}
+.id{font:700 18px/1.2 ui-monospace,Menlo,monospace;letter-spacing:2px;color:#ffe28a}
+.err{color:var(--ko);font-size:14px;min-height:20px;margin-top:6px}.dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:13px;margin-top:8px}.dl span:nth-child(odd){color:var(--mu)}
+.sh{position:fixed;inset:0;background:#000b;z-index:9;display:flex;align-items:flex-end;justify-content:center}.sh>div{background:var(--bg);border:1px solid var(--bd);border-radius:20px 20px 0 0;width:100%;max-width:640px;max-height:90vh;overflow:auto;padding:18px}
+.toast{position:fixed;left:50%;top:16px;transform:translateX(-50%);background:var(--c2);border:1px solid var(--bd);padding:10px 16px;border-radius:12px;z-index:20;max-width:90vw}
+img.sig{background:#fff;border-radius:8px;max-width:100%;margin-top:6px}
+</style></head><body><main id="m"></main>
+<script>
+/* ===== Configuración: datos públicos del proyecto (no son secretos) ===== */
+const SB_URL='https://bjjobvogxlnjurcvznpp.supabase.co';
+const SB_KEY='sb_publishable_oczVg8f6XoTYK7T7hED2qQ_khXvDMhw';
+const APK_DEFAULT='https://github.com/jllanos999-collab/fios/releases/latest/download/FiOS-demo.apk';
+const SKEY='fios_admin_session';
+
+const $=id=>document.getElementById(id),M=$('m');
+const esc=x=>String(x==null?'':x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fdt=x=>x?new Date(x).toLocaleString('es-DO',{dateStyle:'medium',timeStyle:'short'}):'—';
+const toast=t=>{const e=document.createElement('div');e.className='toast';e.textContent=t;document.body.appendChild(e);setTimeout(()=>e.remove(),3200)};
+const shut=()=>document.querySelectorAll('.sh').forEach(x=>x.remove());
+const sheet=h=>{shut();const e=document.createElement('div');e.className='sh';e.innerHTML='<div>'+h+'</div>';e.onclick=ev=>{if(ev.target===e)shut()};document.body.appendChild(e)};
+let SES=(()=>{try{return JSON.parse(localStorage.getItem(SKEY)||'null')}catch(e){return null}})(),ROWS=[],CFG={},TAB='pendiente',Q='';
+
+/* ===== Sesión (Supabase Auth) ===== */
+async function auth(body,grant){const r=await fetch(SB_URL+'/auth/v1/token?grant_type='+grant,{method:'POST',headers:{apikey:SB_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error_description||j.msg||j.error||('HTTP '+r.status));SES={at:j.access_token,rt:j.refresh_token,exp:Date.now()+(j.expires_in||3600)*1000,email:(j.user||{}).email||''};localStorage.setItem(SKEY,JSON.stringify(SES));return SES}
+async function token(){if(!SES)throw new Error('login');if(Date.now()>SES.exp-60000){try{await auth({refresh_token:SES.rt},'refresh_token')}catch(e){logout();throw new Error('login')}}return SES.at}
+async function api(path,{method='GET',body,prefer}={}){const h={apikey:SB_KEY,Authorization:'Bearer '+await token(),'Content-Type':'application/json'};if(prefer)h.Prefer=prefer;const r=await fetch(SB_URL+'/rest/v1/'+path,{method,headers:h,body:body===undefined?undefined:JSON.stringify(body)});const t=await r.text();let j=null;try{j=t?JSON.parse(t):null}catch(e){}if(r.status==401){logout();throw new Error('login')}if(!r.ok)throw new Error((j&&(j.message||j.hint))||('HTTP '+r.status));return j}
+function logout(){SES=null;localStorage.removeItem(SKEY);login()}
+
+function login(msg){M.innerHTML='<div class="logo" style="margin:30px 0 18px"><div class="lg">Fi</div><span>Fi.OS · Administración</span></div><div class="card"><h1>Iniciar sesión</h1><p class="mu" style="margin:4px 0 12px">Solo para administradores del Programa Fundadores Beta.</p><label>Correo</label><input id="le" type="email" autocomplete="username" value="financer.fios@gmail.com"><label>Contraseña</label><input id="lp" type="password" autocomplete="current-password"><div class="err" id="er">'+esc(msg||'')+'</div><button class="btn w" id="lb">Entrar</button></div>';
+ const go=async()=>{const b=$('lb');b.disabled=true;b.textContent='Entrando…';try{await auth({email:$('le').value.trim(),password:$('lp').value},'password');boot()}catch(e){$('er').textContent=/invalid/i.test(e.message)?'Correo o contraseña incorrectos.':'No se pudo iniciar sesión: '+e.message;b.disabled=false;b.textContent='Entrar'}};
+ $('lb').onclick=go;$('lp').onkeydown=e=>{if(e.key=='Enter')go()}}
+
+async function boot(){M.innerHTML='<p class="mu" style="margin-top:40px;text-align:center">Cargando…</p>';
+ try{if(!(await api('rpc/es_admin',{method:'POST',body:{}}))){M.innerHTML='<div class="card"><h1>Sin permiso</h1><p class="mu">La cuenta '+esc(SES.email)+' no es administradora. Agrega su correo a la tabla <b>admins</b> en Supabase.</p><button class="btn w s" onclick="logout()">Cerrar sesión</button></div>';return}
+  await load()}catch(e){if(e.message!='login')M.innerHTML='<div class="card"><h1>Error</h1><p class="mu">'+esc(e.message)+'</p><button class="btn w" onclick="boot()">Reintentar</button></div>'}}
+async function load(){const [rows,cfg]=await Promise.all([api('solicitudes?select=n,creado,estado,founder_id,numero,aprobado,revisado_por,notas,nombre,email,telefono,ciudad,dispositivo,motivo,agree_v,recibo,pais,vinculado,ultima_vez&order=creado.desc'),api('config?select=clave,valor')]);ROWS=rows||[];CFG={};(cfg||[]).forEach(r=>CFG[r.clave]=r.valor);draw()}
+
+/* ===== Pantalla principal ===== */
+function draw(){const c=k=>ROWS.filter(r=>r.estado==k).length,ap=c('aprobada'),max=+CFG.max_fundadores||30,open=CFG.registro_abierto!='0';
+ const list=ROWS.filter(r=>(TAB=='todas'||r.estado==TAB)&&(!Q||(r.nombre+' '+r.email+' '+(r.founder_id||'')+' '+(r.telefono||'')).toLowerCase().includes(Q.toLowerCase())));
+ M.innerHTML='<div class="top"><div class="logo"><div class="lg">Fi</div><span>Administración</span></div><span><button class="btn s" onclick="load().then(()=>toast(\'Actualizado\'))">↻</button> <button class="btn s" onclick="logout()">Salir</button></span></div>'+
+ '<div class="kp"><div><b>'+c('pendiente')+'</b><span class="mu">pendientes</span></div><div><b>'+ap+' / '+max+'</b><span class="mu">aprobadas (cupos)</span></div><div><b>'+ROWS.filter(r=>r.vinculado).length+'</b><span class="mu">abrieron la app</span></div><div><b style="color:'+(open?'var(--ok)':'var(--ko)')+'">'+(open?'Abierto':'Cerrado')+'</b><span class="mu">registro web</span></div></div>'+
+ '<div class="tabs">'+[['pendiente','Pendientes'],['aprobada','Aprobadas'],['rechazada','Rechazadas'],['todas','Todas']].map(t=>'<button class="'+(TAB==t[0]?'on':'')+'" onclick="TAB=\''+t[0]+'\';draw()">'+t[1]+' ('+(t[0]=='todas'?ROWS.length:c(t[0]))+')</button>').join('')+'<button onclick="settings()">⚙ Ajustes</button><button onclick="csv()">⬇ CSV</button></div>'+
+ '<input id="q" placeholder="Buscar por nombre, correo, teléfono o ID" value="'+esc(Q)+'">'+
+ (list.length?list.map(card).join(''):'<div class="card mu">No hay solicitudes en esta lista.</div>');
+ const qi=$('q');qi.oninput=()=>{Q=qi.value;const p=qi.selectionStart;draw();const n=$('q');n.focus();n.setSelectionRange(p,p)}}
+function card(r){return '<div class="card"><div class="row"><div><b>'+esc(r.nombre)+'</b><div class="mu">'+esc(r.email)+(r.telefono?' · '+esc(r.telefono):'')+'</div></div><span class="st '+r.estado+'">'+r.estado+'</span></div>'+
+ (r.founder_id?'<div style="margin-top:8px"><span class="id">'+esc(r.founder_id)+'</span> <span class="mu">· fundador #'+r.numero+'</span></div>':'')+
+ '<div class="dl"><span>Solicitud</span><span>'+fdt(r.creado)+'</span>'+(r.ciudad?'<span>Ciudad</span><span>'+esc(r.ciudad)+'</span>':'')+(r.dispositivo?'<span>Teléfono</span><span>'+esc(r.dispositivo)+'</span>':'')+(r.motivo?'<span>Motivo</span><span>'+esc(r.motivo)+'</span>':'')+(r.estado=='aprobada'?'<span>Aprobada</span><span>'+fdt(r.aprobado)+'</span><span>Abrió la app</span><span>'+(r.vinculado?fdt(r.vinculado):'Todavía no')+'</span><span>Última actividad</span><span>'+fdt(r.ultima_vez)+'</span>':'')+(r.notas?'<span>Notas</span><span>'+esc(r.notas)+'</span>':'')+'</div>'+
+ '<div class="acts">'+(r.estado!='aprobada'?'<button class="btn okb" onclick="approve('+r.n+')">✓ Aprobar y generar ID</button>':'<button class="btn" onclick="msg('+r.n+')">Enviar ID y APK</button>')+(r.estado=='pendiente'?'<button class="btn ko" onclick="reject('+r.n+')">Rechazar</button>':'')+'<button class="btn s" onclick="sig('+r.n+')">Ver firma</button></div></div>'}
+
+/* ===== Acciones ===== */
+async function approve(n){const r=ROWS.find(x=>x.n==n);if(!confirm('¿Aprobar a '+r.nombre+' y generar su ID de fundador?'))return;
+ try{const j=await api('rpc/aprobar_solicitud',{method:'POST',body:{p_n:n}});Object.assign(r,{estado:'aprobada',founder_id:j.founder_id,numero:j.numero,aprobado:new Date().toISOString()});draw();msg(n,true)}
+ catch(e){toast(/cupos_llenos/.test(e.message)?'Los cupos están llenos. Súbelos en Ajustes.':'No se pudo aprobar: '+e.message)}}
+function reject(n){const r=ROWS.find(x=>x.n==n);sheet('<h1>Rechazar solicitud</h1><p class="mu" style="margin:6px 0">'+esc(r.nombre)+' · '+esc(r.email)+'</p><label>Nota interna (opcional, no se envía)</label><textarea id="nt" style="min-height:80px"></textarea><button class="btn ko w" id="rj">Rechazar</button><button class="btn s w" onclick="shut()">Cancelar</button>');
+ $('rj').onclick=async()=>{try{await api('rpc/rechazar_solicitud',{method:'POST',body:{p_n:n,p_nota:$('nt').value.trim()||null}});r.estado='rechazada';shut();draw();toast('Solicitud rechazada')}catch(e){toast('Error: '+e.message)}}}
+async function sig(n){try{const j=await api('solicitudes?select=firma,firma_hash,recibo,agree_v,agree_hash,ip,pais,ua&n=eq.'+n);const s=j[0]||{},r=ROWS.find(x=>x.n==n);sheet('<h1>Firma y evidencia</h1><p class="mu">'+esc(r.nombre)+'</p>'+(s.firma?'<img class="sig" src="'+esc(s.firma)+'">':'')+'<div class="dl"><span>Acuerdo</span><span>'+esc(s.agree_v)+'</span><span>Huella acuerdo</span><span style="word-break:break-all">'+esc(s.agree_hash)+'</span><span>Recibo</span><span style="word-break:break-all">'+esc(s.recibo)+'</span><span>IP / país</span><span>'+esc(s.ip)+' · '+esc(s.pais)+'</span><span>Dispositivo</span><span>'+esc(s.ua)+'</span></div><button class="btn s w" onclick="shut()">Cerrar</button>')}catch(e){toast('Error: '+e.message)}}
+function apk(){return localStorage.getItem('fios_apk_url')||APK_DEFAULT}
+function msg(n,fresh){const r=ROWS.find(x=>x.n==n),first=r.nombre.split(' ')[0];
+ const t='¡Hola, '+first+'! 🎉 Tu solicitud al Programa Fundadores Beta de Fi.OS fue aprobada.\n\nTu ID demo: '+r.founder_id+' (Miembro Fundador #'+r.numero+')\n\n1. Descarga la app: '+apk()+'\n2. Instálala (si Android lo pide, permite instalar desde esta fuente).\n3. Al abrirla, escribe tu ID demo.\n\nRecuerda: el enlace y tu ID son personales; no los compartas ni publiques capturas. Cualquier duda, escríbenos por aquí.\n\n— Equipo Fi.OS';
+ const ph=(r.telefono||'').replace(/\D/g,''),wa=ph?(ph.length==10?'1'+ph:ph):'';
+ sheet('<h1>'+(fresh?'✓ Aprobada':'Enviar ID y APK')+'</h1><p style="margin:8px 0"><span class="id">'+esc(r.founder_id)+'</span> <span class="mu">· fundador #'+r.numero+'</span></p><label>Mensaje (puedes editarlo)</label><textarea id="tx">'+esc(t)+'</textarea>'+
+ (wa?'<a class="btn okb w" id="bw" target="_blank" rel="noopener">Enviar por WhatsApp a '+esc(r.telefono)+'</a>':'<p class="mu">No dejó WhatsApp: usa el correo.</p>')+'<a class="btn w" id="bm">Enviar por correo a '+esc(r.email)+'</a><button class="btn s w" id="bc">Copiar mensaje</button><button class="btn s w" onclick="shut()">Cerrar</button>');
+ const upd=()=>{const v=$('tx').value;if(wa)$('bw').href='https://wa.me/'+wa+'?text='+encodeURIComponent(v);$('bm').href='mailto:'+r.email+'?subject='+encodeURIComponent('Fi.OS · Tu acceso al Programa Fundadores Beta')+'&body='+encodeURIComponent(v)};upd();$('tx').oninput=upd;
+ $('bc').onclick=()=>{navigator.clipboard.writeText($('tx').value).then(()=>toast('Mensaje copiado'),()=>toast('No se pudo copiar'))}}
+function settings(){const open=CFG.registro_abierto!='0';sheet('<h1>Ajustes del programa</h1><label>Cupos máximos de fundadores</label><input id="sm" type="number" min="1" max="500" value="'+esc(CFG.max_fundadores||30)+'"><label>Registro web (beta.html)</label><select id="so"><option value="1" '+(open?'selected':'')+'>Abierto: se aceptan solicitudes</option><option value="0" '+(!open?'selected':'')+'>Cerrado: no se aceptan solicitudes</option></select><label>Enlace del APK que se envía a los aprobados</label><input id="sa" value="'+esc(apk())+'"><p class="mu">Por defecto apunta siempre al APK más reciente publicado en GitHub (Releases).</p><button class="btn w" id="sv">Guardar</button><button class="btn s w" onclick="shut()">Cancelar</button>');
+ $('sv').onclick=async()=>{const mx=parseInt($('sm').value);if(!(mx>=1))return toast('Escribe un número de cupos válido.');try{await api('config?clave=eq.max_fundadores',{method:'PATCH',body:{valor:String(mx)},prefer:'return=minimal'});await api('config?clave=eq.registro_abierto',{method:'PATCH',body:{valor:$('so').value},prefer:'return=minimal'});const a=$('sa').value.trim();if(a&&a!=APK_DEFAULT)localStorage.setItem('fios_apk_url',a);else localStorage.removeItem('fios_apk_url');CFG.max_fundadores=String(mx);CFG.registro_abierto=$('so').value;shut();draw();toast('Ajustes guardados')}catch(e){toast('Error: '+e.message)}}}
+function csv(){const k=['n','creado','estado','founder_id','numero','nombre','email','telefono','ciudad','dispositivo','motivo','aprobado','vinculado','ultima_vez'],q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';const t=[k.join(',')].concat(ROWS.map(r=>k.map(x=>q(r[x])).join(','))).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+t],{type:'text/csv'}));a.download='fios-solicitudes.csv';a.click()}
+
+SES?boot():login();
+</script></body></html>

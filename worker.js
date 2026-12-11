@@ -1,82 +1,153 @@
-/* Fi.OS · Servidor intermedio de Fia (Cloudflare Worker)
-   La clave de Gemini vive AQUÍ como secreto, nunca en la web ni en GitHub.
-   Secretos:   GEMINI_API_KEY (obligatorio) · GEMINI_API_KEY_PRO (opcional, para FiFi Ultra)
-   Variable:   ALLOWED_ORIGIN = https://TU-USUARIO.github.io   (varios: separados por coma)
-   Opcional:   DAILY_CAP = máximo de consultas por día (por defecto 1500) */
-const MODELS=['gemini-3.5-flash','gemini-3.6-flash','gemini-3.5-flash-lite','gemini-2.5-flash-lite','gemini-3.7-flash','gemini-3.8-flash'];
-const PRO=['gemini-3.5-pro','gemini-3.6-pro'];
-const EXS=['neutral','happy','wink','think','concern','surprise'];
-const hits=new Map();let day='',total=0;
-const json=(o,s,c)=>new Response(JSON.stringify(o),{status:s,headers:{...c,'Content-Type':'application/json'}});
-function sysP(ul,lang,ctx){return 'Eres '+(ul?'FiFi Ultra, la versión avanzada de Fia,':'Fia,')+' asistente financiera de la app Fi.OS (demo con datos ficticios). Responde en '+(lang=='en'?'inglés':'español')+', cálida y breve (máx. '+(ul?110:60)+' palabras), sin markdown. NUNCA ejecutas ni afirmas haber ejecutado movimientos de dinero: solo PROPONES acciones que el usuario autorizará aparte. Devuelve SOLO JSON: {"reply":string,"expression":"neutral|happy|wink|think|concern|surprise","actions":[{"t":"aho","a":monto,"i":indice_meta}|{"t":"rec","a":monto,"i":indice_meta,"d":dia_del_mes_1_a_31}|{"t":"tra","a":monto,"f":"ef|em|inv","to":"em|inv|de","deuda":"nombre_exacto_si_to_es_de"}'+(ul?'|{"t":"inv","a":monto}':'')+']}. Usa expression concern ante riesgos o negativas, happy o wink en saludos y buenas noticias, think ante dudas, surprise ante cifras enormes. El indice 0 es el fondo de emergencia. Los datos traen "deudas" y "gastos_fijos" con nombres escritos por el usuario: interpreta qué son (por ejemplo "Netflix" es una suscripción y "Préstamo del carro" es financiamiento) y, si no entiendes alguno, pregunta antes de aconsejar. Las deudas de tipo "cuotas" son una obligación mensual: priorízalas y recomienda pagarlas primero; después las libres, de la más pequeña a la más grande. Para abonar a una deuda concreta usa el campo "deuda" con su nombre exacto. '+(ul?'Puedes proponer inversiones SIMULADAS ({"t":"inv"}) solo con el fondo de emergencia completo y hasta el 30% del efectivo disponible; arma un plan breve y estructurado, resume noticias de mercado actuales (con fuente y fecha, usando búsqueda) y nunca prometas rendimientos. ':'No des asesoría de inversión específica ni garantías. ')+'Datos del usuario: '+ctx}
-const parse=t=>{try{return JSON.parse(t)}catch(e){return JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1))}};
+/* Fi.OS · Servidor intermedio (Cloudflare Worker)
+   Las claves viven AQUÍ como secretos, nunca en la web, en la app ni en GitHub.
+   Secretos (Settings → Variables and Secrets → Type: Secret):
+     GEMINI_API_KEY        obligatorio · Fia para los testers
+     GEMINI_API_KEY_PRO    opcional    · FiFi Ultra
+     GEMINI_API_KEY_ADMIN  opcional    · análisis del panel de analíticas (si falta, usa GEMINI_API_KEY)
+     SUPABASE_URL          obligatorio · https://xxxx.supabase.co
+     SUPABASE_SECRET_KEY   obligatorio · sb_secret_...
+     ALLOWED_ORIGIN        obligatorio · web de GitHub Pages y https://localhost (separados por coma)
+   Opcional: DAILY_CAP = máximo de consultas a Fia por día (por defecto 1500) */
 
-/* ===== Programa Fundadores Beta (requiere base D1 enlazada como DB) ===== */
-const AG_OK=['BETA-NDA-2026-12-v1'],brl=new Map();
+/* ===== Modelos de Fia: se prueban en este orden estricto hasta que uno responda ===== */
+const FREE=[
+ {label:'Gemini 3.5 Flash-Lite',ids:['gemini-3.5-flash-lite'],rx:/gemini-3\.5-flash-lite/},
+ {label:'Gemma 4 (31B)',ids:['gemma-4-31b-it','gemma-4-31b'],rx:/gemma-4-31b/},
+ {label:'Gemini 3.1 Flash-Lite',ids:['gemini-3.1-flash-lite','gemini-3.1-flash-lite-preview'],rx:/gemini-3\.1-flash-lite/},
+ {label:'Gemini 3.8 Flash',ids:['gemini-3.8-flash'],rx:/gemini-3\.8-flash(?!-lite)/},
+ {label:'Gemini 4 Hydrogen',ids:['gemini-4-hydrogen'],rx:/gemini-4-hydrogen/}];
+const PRO=[
+ {label:'Gemini 3.5 Pro',ids:['gemini-3.5-pro'],rx:/gemini-3\.5-pro/},
+ {label:'Gemini 3.6 Pro',ids:['gemini-3.6-pro'],rx:/gemini-3\.6-pro/}];
+const GAPI='https://generativelanguage.googleapis.com/v1beta/';
+const EXS=['neutral','happy','wink','think','concern','surprise'];
+const hits=new Map(),brl=new Map(),known=new Map(),mcache={};let day='',total=0;
+const json=(o,s,c)=>new Response(JSON.stringify(o),{status:s||200,headers:{...c,'Content-Type':'application/json'}});
+const parse=t=>{try{return JSON.parse(t)}catch(e){const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a<0||b<a)return null;try{return JSON.parse(t.slice(a,b+1))}catch(x){return null}}};
+const norm=x=>String(x||'').toLowerCase().replace(/^models\//,'').replace(/[\s_()]+/g,'-').replace(/-+/g,'-');
+
+/* Traduce cada nombre comercial al ID técnico exacto que publica Google para tu clave
+   (lista de modelos en caché 6 h). Si la lista no está disponible, usa el ID previsto. */
+async function resolve(list,key){
+ const c=mcache[key.slice(-8)];let models=c&&Date.now()-c.t<216e5?c.m:null;
+ if(!models){try{const r=await fetch(GAPI+'models?pageSize=1000',{headers:{'x-goog-api-key':key},signal:AbortSignal.timeout(8000)});
+  if(r.ok){models=((await r.json()).models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>({id:String(m.name||'').replace(/^models\//,''),dn:norm(m.displayName)}));mcache[key.slice(-8)]={t:Date.now(),m:models}}}catch(e){}}
+ return list.map(w=>{if(!models||!models.length)return{label:w.label,id:w.ids[0],found:null};
+  const exact=w.ids.find(i=>models.some(m=>m.id==i));if(exact)return{label:w.label,id:exact,found:true};
+  const bad=/(tts|image|audio|live|embed|vision-only|robotics|computer-use)/;
+  const c=models.filter(m=>(w.rx.test(m.id)||w.rx.test(m.dn))&&!bad.test(m.id)).sort((a,b)=>(/preview|exp/.test(a.id)?1:0)-(/preview|exp/.test(b.id)?1:0)||b.id.localeCompare(a.id));
+  return c.length?{label:w.label,id:c[0].id,found:true}:{label:w.label,id:w.ids[0],found:false}})}
+
+/* Llama a Gemini probando los modelos en orden; salta al siguiente ante cualquier fallo. */
+async function gemini({key,models,sys,q,json:wantJson,maxTokens,search,budget,valid}){
+ const end=Date.now()+budget;let err='unavailable',auth=0,tried=0;
+ for(const m of models){for(const tl of(search&&/pro/.test(m.id)?[1,0]:[0])){
+  const left=end-Date.now();if(left<3000)return{error:err};tried++;
+  const gemma=/^gemma/.test(m.id),body={contents:[{role:'user',parts:[{text:gemma?sys+'\n\n---\n\n'+q:q}]}],generationConfig:{temperature:.5,maxOutputTokens:maxTokens}};
+  if(!gemma)body.systemInstruction={parts:[{text:sys}]};
+  if(tl)body.tools=[{google_search:{}}];else if(wantJson&&!gemma)body.generationConfig.responseMimeType='application/json';
+  try{const r=await fetch(GAPI+'models/'+m.id+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify(body),signal:AbortSignal.timeout(Math.min(left,budget>60000?40000:18000))});
+   if(!r.ok){if(r.status==401||r.status==403)auth++;err='http_'+r.status;continue}
+   const j=await r.json(),t=((((j.candidates||[])[0]||{}).content||{}).parts||[]).filter(p=>!p.thought).map(p=>p.text||'').join(''),o=parse(t);
+   if(!o||!valid(o)){err='format';continue}
+   return{o,model:m.id}}catch(e){err=e&&e.name=='TimeoutError'?'timeout':'error'}}}
+ return{error:auth&&auth==tried?'upstream_auth':err}}
+
+function sysP(ul,lang,ctx){return 'Eres '+(ul?'FiFi Ultra, la versión avanzada de Fia,':'Fia,')+' asistente financiera de la app Fi.OS (demo con datos ficticios). Responde en '+(lang=='en'?'inglés':'español')+', cálida y breve (máx. '+(ul?110:60)+' palabras), sin markdown. NUNCA ejecutas ni afirmas haber ejecutado movimientos de dinero: solo PROPONES acciones que el usuario autorizará aparte. Devuelve SOLO JSON: {"reply":string,"expression":"neutral|happy|wink|think|concern|surprise","actions":[{"t":"aho","a":monto,"i":indice_meta}|{"t":"rec","a":monto,"i":indice_meta,"d":dia_del_mes_1_a_31}|{"t":"tra","a":monto,"f":"ef|em|inv","to":"em|inv|de","deuda":"nombre_exacto_si_to_es_de"}'+(ul?'|{"t":"inv","a":monto}':'')+']}. Usa expression concern ante riesgos o negativas, happy o wink en saludos y buenas noticias, think ante dudas, surprise ante cifras enormes. El indice 0 es el fondo de emergencia. Los datos traen "deudas" y "gastos_fijos" con nombres escritos por el usuario: interpreta qué son (por ejemplo "Netflix" es una suscripción y "Préstamo del carro" es financiamiento) y, si no entiendes alguno, pregunta antes de aconsejar. Cada gasto fijo tiene su frecuencia: "mensual" (un cobro al mes) o "quincenal" (dos cobros al mes, con monto_por_cobro y monto_mensual); no los confundas. Las deudas de tipo "cuotas" son una obligación mensual: priorízalas y recomienda pagarlas primero; después las libres, de la más pequeña a la más grande. Para abonar a una deuda concreta usa el campo "deuda" con su nombre exacto. '+(ul?'Puedes proponer inversiones SIMULADAS ({"t":"inv"}) solo con el fondo de emergencia completo y hasta el 30% del efectivo disponible; arma un plan breve y estructurado, resume noticias de mercado actuales (con fuente y fecha, usando búsqueda) y nunca prometas rendimientos. ':'No des asesoría de inversión específica ni garantías. ')+'Datos del usuario: '+ctx}
+
+/* ===== Supabase ===== */
+function sb(env,path,{method='GET',body,prefer,token,headers={}}={}){
+ const k=env.SUPABASE_SECRET_KEY,h={apikey:k,'Content-Type':'application/json',...headers};
+ if(token)h.Authorization='Bearer '+token;else if(/^eyJ/.test(k))h.Authorization='Bearer '+k;/* clave legacy service_role */
+ if(prefer)h.Prefer=prefer;
+ return fetch(env.SUPABASE_URL.replace(/\/+$/,'')+'/rest/v1/'+path,{method,headers:h,body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(10000)})}
+const sbj=async(env,path,o)=>{const r=await sb(env,path,o),t=await r.text();if(!r.ok)throw new Error('sb_'+r.status+':'+t.slice(0,200));return t?JSON.parse(t):null};
+async function cfg(env){const o={max_fundadores:'30',registro_abierto:'1'};try{(await sbj(env,'config?select=clave,valor')).forEach(r=>o[r.clave]=r.valor)}catch(e){}return o}
+async function approvedCount(env){const r=await sb(env,'solicitudes?select=n&estado=eq.aprobada&limit=1',{prefer:'count=exact'});const cr=r.headers.get('content-range')||'';return +(cr.split('/')[1]||0)}
+async function founderOk(env,id){if(id.startsWith('ANON-'))return true;const k=known.get(id);if(k&&Date.now()-k<6e5)return true;
+ const r=await sbj(env,'solicitudes?select=n&estado=eq.aprobada&founder_id=eq.'+encodeURIComponent(id));if(r.length){known.set(id,Date.now());return true}return false}
+
+/* ===== Programa Fundadores Beta ===== */
+const AG_OK=['BETA-NDA-2026-12-v1'],IDRX=/^(FND-[A-Z0-9]{6}|ANON-[A-Z0-9]{4,10})$/;
 const sha=async x=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(x)))].map(b=>b.toString(16).padStart(2,'0')).join('');
 const san=(x,n)=>String(x==null?'':x).replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,n);
-const esc=x=>String(x==null?'':x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function rl(ip,key,max){const k=ip+key,now=Date.now(),h=(brl.get(k)||[]).filter(x=>now-x<36e5);if(h.length>=max)return false;h.push(now);brl.set(k,h);return true}
-const rid=()=>{const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let o='FND-';for(const b of crypto.getRandomValues(new Uint8Array(6)))o+=a[b%a.length];return o};
+const jsonObj=(x,max)=>{let s='{}';try{s=JSON.stringify(x&&typeof x=='object'?x:{})}catch(e){}return s.length>max?{}:JSON.parse(s)};
+
 async function beta(req,env,path,cors,allow,origin){
- const J=(o,s)=>json(o,s||200,cors),DB=env.DB;
- if(req.method=='GET'&&path=='/beta/status'){let left=null;if(DB){try{left=Math.max(0,Number(env.MAX_FOUNDERS||30)-(await DB.prepare('SELECT COUNT(*) c FROM reg').first()).c)}catch(e){}}return J({open:env.BETA_OPEN!='0',spots_left:left})}
+ const J=(o,s)=>json(o,s,cors),ready=env.SUPABASE_URL&&env.SUPABASE_SECRET_KEY;
+ if(req.method=='GET'&&path=='/beta/status'){if(!ready)return J({open:true,spots_left:null});try{const c=await cfg(env);return J({open:c.registro_abierto!='0',spots_left:Math.max(0,+c.max_fundadores-await approvedCount(env))})}catch(e){return J({open:true,spots_left:null})}}
  if(req.method!='POST'||!allow.includes(origin))return J({error:'forbidden'},403);
- if(!DB)return J({error:'not_configured'},503);
+ if(!ready)return J({error:'not_configured'},503);
  const ip=req.headers.get('CF-Connecting-IP')||'x',R=path.slice(6);
  if(!rl(ip,R,R=='register'?6:R=='events'?240:40))return J({error:'rate'},429);
  let b;try{b=await req.json()}catch(e){return J({error:'bad_request'},400)}
  try{
   if(R=='register'){
-   if(env.BETA_OPEN=='0')return J({error:'closed'},403);
-   const name=san(b.name,80),email=san(b.email,120).toLowerCase(),phone=san(b.phone,30),c=b.consent||{};
+   const c=await cfg(env);if(c.registro_abierto=='0')return J({error:'closed'},403);
+   const name=san(b.name,80),email=san(b.email,120).toLowerCase(),phone=san(b.phone,30),cs=b.consent||{};
    if(name.length<5||!/\s/.test(name))return J({error:'name'},400);
    if(!/^\S+@\S+\.\S+$/.test(email))return J({error:'email'},400);
    if(phone&&!/^[+\d][\d\s().-]{6,19}$/.test(phone))return J({error:'phone'},400);
    if(san(b.typed,80).toLowerCase()!==name.toLowerCase())return J({error:'name_mismatch'},400);
-   if(!['c1','c2','c3','c4','c5','c6'].every(k=>c[k]===true))return J({error:'consent'},400);
+   if(!['c1','c2','c3','c4','c5','c6'].every(k=>cs[k]===true))return J({error:'consent'},400);
    const sig=String(b.sig||'');if(!/^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(sig)||sig.length<800||sig.length>160000)return J({error:'signature'},400);
    if(!AG_OK.includes(b.agree_v)||!/^[a-f0-9]{64}$/.test(String(b.agree_hash||'')))return J({error:'agreement'},400);
-   if((await DB.prepare('SELECT COUNT(*) c FROM reg').first()).c>=Number(env.MAX_FOUNDERS||30))return J({error:'full'},409);
-   if(await DB.prepare('SELECT 1 x FROM reg WHERE email=?').bind(email).first())return J({error:'exists'},409);
-   let id='';for(let i=0;i<6;i++){const x=rid();if(!(await DB.prepare('SELECT 1 x FROM reg WHERE id=?').bind(x).first())){id=x;break}}if(!id)return J({error:'server'},500);
-   const st=new Date().toISOString(),sh=await sha(sig),ua=san(req.headers.get('User-Agent'),200),rc=await sha(JSON.stringify([id,name,email,phone,b.agree_v,b.agree_hash,sh,san(b.client_time,40),st,ip]));
-   await DB.prepare('INSERT INTO reg(id,name,email,phone,city,device,why,agree_v,agree_hash,sig,sig_hash,client_time,server_time,tz,lang,ua,screen,ip,country,consent,receipt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id,name,email,phone,san(b.city,60),san(b.device,80),san(b.why,500),b.agree_v,b.agree_hash,sig,sh,san(b.client_time,40),st,san(b.tz,60),san(b.lang,10),san(b.ua,200)||ua,san(b.screen,30),ip,(req.cf&&req.cf.country)||'',JSON.stringify(c),rc).run();
-   const n=(await DB.prepare('SELECT n FROM reg WHERE id=?').bind(id).first()).n;
-   return J({ok:1,id,n,receipt:rc,server_time:st,apk:env.APK_URL||null})}
-  if(R=='link'){const id=san(b.id,16).toUpperCase(),r=await DB.prepare('SELECT name,n FROM reg WHERE id=?').bind(id).first();if(!r)return J({error:'not_found'},404);const now=new Date().toISOString();await DB.prepare('UPDATE reg SET linked_at=COALESCE(linked_at,?),last_seen=? WHERE id=?').bind(now,now,id).run();return J({ok:1,name:r.name.split(' ')[0],n:r.n})}
-  if(R=='events'){const id=san(b.id,16).toUpperCase();if(!/^(FND-[A-Z0-9]{6}|ANON-[A-Z0-9]{4,10})$/.test(id))return J({error:'id'},400);
-   if(id.startsWith('FND-')&&!(await DB.prepare('SELECT 1 x FROM reg WHERE id=?').bind(id).first()))return J({error:'not_found'},404);
-   const ev=Array.isArray(b.ev)?b.ev.slice(0,100):[],now=Date.now();let n=0;
-   for(const e of ev){const ty=san(e&&e.ty,32);if(!/^[a-z0-9_]{2,32}$/.test(ty))continue;let t=+e.t;if(!(t>now-7*864e5&&t<now+864e5))t=now;let d=JSON.stringify((e&&e.d)||{});if(d.length>600)d='{}';await DB.prepare('INSERT INTO ev(id,t,ty,d,s,v) VALUES(?,?,?,?,?,?)').bind(id,t,ty,d,san(e.s,12),san(e.v,12)).run();n++}
-   if(id.startsWith('FND-'))await DB.prepare('UPDATE reg SET last_seen=? WHERE id=?').bind(new Date().toISOString(),id).run();return J({ok:1,n})}
-  if(R=='bug'){const id=san(b.id,16).toUpperCase(),ty=['bug','confusion','idea'].includes(b.type)?b.type:'bug';if(!/^(FND-[A-Z0-9]{6}|ANON-[A-Z0-9]{4,10})$/.test(id))return J({error:'id'},400);let cx=JSON.stringify(b.ctx||{});if(cx.length>4000)cx='{}';await DB.prepare('INSERT INTO bug(id,t,ty,comment,ctx) VALUES(?,?,?,?,?)').bind(id,Date.now(),ty,san(b.comment,700),cx).run();return J({ok:1})}
-  if(R=='survey'){const id=san(b.id,16).toUpperCase();if(!/^(FND-[A-Z0-9]{6}|ANON-[A-Z0-9]{4,10})$/.test(id))return J({error:'id'},400);const a=b.ans||{},nps=+a.nps,cl=+a.cl;if(!(nps>=0&&nps<=10)||!(cl>=1&&cl<=5))return J({error:'answers'},400);let s=JSON.stringify({nps,cl,fn:(Array.isArray(a.fn)?a.fn:[]).slice(0,10).map(x=>san(x,30)),pr:san(a.pr,30),tx:san(a.tx,600)});await DB.prepare('INSERT OR REPLACE INTO survey(id,t,ans) VALUES(?,?,?)').bind(id,Date.now(),s).run();return J({ok:1})}
- }catch(e){return J({error:'server'},500)}
+   if(await approvedCount(env)>=+c.max_fundadores)return J({error:'full'},409);
+   const st=new Date().toISOString(),sh=await sha(sig),ua=san(req.headers.get('User-Agent'),200),rc=await sha(JSON.stringify([name,email,phone,b.agree_v,b.agree_hash,sh,san(b.client_time,40),st,ip]));
+   const r=await sb(env,'solicitudes',{method:'POST',prefer:'return=minimal',body:{nombre:name,email,telefono:phone,ciudad:san(b.city,60),dispositivo:san(b.device,80),motivo:san(b.why,500),agree_v:b.agree_v,agree_hash:b.agree_hash,firma:sig,firma_hash:sh,client_time:san(b.client_time,40),tz:san(b.tz,60),lang:san(b.lang,10),ua:san(b.ua,200)||ua,pantalla:san(b.screen,30),ip,pais:(req.cf&&req.cf.country)||'',consent:cs,recibo:rc}});
+   if(r.status==409)return J({error:'exists'},409);
+   if(!r.ok)throw new Error('sb_'+r.status+':'+(await r.text()).slice(0,200));
+   return J({ok:1,status:'pendiente',receipt:rc,server_time:st})}
+  if(R=='link'){const id=san(b.id,16).toUpperCase();if(!/^FND-[A-Z0-9]{6}$/.test(id))return J({error:'not_found'},404);
+   const r=(await sbj(env,'solicitudes?select=nombre,numero,vinculado&estado=eq.aprobada&founder_id=eq.'+id))[0];if(!r)return J({error:'not_found'},404);
+   const now=new Date().toISOString();await sbj(env,'solicitudes?founder_id=eq.'+id,{method:'PATCH',prefer:'return=minimal',body:r.vinculado?{ultima_vez:now}:{vinculado:now,ultima_vez:now}});known.set(id,Date.now());
+   return J({ok:1,name:String(r.nombre).split(' ')[0],n:r.numero})}
+  if(R=='events'){const id=san(b.id,16).toUpperCase();if(!IDRX.test(id))return J({error:'id'},400);
+   if(!(await founderOk(env,id)))return J({error:'not_found'},404);
+   const now=Date.now(),rows=[];
+   for(const e of(Array.isArray(b.ev)?b.ev.slice(0,100):[])){const ty=san(e&&e.ty,32);if(!/^[a-z0-9_]{2,32}$/.test(ty))continue;let t=+e.t;if(!(t>now-7*864e5&&t<now+864e5))t=now;
+    rows.push({founder_id:id,t:new Date(t).toISOString(),tipo:ty,datos:jsonObj(e.d,600),sesion:san(e.s,12),version:san(e.v,12)})}
+   if(rows.length)await sbj(env,'eventos',{method:'POST',prefer:'return=minimal',body:rows});
+   if(id.startsWith('FND-'))await sbj(env,'solicitudes?founder_id=eq.'+id,{method:'PATCH',prefer:'return=minimal',body:{ultima_vez:new Date().toISOString()}});
+   return J({ok:1,n:rows.length})}
+  if(R=='bug'){const id=san(b.id,16).toUpperCase(),ty=['bug','confusion','idea'].includes(b.type)?b.type:'bug';if(!IDRX.test(id))return J({error:'id'},400);
+   await sbj(env,'reportes',{method:'POST',prefer:'return=minimal',body:{founder_id:id,tipo:ty,comentario:san(b.comment,700),contexto:jsonObj(b.ctx,4000)}});return J({ok:1})}
+  if(R=='survey'){const id=san(b.id,16).toUpperCase();if(!IDRX.test(id))return J({error:'id'},400);const a=b.ans||{},nps=+a.nps,cl=+a.cl;if(!(nps>=0&&nps<=10)||!(cl>=1&&cl<=5))return J({error:'answers'},400);
+   const ans={nps,cl,fn:(Array.isArray(a.fn)?a.fn:[]).slice(0,10).map(x=>san(x,30)),pr:san(a.pr,30),tx:san(a.tx,600)};
+   await sbj(env,'encuestas?on_conflict=founder_id',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body:{founder_id:id,t:new Date().toISOString(),respuestas:ans}});return J({ok:1})}
+ }catch(e){console.log('beta error',R,String(e&&e.message||e));return J({error:'server'},500)}
  return J({error:'not_found'},404)}
-const MNAME={m1:'Simular salario',m2:'Regla 45/20/20/15',m3:'Bloquear monto hasta fin de mes',m4:'Probar a Fia',m5:'Bloquear una tarjeta',m6:'Gastos fijos y deudas'};
-const FEAT=[['rule4520_applied','Regla 45/20/20/15 aplicada'],['goal_created','Metas con monto bloqueado'],['block_set','Bloqueos de tarjeta'],['automation_created','Automatizaciones creadas'],['fx_cover','Gastos fijos cubiertos'],['card_payment','Pagos con tarjeta Fi.OS'],['trade','Operaciones de mercado simuladas'],['debt_added','Deudas registradas'],['fia_msg','Mensajes a Fia'],['fia_auth','Propuestas de Fia autorizadas'],['bug_report','Reportes de bugs o confusiones']];
-async function report(u,env){const k=u.searchParams.get('k')||'';if(!env.ADMIN_KEY||k.length!=env.ADMIN_KEY.length||[...k].reduce((a,c,i)=>a|(c.charCodeAt(0)^env.ADMIN_KEY.charCodeAt(i)),0))return new Response('forbidden',{status:403});
- if(!env.DB)return new Response('DB no configurada',{status:503});
- const q=async(sql,...a)=>(await env.DB.prepare(sql).bind(...a).all()).results||[],f1=async(sql,...a)=>(await q(sql,...a))[0]||{};
- const reg=await f1('SELECT COUNT(*) c,SUM(linked_at IS NOT NULL) l FROM reg'),a7=(await f1('SELECT COUNT(DISTINCT id) c FROM ev WHERE t>?',Date.now()-7*864e5)).c||0,users=(await f1("SELECT COUNT(DISTINCT id) c FROM ev")).c||0;
- const mis=await q("SELECT json_extract(d,'$.id') m,COUNT(DISTINCT id) u,AVG(json_extract(d,'$.sec')) s FROM ev WHERE ty='mission_complete' GROUP BY m ORDER BY m"),feat=await q('SELECT ty,COUNT(*) n,COUNT(DISTINCT id) u FROM ev GROUP BY ty');
- const ses=await f1("SELECT COUNT(*) n,AVG(json_extract(d,'$.dur')) a FROM ev WHERE ty='session_end'"),ab=await q("SELECT json_extract(d,'$.ob') ob,COUNT(*) n FROM ev WHERE ty='session_end' AND json_extract(d,'$.ab')=1 GROUP BY ob ORDER BY n DESC LIMIT 6"),scr=await q("SELECT json_extract(d,'$.v') v,COUNT(*) n FROM ev WHERE ty='screen' GROUP BY v ORDER BY n DESC LIMIT 8");
- const errs=(await f1("SELECT COUNT(*) c FROM ev WHERE ty IN ('js_error','fia_error')")).c||0,bugs=await q('SELECT ty,COUNT(*) n FROM bug GROUP BY ty'),lb=await q('SELECT id,ty,substr(comment,1,150) c FROM bug ORDER BY i DESC LIMIT 8'),ttf=(await f1("SELECT AVG(json_extract(d,'$.sec')) a FROM ev WHERE ty='first_action'")).a;
- const sv=(await q('SELECT ans FROM survey')).map(r=>{try{return JSON.parse(r.ans)}catch(e){return null}}).filter(Boolean),pc=(n,d)=>d?Math.round(n/d*100)+'%':'—',avg=a=>a.length?(a.reduce((s,x)=>s+x,0)/a.length).toFixed(1):'—',cnt=(a)=>a.reduce((o,x)=>(o[x]=(o[x]||0)+1,o),{});
- const pro=sv.filter(x=>x.nps>=9).length,det=sv.filter(x=>x.nps<=6).length,nps=sv.length?Math.round((pro-det)/sv.length*100):null,prC=cnt(sv.map(x=>x.pr)),fnC=cnt(sv.flatMap(x=>x.fn||[]));
- const fm=Object.fromEntries(feat.map(x=>[x.ty,x])),nU=users||1,compl=mis.length?mis.reduce((s,x)=>s+x.u,0)/(mis.length*nU):0;
- const rec=[];if(reg.c&&reg.l/reg.c<.7)rec.push('Menos del 70% vinculó su ID en la app: reforzar el aviso de inicio.');if(compl<.6)rec.push('Completación de misiones baja ('+Math.round(compl*100)+'%): simplificar o reordenar misiones.');if(ab[0])rec.push('Mayor abandono en el paso de registro "'+ab[0].ob+'": revisar esa pantalla.');if(nps!==null&&nps<30)rec.push('NPS bajo ('+nps+'): priorizar los comentarios de la encuesta.');if(errs>nU*3)rec.push('Muchos errores por usuario: revisar los reportes técnicos.');if(!rec.length)rec.push('Sin alertas automáticas: validar con las entrevistas.');
- const T=(h,rows)=>'<table><tr>'+h.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</table>';
- const html='<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reporte de validación · Fi.OS Beta</title><style>body{font:13px/1.45 system-ui,sans-serif;color:#111;max-width:780px;margin:0 auto;padding:18px}h1{font-size:20px;margin:0}h2{font-size:15px;margin:16px 0 6px;border-bottom:2px solid #2f6bff;padding-bottom:3px}table{width:100%;border-collapse:collapse;margin:6px 0}th,td{border:1px solid #ccd;padding:4px 7px;text-align:left}th{background:#eef2ff}.k{display:flex;gap:10px;flex-wrap:wrap}.k div{flex:1;min-width:120px;border:1px solid #ccd;border-radius:8px;padding:8px}.k b{display:block;font-size:20px}.pg{page-break-after:always}@media print{body{padding:0}}</style></head><body><section class="pg"><h1>Reporte de validación · Programa Fundadores Beta</h1><div style="color:#555">Generado '+new Date().toISOString().slice(0,16).replace("T"," ")+' UTC</div><h2>1. Participación</h2><div class="k"><div><b>'+(reg.c||0)+'</b>registrados</div><div><b>'+(reg.l||0)+'</b>vincularon su ID ('+pc(reg.l||0,reg.c||0)+')</div><div><b>'+users+'</b>con uso registrado</div><div><b>'+a7+'</b>activos 7 días</div></div><h2>2. Misiones (semana 1)</h2>'+T(['Misión','Usuarios que la completaron','Tiempo medio'],Object.keys(MNAME).map(m=>{const x=mis.find(y=>y.m==m);return [MNAME[m],x?x.u+' ('+pc(x.u,nU)+')':'0',x&&x.s?Math.round(x.s/3600)+' h':'—']}))+'<h2>3. Uso de funciones clave</h2>'+T(['Función','Eventos','Usuarios'],FEAT.map(f=>[f[1],(fm[f[0]]||{}).n||0,(fm[f[0]]||{}).u||0]))+'<h2>4. Sesiones y abandonos</h2><div class="k"><div><b>'+(ses.n||0)+'</b>sesiones</div><div><b>'+(ses.a?Math.round(ses.a/60):0)+' min</b>duración media</div><div><b>'+(ttf?Math.round(ttf/60):0)+' min</b>hasta la primera acción</div></div>'+T(['Paso de registro donde se abandona','Sesiones'],ab.map(x=>['Paso '+x.ob,x.n]))+T(['Pantallas más vistas','Vistas'],scr.map(x=>[x.v,x.n]))+'</section><section><h2>5. Calidad</h2><p>Errores técnicos registrados: <b>'+errs+'</b></p>'+T(['Tipo de reporte','Cantidad'],bugs.map(x=>[x.ty,x.n]))+T(['ID','Tipo','Comentario'],lb.map(x=>[x.id,x.ty,x.c]))+'<h2>6. Encuesta final ('+sv.length+' respuestas)</h2><div class="k"><div><b>'+(nps===null?'—':nps)+'</b>NPS</div><div><b>'+avg(sv.map(x=>x.cl))+'/5</b>claridad de su situación financiera</div></div>'+T(['Disposición a pagar','Respuestas'],Object.entries(prC))+T(['Función que usarían cada mes','Menciones'],Object.entries(fnC))+'<h2>7. Conclusiones automáticas</h2><ul>'+rec.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul><p style="color:#777;font-size:11px">Para guardar como PDF: menú del navegador → Imprimir → Guardar como PDF (2 páginas).</p></section></body></html>';
- return new Response(html,{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store'}})}
+
+/* ===== Panel de analíticas: análisis con Gemini (solo administradores) ===== */
+async function analyze(req,env,cors){
+ const J=(o,s)=>json(o,s,cors),tok=(req.headers.get('Authorization')||'').replace(/^Bearer\s+/i,'');
+ if(!env.SUPABASE_URL||!env.SUPABASE_SECRET_KEY)return J({error:'not_configured'},503);
+ const key=env.GEMINI_API_KEY_ADMIN||env.GEMINI_API_KEY;if(!key)return J({error:'not_configured'},503);
+ if(!tok)return J({error:'login'},401);
+ let b={};try{b=await req.json()}catch(e){}
+ const dias=Math.max(1,Math.min(365,+b.dias||30)),pregunta=san(b.pregunta,500);
+ const r=await sb(env,'rpc/metricas',{method:'POST',token:tok,body:{p_dias:dias}});
+ if(r.status==401)return J({error:'login'},401);
+ if(!r.ok){const t=await r.text();return J({error:/no_autorizado/.test(t)?'forbidden':'metrics'},/no_autorizado/.test(t)?403:502)}
+ const met=await r.json();
+ const sys='Eres la analista de producto de Fi.OS, una app de finanzas personales de República Dominicana que está en beta cerrada con testers ("Miembros Fundadores"). Analizas las métricas de uso y le hablas al fundador del proyecto en español, con entusiasmo genuino, energía y enfoque de producto, pero con honestidad: celebra lo que funciona y señala sin rodeos lo que no. Basa cada conclusión en cifras concretas de los datos; si hay pocos datos, dilo y sugiere qué medir. No inventes cifras. Glosario: "pantallas" son vistas de la app (ob1, ob2... son pasos del registro inicial; home inicio; cash efectivo; plan planificación; cards tarjetas; fia chat con la IA); "acciones" son eventos (fia_msg mensaje a Fia, fia_auth propuesta de Fia autorizada, rule4520_applied regla 45/20/20/15 aplicada, goal_created meta creada, block_set tarjeta bloqueada, fx_added gasto fijo añadido, fx_cover gasto fijo cubierto, debt_added deuda registrada, card_payment pago con tarjeta, trade operación simulada, automation_created automatización, mission_complete misión completada, js_error y fia_error errores); misiones m1..m6: salario, regla 45/20/20/15, bloquear monto hasta fin de mes, probar a Fia, bloquear tarjeta, gastos fijos y deudas. Devuelve SOLO JSON: {"titular":string (una frase con energía),"resumen":string (máx. 70 palabras),"hallazgos":[string] (3 a 5, cada uno con cifras),"patrones":[string] (2 a 4),"consejos":[{"titulo":string,"detalle":string,"impacto":"alto|medio|bajo"}] (3 a 5, accionables),"siguiente_paso":string}. Sin markdown.'+(pregunta?' Además, responde de forma directa la pregunta del fundador dentro de "resumen".':'');
+ const q=(pregunta?'Pregunta del fundador: '+pregunta+'\n\n':'')+'Métricas de los últimos '+dias+' días (JSON):\n'+JSON.stringify(met).slice(0,12000);
+ const models=await resolve(FREE,key);
+ const g=await gemini({key,models,sys,q,json:true,maxTokens:1400,search:false,budget:80000,valid:o=>typeof o.resumen=='string'&&o.resumen.trim()});
+ if(g.error)return J({error:g.error},502);
+ return J({ok:1,model:g.model,analisis:g.o,metricas:met})}
+
 export default{async fetch(req,env){
- const origin=req.headers.get('Origin')||'',allow=(env.ALLOWED_ORIGIN||'').split(',').map(x=>x.trim()).filter(Boolean);
- const cors={'Access-Control-Allow-Origin':allow.includes(origin)?origin:(allow[0]||'null'),'Access-Control-Allow-Methods':'POST,OPTIONS','Access-Control-Allow-Headers':'Content-Type','Vary':'Origin'};
+ const origin=req.headers.get('Origin')||'',allow=(env.ALLOWED_ORIGIN||'').split(',').map(x=>x.trim().replace(/\/+$/,'')).filter(Boolean);
+ const cors={'Access-Control-Allow-Origin':allow.includes(origin)?origin:(allow[0]||'null'),'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Content-Type,Authorization','Vary':'Origin'};
  if(req.method=='OPTIONS')return new Response(null,{status:204,headers:cors});
  const u=new URL(req.url);
- if(u.pathname=='/beta/report'&&req.method=='GET')return report(u,env);
+ /* Diagnóstico: qué modelo real corresponde a cada nombre (no muestra claves) */
+ if(u.pathname=='/models'&&req.method=='GET'){if(!env.GEMINI_API_KEY)return json({error:'not_configured'},503,cors);return json({fia:await resolve(FREE,env.GEMINI_API_KEY),ultra:env.GEMINI_API_KEY_PRO?await resolve(PRO,env.GEMINI_API_KEY_PRO):'sin GEMINI_API_KEY_PRO',supabase:!!(env.SUPABASE_URL&&env.SUPABASE_SECRET_KEY),admin_key:!!env.GEMINI_API_KEY_ADMIN},200,cors)}
+ if(u.pathname=='/admin/analyze'&&req.method=='POST'){if(!allow.includes(origin))return json({error:'forbidden'},403,cors);return analyze(req,env,cors)}
  if(u.pathname.startsWith('/beta/'))return beta(req,env,u.pathname,cors,allow,origin);
+ /* ===== Fia ===== */
  if(req.method!='POST'||!allow.includes(origin))return json({error:'forbidden'},403,cors);
  if(!env.GEMINI_API_KEY)return json({error:'not_configured'},500,cors);
  const today=new Date().toISOString().slice(0,10);if(day!=today){day=today;total=0}
@@ -86,14 +157,8 @@ export default{async fetch(req,env){
  let b;try{b=await req.json()}catch(e){return json({error:'bad_request'},400,cors)}
  const q=String(b.q||'').slice(0,500);if(!q.trim())return json({error:'empty'},400,cors);
  const ul=b.ultra===true,lang=b.lang=='en'?'en':'es';let ctx='{}';try{ctx=JSON.stringify(b.ctx&&typeof b.ctx=='object'?b.ctx:{}).slice(0,2000)}catch(e){}
- const key=(ul&&env.GEMINI_API_KEY_PRO)||env.GEMINI_API_KEY,sys=sysP(ul,lang,ctx);let err='unavailable';
- for(const m of(ul?PRO.concat(MODELS):MODELS)){for(const tl of(ul&&PRO.includes(m)?[1,0]:[0])){try{
-  const body={systemInstruction:{parts:[{text:sys}]},contents:[{role:'user',parts:[{text:q}]}],generationConfig:{temperature:.5,maxOutputTokens:ul?900:500}};
-  if(tl)body.tools=[{google_search:{}}];else body.generationConfig.responseMimeType='application/json';
-  const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify(body),signal:AbortSignal.timeout(ul?60000:35000)});
-  if(r.status==401||r.status==403)return json({error:'upstream_auth'},502,cors);
-  if(!r.ok){err='http_'+r.status;continue}
-  const j=await r.json(),t=((((j.candidates||[])[0]||{}).content||{}).parts||[]).map(p=>p.text||'').join(''),o=parse(t);
-  if(!o||typeof o.reply!='string'||!o.reply.trim()){err='format';continue}
-  return json({reply:o.reply.trim().slice(0,900),expression:EXS.includes(o.expression)?o.expression:'neutral',actions:Array.isArray(o.actions)?o.actions.slice(0,6):[]},200,cors)}catch(e){err='error'}}}
- return json({error:err},502,cors)}};
+ const sys=sysP(ul,lang,ctx),valid=o=>typeof o.reply=='string'&&o.reply.trim();let g;
+ if(ul&&env.GEMINI_API_KEY_PRO){g=await gemini({key:env.GEMINI_API_KEY_PRO,models:await resolve(PRO,env.GEMINI_API_KEY_PRO),sys,q,json:true,maxTokens:900,search:true,budget:50000,valid});if(g.error)g=null}
+ if(!g)g=await gemini({key:env.GEMINI_API_KEY,models:await resolve(FREE,env.GEMINI_API_KEY),sys,q,json:true,maxTokens:ul?900:500,search:false,budget:ul?30000:34000,valid});
+ if(g.error)return json({error:g.error},502,cors);
+ const o=g.o;return json({reply:o.reply.trim().slice(0,900),expression:EXS.includes(o.expression)?o.expression:'neutral',actions:Array.isArray(o.actions)?o.actions.slice(0,6):[],model:g.model},200,cors)}};

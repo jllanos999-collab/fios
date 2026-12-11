@@ -242,7 +242,7 @@ async function gateGo(){const g=id=>($(id)||{}),c1=g('#c1').checked,c2=g('#c2').
  if(!c1||!c2)return toast(L('Marca las dos primeras casillas para continuar.','Check the first two boxes to continue.'));
  if(idr&&!/^FND-[A-Z0-9]{6}$/.test(idr))return toast(L('El ID debe verse así: FND-AB23CD.','The ID should look like this: FND-AB23CD.'));
  const id=idr||'ANON-'+Math.random().toString(36).slice(2,8).toUpperCase(),nb={ok:1,an:1,id,start:Date.now(),linked:0,pend:0,ms:{},f:{},fiaMsg:0};
- if(idr&&c3){if(BETA_API){try{const r=await bpost('link',{id});if(r.ok){nb.linked=1;nb.name=r.j.name;nb.n=r.j.n}else if(r.s==404)return toast(L('No encontramos ese ID. Revísalo o continúa de forma anónima.','We could not find that ID. Check it or continue anonymously.'));else nb.pend=1}catch(e){nb.pend=1}}else nb.pend=1}
+ if(idr&&c3){if(BETA_API){try{const r=await bpost('link',{id});if(r.ok){nb.linked=1;nb.name=r.j.name;nb.n=r.j.n}else if(r.s==404)return toast(L('No encontramos ese ID o tu solicitud aún no está aprobada. Revísalo o continúa de forma anónima.','We could not find that ID or your request is not approved yet. Check it or continue anonymously.'));else nb.pend=1}catch(e){nb.pend=1}}else nb.pend=1}
  BET=nb;bsave();track('gate_accepted',{linked:BET.linked?1:0,anon:idr?0:1});flush();render()}
 function gateExit(){const A=window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.App;if(A&&A.exitApp)A.exitApp();else toast(L('Puedes cerrar la app cuando quieras.','You can close the app any time.'))}
 function goM(i){const t=[()=>{PT='Ingresos';go('plan')},()=>{PT='Presupuesto';go('plan')},()=>go('aho'),()=>go('ai'),()=>go('cards'),()=>go('cash')][i];if(t)t()}
