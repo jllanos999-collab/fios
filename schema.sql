@@ -1,0 +1,7 @@
+-- Fi.OS · Programa Fundadores Beta · esquema de la base D1
+CREATE TABLE IF NOT EXISTS reg(n INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT UNIQUE,name TEXT,email TEXT UNIQUE,phone TEXT,city TEXT,device TEXT,why TEXT,agree_v TEXT,agree_hash TEXT,sig TEXT,sig_hash TEXT,client_time TEXT,server_time TEXT,tz TEXT,lang TEXT,ua TEXT,screen TEXT,ip TEXT,country TEXT,consent TEXT,receipt TEXT,linked_at TEXT,last_seen TEXT);
+CREATE TABLE IF NOT EXISTS ev(i INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT,t INTEGER,ty TEXT,d TEXT,s TEXT,v TEXT);
+CREATE INDEX IF NOT EXISTS ev_id ON ev(id,t);
+CREATE INDEX IF NOT EXISTS ev_ty ON ev(ty);
+CREATE TABLE IF NOT EXISTS bug(i INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT,t INTEGER,ty TEXT,comment TEXT,ctx TEXT);
+CREATE TABLE IF NOT EXISTS survey(id TEXT PRIMARY KEY,t INTEGER,ans TEXT);

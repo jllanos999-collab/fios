@@ -1,5 +1,14 @@
 {
   "name": "fios",
   "main": "worker.js",
-  "compatibility_date": "2026-01-01"
+  "compatibility_date": "2026-01-01",
+  // Base de datos del Programa Fundadores Beta.
+  // Reemplaza PEGA_AQUI_EL_ID por el "Database ID" de tu base D1 "fios-beta".
+  "d1_databases": [
+    { "binding": "DB", "database_name": "fios-beta", "database_id": "PEGA_AQUI_EL_ID" }
+  ],
+  "vars": {
+    "MAX_FOUNDERS": "30",
+    "BETA_OPEN": "1"
+  }
 }
