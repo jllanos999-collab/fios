@@ -1,5 +1,8 @@
 {
   "name": "fios",
   "main": "worker.js",
-  "compatibility_date": "2026-01-01"
+  "compatibility_date": "2026-01-01",
+  // Conserva las variables creadas en el panel de Cloudflare (ALLOWED_ORIGIN, etc.)
+  // al publicar desde GitHub. Los secretos nunca se tocan.
+  "keep_vars": true
 }

@@ -1,0 +1,10 @@
+{
+  "name": "fios-admin",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@capacitor/android": "^8.3.2",
+    "@capacitor/cli": "^8.3.2",
+    "@capacitor/core": "^8.3.2"
+  }
+}

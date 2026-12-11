@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#050a1c"><title>Fi.OS Analytics</title>
+<style>
+:root{--bg:#050a1c;--c1:#0a1736;--c2:#10245a;--bd:#1f3f9a;--ac:#2f6bff;--bar:#4d82ff;--tx:#fff;--t2:#cfe0ff;--mu:#8fa3c7;--ok:#2ecc71;--ko:#ff5a6e;--wa:#ffcc33}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+body{font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:radial-gradient(90% 30% at 70% 0,#10308a55,transparent 70%),var(--bg);color:var(--tx);min-height:100vh;padding:calc(env(safe-area-inset-top,0px) + 14px) 14px calc(env(safe-area-inset-bottom,0px) + 40px)}
+main{max-width:720px;margin:0 auto}h1{font-size:22px}h2{font-size:16px;margin:0 0 8px}.mu{color:var(--mu);font-size:13px}p{color:var(--t2)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}.logo{display:flex;align-items:center;gap:10px;font-weight:800}.lg{width:34px;height:34px;border-radius:10px;background:linear-gradient(145deg,#16356b,#0a1a3a);border:1px solid var(--bd);display:grid;place-items:center;font-size:13px}
+.card{background:linear-gradient(160deg,var(--c2),var(--c1));border:1px solid var(--bd);border-radius:16px;padding:14px;margin:10px 0}
+.btn{display:block;width:100%;background:var(--ac);color:#fff;border:0;border-radius:12px;padding:13px;font:inherit;font-weight:700;margin-top:10px;cursor:pointer}.btn.s{background:var(--c2);border:1px solid var(--bd)}.btn.i{display:inline-block;width:auto;margin:0;padding:8px 12px}.btn:disabled{opacity:.5}
+input,textarea{width:100%;background:#071226;border:1px solid var(--bd);color:#fff;border-radius:12px;padding:12px;font:inherit;margin:6px 0 10px}label{font-size:13px;color:var(--mu)}
+.tabs{display:flex;gap:6px;overflow-x:auto}.tabs button{background:var(--c1);border:1px solid var(--bd);color:var(--mu);border-radius:20px;padding:7px 14px;font:inherit;white-space:nowrap;cursor:pointer}.tabs .on{background:var(--ac);color:#fff;border-color:var(--ac)}
+.kp{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}@media(min-width:560px){.kp{grid-template-columns:repeat(4,1fr)}}.kp div{background:var(--c1);border:1px solid var(--bd);border-radius:12px;padding:10px}.kp b{display:block;font-size:22px;line-height:1.2}.kp span{color:var(--mu);font-size:12px}
+.hb{display:grid;grid-template-columns:minmax(90px,38%) 1fr auto;gap:6px 10px;align-items:center;font-size:13px}.hb .l{color:var(--t2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hb .t{height:12px;background:#ffffff0d;border-radius:4px;position:relative}.hb .t i{position:absolute;left:0;top:0;bottom:0;background:var(--bar);border-radius:0 4px 4px 0;min-width:2px}.hb .v{color:var(--tx);font-variant-numeric:tabular-nums;text-align:right}
+.cols{display:flex;align-items:flex-end;gap:2px;height:140px;border-bottom:1px solid #ffffff22;padding-top:18px;position:relative}.cols button{flex:1;background:none;border:0;padding:0;height:100%;display:flex;align-items:flex-end;cursor:pointer;position:relative}.cols button i{display:block;width:100%;background:var(--bar);border-radius:4px 4px 0 0;min-height:2px}.cols button.sel i{background:#8fb0ff}
+.cax{display:flex;justify-content:space-between;font-size:11px;color:var(--mu);margin-top:4px}.tip{font-size:13px;color:var(--t2);min-height:20px;margin-top:6px}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:6px 4px;border-bottom:1px solid #ffffff14}th{color:var(--mu);font-weight:600}td.n{text-align:right;font-variant-numeric:tabular-nums}
+.ai{border-color:#7a5cff;background:linear-gradient(160deg,#241a5a,#0a1736)}.ai h3{font-size:15px;margin:12px 0 4px}.ai ul{margin:4px 0 0 18px;color:var(--t2)}.ai li{margin:5px 0}.imp{font-size:11px;border-radius:12px;padding:2px 8px;margin-left:6px}.imp.alto{background:#0d3a22;color:var(--ok)}.imp.medio{background:#3a2a0a;color:var(--wa)}.imp.bajo{background:#1a2550;color:var(--mu)}
+.err{color:var(--ko);font-size:14px;min-height:20px}.empty{color:var(--mu);font-size:13px}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid #fff6;border-top-color:#fff;border-radius:50%;animation:r 1s linear infinite;vertical-align:-2px;margin-right:6px}@keyframes r{to{transform:rotate(360deg)}}
+</style></head><body><main id="m"></main>
+<script>
+/* ===== Configuración (datos públicos; ninguna clave secreta vive aquí) ===== */
+const SB_URL='https://bjjobvogxlnjurcvznpp.supabase.co';
+const SB_KEY='sb_publishable_oczVg8f6XoTYK7T7hED2qQ_khXvDMhw';
+const WORKER='https://fios.manueljllanos999.workers.dev/';
+const ADMIN_EMAIL='financer.fios@gmail.com';/* APK configurado solo para este usuario */
+const SKEY='fios_analytics_session';
+
+const $=id=>document.getElementById(id),M=$('m');
+const esc=x=>String(x==null?'':x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nf=x=>Number(x||0).toLocaleString('es-DO');
+const SCR={home:'Inicio',acc:'Cuentas',mov:'Movimientos',aho:'Ahorros y metas',inv:'Inversiones',plan:'Planificación',ana:'Análisis',ai:'Chat con Fia',cfg:'Configuración',more:'Más',cash:'Efectivo y gastos fijos',debts:'Deudas',cards:'Tarjetas',profile:'Perfil',missions:'Misiones',survey:'Encuesta'};
+const scr=v=>SCR[v]||(/^ob(\d+)$/.test(v||'')?'Registro · paso '+v.slice(2):(v||'—'));
+const ACT={fia_msg:'Mensajes a Fia',fia_auth:'Propuestas de Fia autorizadas',fia_error:'Errores de Fia',rule4520_view:'Vio la regla 45/20/20/15',rule4520_applied:'Aplicó la regla 45/20/20/15',goal_created:'Metas creadas',block_set:'Tarjetas bloqueadas',block_removed:'Tarjetas desbloqueadas',automation_created:'Automatizaciones creadas',fx_added:'Gastos fijos añadidos',fx_cover:'Gastos fijos cubiertos',debt_added:'Deudas registradas',card_payment:'Pagos con tarjeta',trade:'Operaciones simuladas',mission_complete:'Misiones completadas',bug_report:'Reportes enviados',js_error:'Errores de la app',first_action:'Primera acción',gate_accepted:'Aceptó el aviso beta',survey_submit:'Encuestas enviadas'};
+const act=a=>ACT[a]||a;
+const MIS={m1:'Simular salario',m2:'Regla 45/20/20/15',m3:'Bloquear monto hasta fin de mes',m4:'Probar a Fia',m5:'Bloquear una tarjeta',m6:'Gastos fijos y deudas'};
+let SES=(()=>{try{return JSON.parse(localStorage.getItem(SKEY)||'null')}catch(e){return null}})(),D=null,DIAS=+(localStorage.getItem('fios_an_dias')||14),AI=null,SEL=null;
+
+/* ===== Sesión ===== */
+async function auth(body,grant){const r=await fetch(SB_URL+'/auth/v1/token?grant_type='+grant,{method:'POST',headers:{apikey:SB_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error_description||j.msg||j.error||('HTTP '+r.status));SES={at:j.access_token,rt:j.refresh_token,exp:Date.now()+(j.expires_in||3600)*1000,email:(j.user||{}).email||''};localStorage.setItem(SKEY,JSON.stringify(SES))}
+async function token(){if(!SES)throw new Error('login');if(Date.now()>SES.exp-60000){try{await auth({refresh_token:SES.rt},'refresh_token')}catch(e){logout();throw new Error('login')}}return SES.at}
+function logout(){SES=null;D=null;AI=null;localStorage.removeItem(SKEY);login()}
+function login(msg){M.innerHTML='<div class="logo" style="margin:34px 0 18px"><div class="lg">Fi</div><span>Fi.OS Analytics</span></div><div class="card"><h1>Hola, fundador 👋</h1><p class="mu" style="margin:4px 0 12px">Panel privado de métricas de la beta. Inicia sesión con tu cuenta de administrador.</p><label>Correo</label><input id="le" type="email" value="'+ADMIN_EMAIL+'" readonly><label>Contraseña</label><input id="lp" type="password" autocomplete="current-password"><div class="err" id="er">'+esc(msg||'')+'</div><button class="btn" id="lb">Entrar</button></div>';
+ const go=async()=>{const b=$('lb');b.disabled=true;b.innerHTML='<span class="spin"></span>Entrando…';try{await auth({email:ADMIN_EMAIL,password:$('lp').value},'password');load()}catch(e){$('er').textContent=/invalid/i.test(e.message)?'Contraseña incorrecta.':'No se pudo iniciar sesión: '+e.message;b.disabled=false;b.textContent='Entrar'}};
+ $('lb').onclick=go;$('lp').onkeydown=e=>{if(e.key=='Enter')go()}}
+
+/* ===== Datos ===== */
+async function load(){M.innerHTML='<p class="mu" style="text-align:center;margin-top:60px"><span class="spin"></span>Cargando métricas…</p>';
+ try{const r=await fetch(SB_URL+'/rest/v1/rpc/metricas',{method:'POST',headers:{apikey:SB_KEY,Authorization:'Bearer '+await token(),'Content-Type':'application/json'},body:JSON.stringify({p_dias:DIAS})});const t=await r.text();
+  if(r.status==401){logout();return}if(!r.ok){if(/no_autorizado/.test(t)){M.innerHTML='<div class="card"><h1>Sin permiso</h1><p class="mu">Esta cuenta no está en la tabla de administradores.</p><button class="btn s" onclick="logout()">Cerrar sesión</button></div>';return}throw new Error('HTTP '+r.status)}
+  D=JSON.parse(t);SEL=null;draw()}catch(e){if(e.message!='login')M.innerHTML='<div class="card"><h1>No se pudieron cargar las métricas</h1><p class="mu">'+esc(e.message)+'. Revisa tu conexión.</p><button class="btn" onclick="load()">Reintentar</button></div>'}}
+
+/* ===== Componentes ===== */
+function hbars(rows,lab,val,fmt){if(!rows||!rows.length)return '<p class="empty">Aún no hay datos en este periodo.</p>';const mx=Math.max(...rows.map(val),1);return '<div class="hb">'+rows.map(r=>'<span class="l" title="'+esc(lab(r))+'">'+esc(lab(r))+'</span><span class="t"><i style="width:'+(val(r)/mx*100)+'%"></i></span><span class="v">'+(fmt?fmt(r):nf(val(r)))+'</span>').join('')+'</div>'}
+function daily(){const u=D.uso_diario||[];if(!u.length)return '<p class="empty">Aún no hay actividad en este periodo.</p>';const mx=Math.max(...u.map(x=>x.usuarios),1),best=u.reduce((a,b)=>b.usuarios>a.usuarios?b:a),fd=d=>new Date(d+'T12:00').toLocaleDateString('es-DO',{day:'numeric',month:'short'});
+ return '<div class="cols">'+u.map((x,i)=>'<button class="'+(SEL===i?'sel':'')+'" aria-label="'+fd(x.dia)+': '+x.usuarios+' testers" onclick="SEL='+i+';document.getElementById(\'tp\').textContent=\''+fd(x.dia)+' · '+x.usuarios+' testers activos · '+nf(x.eventos)+' eventos\';document.querySelectorAll(\'.cols button\').forEach((b,j)=>b.classList.toggle(\'sel\',j=='+i+'))"><i style="height:'+(x.usuarios/mx*100)+'%"></i></button>').join('')+'</div><div class="cax"><span>'+fd(u[0].dia)+'</span><span>'+fd(u[u.length-1].dia)+'</span></div><div class="tip" id="tp">Día con más testers: '+fd(best.dia)+' ('+best.usuarios+'). Toca una barra para ver el detalle.</div>'}
+function nps(){const s=(D.encuestas||[]).filter(x=>x&&typeof x.nps=='number');if(!s.length)return null;const p=s.filter(x=>x.nps>=9).length,d=s.filter(x=>x.nps<=6).length;return{n:s.length,nps:Math.round((p-d)/s.length*100),cl:(s.reduce((a,x)=>a+(+x.cl||0),0)/s.length).toFixed(1)}}
+
+/* ===== Pantalla ===== */
+function draw(){const s=D.solicitudes||{},se=D.sesiones||{},N=nps();
+ M.innerHTML='<div class="top"><div class="logo"><div class="lg">Fi</div><span>Analytics</span></div><span><button class="btn s i" onclick="load()" aria-label="Actualizar">↻</button> <button class="btn s i" onclick="logout()">Salir</button></span></div>'+
+ '<div class="tabs">'+[7,14,30,90].map(d=>'<button class="'+(DIAS==d?'on':'')+'" onclick="DIAS='+d+';localStorage.setItem(\'fios_an_dias\','+d+');AI=null;load()">'+d+' días</button>').join('')+'</div>'+
+ '<div class="card ai" id="aic">'+aiHtml()+'</div>'+
+ '<div class="kp" style="margin-top:10px"><div><b>'+nf(D.activos_7d)+'</b><span>testers activos (7 días)</span></div><div><b>'+nf(s.vinculadas)+' / '+nf(s.aprobadas)+'</b><span>abrieron la app / aprobados</span></div><div><b>'+nf(se.dur_media_min)+' min</b><span>duración media por sesión</span></div><div><b>'+nf(se.tiempo_total_h)+' h</b><span>tiempo total en la app</span></div><div><b>'+nf(se.total)+'</b><span>sesiones</span></div><div><b>'+nf(s.pendientes)+'</b><span>solicitudes pendientes</span></div><div><b style="color:'+(D.errores?'var(--ko)':'var(--tx)')+'">'+nf(D.errores)+'</b><span>errores técnicos</span></div><div><b>'+(N?N.nps:'—')+'</b><span>NPS'+(N?' ('+N.n+' encuestas)':'')+'</span></div></div>'+
+ '<div class="card"><h2>Testers activos por día</h2>'+daily()+'</div>'+
+ '<div class="card"><h2>Tiempo en la app por tester</h2>'+hbars(D.tiempo_por_tester,r=>r.nombre,r=>+r.minutos,r=>nf(r.minutos)+' min · '+r.sesiones+' ses.')+'</div>'+
+ '<div class="card"><h2>Pantallas más vistas</h2>'+hbars(D.pantallas,r=>scr(r.pantalla),r=>+r.vistas,r=>nf(r.vistas)+' · '+r.usuarios+' 👤')+'</div>'+
+ '<div class="card"><h2>Acciones más frecuentes</h2>'+hbars(D.acciones,r=>act(r.accion),r=>+r.veces,r=>nf(r.veces)+' · '+r.usuarios+' 👤')+'</div>'+
+ '<div class="card"><h2>Misiones completadas</h2>'+hbars(Object.keys(MIS).map(k=>({m:k,u:+(((D.misiones||[]).find(x=>x.mision==k)||{}).usuarios||0)})),r=>MIS[r.m],r=>r.u,r=>r.u+' de '+nf(s.aprobadas))+'</div>'+
+ ((D.abandono_registro||[]).length?'<div class="card"><h2>Dónde abandonan el registro inicial</h2>'+hbars(D.abandono_registro,r=>'Paso '+r.paso,r=>+r.sesiones,r=>nf(r.sesiones)+' sesiones')+'</div>':'')+
+ '<div class="card"><h2>Reportes recientes</h2>'+((D.reportes||[]).length?'<table><tr><th>Tipo</th><th>Comentario</th></tr>'+D.reportes.map(r=>'<tr><td>'+esc({bug:'🐞 Bug',confusion:'❓ Confusión',idea:'💡 Idea'}[r.tipo]||r.tipo)+'</td><td>'+esc(r.comentario||'')+'<div class="mu">'+esc(r.id)+'</div></td></tr>').join('')+'</table>':'<p class="empty">Sin reportes en este periodo.</p>')+'</div>'+
+ (N?'<div class="card"><h2>Encuesta final</h2><p>NPS <b>'+N.nps+'</b> · claridad de su situación financiera <b>'+N.cl+'/5</b> · '+N.n+' respuestas</p></div>':'')+
+ '<p class="mu" style="text-align:center;margin-top:14px">Actualizado '+new Date(D.generado).toLocaleString('es-DO')+'</p>';
+ bindAi()}
+
+/* ===== Análisis con Gemini (vía el Worker; la clave nunca está en el APK) ===== */
+function aiHtml(){if(AI&&AI.loading)return '<h2>✨ Analista de producto</h2><p><span class="spin"></span>Analizando tus métricas con Gemini… puede tardar hasta un minuto.</p>';
+ if(AI&&AI.err)return '<h2>✨ Analista de producto</h2><p class="err">'+esc(AI.err)+'</p><button class="btn" id="aib">Reintentar</button>';
+ if(AI&&AI.a){const a=AI.a,li=x=>(x||[]).map(t=>'<li>'+esc(t)+'</li>').join('');return '<h2>✨ '+esc(a.titular||'Análisis de la beta')+'</h2><p>'+esc(a.resumen)+'</p>'+((a.hallazgos||[]).length?'<h3>🔎 Hallazgos</h3><ul>'+li(a.hallazgos)+'</ul>':'')+((a.patrones||[]).length?'<h3>🧭 Patrones</h3><ul>'+li(a.patrones)+'</ul>':'')+((a.consejos||[]).length?'<h3>🚀 Consejos de mejora</h3><ul>'+a.consejos.map(c=>'<li><b>'+esc(c.titulo)+'</b><span class="imp '+esc(c.impacto)+'">impacto '+esc(c.impacto||'')+'</span><br>'+esc(c.detalle)+'</li>').join('')+'</ul>':'')+(a.siguiente_paso?'<h3>👉 Siguiente paso</h3><p>'+esc(a.siguiente_paso)+'</p>':'')+'<label style="display:block;margin-top:12px">Pregúntale algo sobre los datos</label><input id="aiq" maxlength="400" placeholder="Ej. ¿Por qué casi nadie completa la misión 5?"><button class="btn" id="aib">Preguntar</button><p class="mu" style="margin-top:6px">Modelo: '+esc(AI.model||'')+'</p>'}
+ return '<h2>✨ Analista de producto</h2><p>Gemini revisa las métricas de los últimos '+DIAS+' días y te da conclusiones, patrones y consejos de mejora.</p><button class="btn" id="aib">Analizar con Gemini</button>'}
+function bindAi(){const b=$('aib');if(b)b.onclick=()=>analyze(($('aiq')||{}).value||'')}
+async function analyze(q){AI={loading:1};$('aic').innerHTML=aiHtml();
+ try{const r=await fetch(WORKER+'admin/analyze',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await token()},body:JSON.stringify({dias:DIAS,pregunta:q.trim()})});const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error({login:'Tu sesión expiró. Vuelve a entrar.',forbidden:'Esta cuenta no es administradora.',not_configured:'Falta configurar el Worker (Supabase o la clave de Gemini).',upstream_auth:'La clave de Gemini del panel no es válida.',timeout:'Gemini tardó demasiado. Inténtalo de nuevo.'}[j.error]||('No se pudo analizar ('+(j.error||r.status)+').'));
+  AI={a:j.analisis,model:j.model}}catch(e){AI={err:e.message=='Failed to fetch'?'No se pudo conectar con el servidor.':e.message}}
+ const c=$('aic');if(c){c.innerHTML=aiHtml();bindAi()}}
+
+SES?load():login();
+</script></body></html>
