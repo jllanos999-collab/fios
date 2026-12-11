@@ -56,16 +56,22 @@ async function gemini({key,models,sys,q,json:wantJson,maxTokens,search,budget,va
 function sysP(ul,lang,ctx){return 'Eres '+(ul?'FiFi Ultra, la versión avanzada de Fia,':'Fia,')+' asistente financiera de la app Fi.OS (demo con datos ficticios). Responde en '+(lang=='en'?'inglés':'español')+', cálida y breve (máx. '+(ul?110:60)+' palabras), sin markdown. NUNCA ejecutas ni afirmas haber ejecutado movimientos de dinero: solo PROPONES acciones que el usuario autorizará aparte. Devuelve SOLO JSON: {"reply":string,"expression":"neutral|happy|wink|think|concern|surprise","actions":[{"t":"aho","a":monto,"i":indice_meta}|{"t":"rec","a":monto,"i":indice_meta,"d":dia_del_mes_1_a_31}|{"t":"tra","a":monto,"f":"ef|em|inv","to":"em|inv|de","deuda":"nombre_exacto_si_to_es_de"}'+(ul?'|{"t":"inv","a":monto}':'')+']}. Usa expression concern ante riesgos o negativas, happy o wink en saludos y buenas noticias, think ante dudas, surprise ante cifras enormes. El indice 0 es el fondo de emergencia. Los datos traen "deudas" y "gastos_fijos" con nombres escritos por el usuario: interpreta qué son (por ejemplo "Netflix" es una suscripción y "Préstamo del carro" es financiamiento) y, si no entiendes alguno, pregunta antes de aconsejar. Cada gasto fijo tiene su frecuencia: "mensual" (un cobro al mes) o "quincenal" (dos cobros al mes, con monto_por_cobro y monto_mensual); no los confundas. Las deudas de tipo "cuotas" son una obligación mensual: priorízalas y recomienda pagarlas primero; después las libres, de la más pequeña a la más grande. Para abonar a una deuda concreta usa el campo "deuda" con su nombre exacto. '+(ul?'Puedes proponer inversiones SIMULADAS ({"t":"inv"}) solo con el fondo de emergencia completo y hasta el 30% del efectivo disponible; arma un plan breve y estructurado, resume noticias de mercado actuales (con fuente y fecha, usando búsqueda) y nunca prometas rendimientos. ':'No des asesoría de inversión específica ni garantías. ')+'Datos del usuario: '+ctx}
 
 /* ===== Supabase ===== */
+const sbBase=env=>{const u=String(env.SUPABASE_URL||'').trim();try{return new URL(/^https?:\/\//.test(u)?u:'https://'+u).origin}catch(e){return u.replace(/\/+$/,'')}};/* tolera rutas extra pegadas por error */
 function sb(env,path,{method='GET',body,prefer,token,headers={}}={}){
- const k=env.SUPABASE_SECRET_KEY,h={apikey:k,'Content-Type':'application/json',...headers};
- if(token)h.Authorization='Bearer '+token;else if(/^eyJ/.test(k))h.Authorization='Bearer '+k;/* clave legacy service_role */
+ const k=String(env.SUPABASE_SECRET_KEY||'').trim(),h={apikey:k,Authorization:'Bearer '+(token||k),'Content-Type':'application/json',...headers};
  if(prefer)h.Prefer=prefer;
- return fetch(env.SUPABASE_URL.replace(/\/+$/,'')+'/rest/v1/'+path,{method,headers:h,body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(10000)})}
+ return fetch(sbBase(env)+'/rest/v1/'+path,{method,headers:h,body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(10000)})}
 const sbj=async(env,path,o)=>{const r=await sb(env,path,o),t=await r.text();if(!r.ok)throw new Error('sb_'+r.status+':'+t.slice(0,200));return t?JSON.parse(t):null};
 async function cfg(env){const o={max_fundadores:'30',registro_abierto:'1'};try{(await sbj(env,'config?select=clave,valor')).forEach(r=>o[r.clave]=r.valor)}catch(e){}return o}
 async function approvedCount(env){const r=await sb(env,'solicitudes?select=n&estado=eq.aprobada&limit=1',{prefer:'count=exact'});const cr=r.headers.get('content-range')||'';return +(cr.split('/')[1]||0)}
 async function founderOk(env,id){if(id.startsWith('ANON-'))return true;const k=known.get(id);if(k&&Date.now()-k<6e5)return true;
  const r=await sbj(env,'solicitudes?select=n&estado=eq.aprobada&founder_id=eq.'+encodeURIComponent(id));if(r.length){known.set(id,Date.now());return true}return false}
+
+async function sbDiag(env){if(!env.SUPABASE_URL||!env.SUPABASE_SECRET_KEY)return{ok:false,problema:'Faltan SUPABASE_URL o SUPABASE_SECRET_KEY en Cloudflare'};
+ const k=String(env.SUPABASE_SECRET_KEY).trim(),tipo=/^sb_secret_/.test(k)?'secreta (correcta)':/^sb_publishable_/.test(k)?'PUBLICABLE (incorrecta: usa la sb_secret_)':/^eyJ/.test(k)?'legacy JWT':'desconocida',raw=String(env.SUPABASE_URL).trim(),base=sbBase(env);
+ const o={url:base,url_tenia_ruta_extra:raw.replace(/\/+$/,'')!==base,clave:tipo};
+ for(const [n,pth] of [['config','config?select=clave'],['solicitudes','solicitudes?select=n&limit=1']]){try{const r=await sb(env,pth),t=await r.text();o[n]=r.ok?'ok':('HTTP '+r.status+': '+t.slice(0,160))}catch(e){o[n]='sin conexión: '+String(e&&e.message||e).slice(0,100)}}
+ o.ok=o.config=='ok'&&o.solicitudes=='ok';return o}
 
 /* ===== Programa Fundadores Beta ===== */
 const AG_OK=['BETA-NDA-2026-12-v1'],IDRX=/^(FND-[A-Z0-9]{6}|ANON-[A-Z0-9]{4,10})$/;
@@ -116,7 +122,7 @@ async function beta(req,env,path,cors,allow,origin){
   if(R=='survey'){const id=san(b.id,16).toUpperCase();if(!IDRX.test(id))return J({error:'id'},400);const a=b.ans||{},nps=+a.nps,cl=+a.cl;if(!(nps>=0&&nps<=10)||!(cl>=1&&cl<=5))return J({error:'answers'},400);
    const ans={nps,cl,fn:(Array.isArray(a.fn)?a.fn:[]).slice(0,10).map(x=>san(x,30)),pr:san(a.pr,30),tx:san(a.tx,600)};
    await sbj(env,'encuestas?on_conflict=founder_id',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body:{founder_id:id,t:new Date().toISOString(),respuestas:ans}});return J({ok:1})}
- }catch(e){console.log('beta error',R,String(e&&e.message||e));return J({error:'server'},500)}
+ }catch(e){const m=String(e&&e.message||e);console.log('beta error',R,m);return J({error:'server',detail:m.slice(0,160)},500)}
  return J({error:'not_found'},404)}
 
 /* ===== Panel de analíticas: análisis con Gemini (solo administradores) ===== */
@@ -143,8 +149,8 @@ export default{async fetch(req,env){
  const cors={'Access-Control-Allow-Origin':allow.includes(origin)?origin:(allow[0]||'null'),'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Content-Type,Authorization','Vary':'Origin'};
  if(req.method=='OPTIONS')return new Response(null,{status:204,headers:cors});
  const u=new URL(req.url);
- /* Diagnóstico: qué modelo real corresponde a cada nombre (no muestra claves) */
- if(u.pathname=='/models'&&req.method=='GET'){if(!env.GEMINI_API_KEY)return json({error:'not_configured'},503,cors);return json({fia:await resolve(FREE,env.GEMINI_API_KEY),ultra:env.GEMINI_API_KEY_PRO?await resolve(PRO,env.GEMINI_API_KEY_PRO):'sin GEMINI_API_KEY_PRO',supabase:!!(env.SUPABASE_URL&&env.SUPABASE_SECRET_KEY),admin_key:!!env.GEMINI_API_KEY_ADMIN},200,cors)}
+ /* Diagnóstico: modelos reales, conexión con Supabase y orígenes permitidos (nunca muestra claves) */
+ if(u.pathname=='/models'&&req.method=='GET'){if(!env.GEMINI_API_KEY)return json({error:'not_configured'},503,cors);return json({fia:await resolve(FREE,env.GEMINI_API_KEY),ultra:env.GEMINI_API_KEY_PRO?await resolve(PRO,env.GEMINI_API_KEY_PRO):'sin GEMINI_API_KEY_PRO',supabase:await sbDiag(env),admin_key:!!env.GEMINI_API_KEY_ADMIN,allowed_origin:allow},200,cors)}
  if(u.pathname=='/admin/analyze'&&req.method=='POST'){if(!allow.includes(origin))return json({error:'forbidden'},403,cors);return analyze(req,env,cors)}
  if(u.pathname.startsWith('/beta/'))return beta(req,env,u.pathname,cors,allow,origin);
  /* ===== Fia ===== */

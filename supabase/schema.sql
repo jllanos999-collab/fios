@@ -247,3 +247,14 @@ grant execute on function public.es_admin()                    to authenticated;
 grant execute on function public.aprobar_solicitud(bigint)      to authenticated;
 grant execute on function public.rechazar_solicitud(bigint,text) to authenticated;
 grant execute on function public.metricas(int)                 to authenticated;
+
+-- ---------------------------------------------------------------------
+-- Permisos de acceso (los proyectos nuevos de Supabase no los dan solos).
+-- El servidor (service_role) guarda los datos; el panel (authenticated)
+-- lee y edita, pero las reglas RLS de arriba lo limitan a administradores.
+-- ---------------------------------------------------------------------
+grant usage on schema public to anon, authenticated, service_role;
+grant select, insert, update, delete on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to service_role;
+grant select, update on public.solicitudes, public.config to authenticated;
+grant select on public.eventos, public.reportes, public.encuestas to authenticated;
