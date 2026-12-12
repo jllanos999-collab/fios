@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mapa del proyecto Fi.OS</title>
+<meta name="claude:search" content="Mapa visual de cómo funciona y se conecta una app de finanzas en beta: web de solicitud, app de testers, panel de administración, app de analíticas, servidor intermedio, base de datos y modelos de IA. Muestra un diagrama con flechas numeradas, el recorrido de un tester, dónde vive cada pieza y cada clave, y cómo se publican las actualizaciones. Es una página oscura en azul marino con un diagrama de arquitectura.">
+<style>
+:root{color-scheme:dark;--bg:#050a1c;--c1:#0a1736;--c2:#10245a;--bd:#1f3f9a;--ink:#fff;--t2:#cfe0ff;--mu:#8fa3c7;--ac:#2f6bff;--ac2:#7fb0ff;--wa:#2ecc71}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.in{max-width:1100px;margin:0 auto}
+h1{font-size:clamp(32px,6vw,48px);line-height:1.05;margin:0 0 10px;letter-spacing:-.5px}
+h2{font-size:clamp(22px,3.4vw,30px);line-height:1.1;margin:0 0 10px}
+p{color:var(--t2);max-width:68ch;margin:0 0 12px}
+.lead{font-size:18px}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+figure{margin:18px 0 0}figcaption{color:var(--mu);font-size:14px;margin-top:8px}
+svg{display:block;width:100%;height:auto}
+.hero svg{min-width:620px}
+.hint{color:var(--mu);font-size:13px;margin:6px 0 0}
+@media(min-width:660px){.hint{display:none}}
+.alt{background:var(--c1)}
+ol.steps{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+ol.steps li{background:var(--c2);border:1px solid var(--bd);border-radius:16px;padding:14px 16px}
+ol.steps b{display:block;font-size:17px;margin-bottom:4px}
+ol.steps span{color:var(--t2);font-size:15px}
+ol.steps i{font-style:normal;display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--ac);font-weight:800;font-size:14px;margin-bottom:8px}
+table{width:100%;border-collapse:collapse;margin-top:14px;font-size:15px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid #ffffff1a;vertical-align:top}
+th{color:var(--mu);font-weight:600;font-size:14px}
+td:first-child{font-weight:700}
+code{font:14px ui-monospace,Menlo,monospace;color:var(--ac2);overflow-wrap:anywhere}
+.sec{color:#ff8a9a;font-weight:700}.pub{color:var(--wa);font-weight:700}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid #ffffff1a}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--mu);font-weight:400;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head><body>
+
+<section class="band hero"><div class="in">
+<h1>Mapa del proyecto Fi.OS</h1>
+<p class="lead">Todo pasa por dos caminos. Los testers solo hablan con el servidor de Cloudflare, que guarda en Supabase y consulta a Gemini. Tú, como administrador, lees Supabase directamente con tu contraseña.</p>
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 640 640" role="img" aria-label="Diagrama: los testers usan la web de solicitud y la app, que envían datos al servidor de Cloudflare; el servidor guarda en Supabase y pregunta a Gemini; el administrador aprueba en el panel web, envía el ID por WhatsApp y revisa métricas en la app de analíticas, que lee Supabase y pide el análisis al servidor.">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#7fb0ff"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2ecc71"/></marker>
+</defs>
+<g font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" fill="#fff">
+
+<!-- Personas -->
+<rect x="20" y="16" width="280" height="56" rx="14" fill="#10245a" stroke="#1f3f9a"/>
+<text x="160" y="41" text-anchor="middle" font-size="15" font-weight="700">Aspirantes y testers</text>
+<text x="160" y="60" text-anchor="middle" font-size="12" fill="#cfe0ff">personas de la beta (hasta 30)</text>
+<rect x="336" y="16" width="287" height="56" rx="14" fill="#10245a" stroke="#2f6bff" stroke-width="1.5"/>
+<text x="480" y="41" text-anchor="middle" font-size="15" font-weight="700">Tú · administrador</text>
+<text x="480" y="60" text-anchor="middle" font-size="12" fill="#cfe0ff">financer.fios@gmail.com</text>
+
+<!-- Lo que usan -->
+<g font-size="13">
+<rect x="20" y="130" width="135" height="64" rx="12" fill="#0a1736" stroke="#1f3f9a"/>
+<text x="87" y="156" text-anchor="middle" font-weight="700">Web de solicitud</text>
+<text x="87" y="176" text-anchor="middle" font-size="11" fill="#8fa3c7">beta.html</text>
+<rect x="172" y="130" width="135" height="64" rx="12" fill="#0a1736" stroke="#1f3f9a"/>
+<text x="239" y="156" text-anchor="middle" font-weight="700">App Fi.OS</text>
+<text x="239" y="176" text-anchor="middle" font-size="11" fill="#8fa3c7">APK de testers</text>
+<rect x="336" y="130" width="135" height="64" rx="12" fill="#0a1736" stroke="#1f3f9a"/>
+<text x="403" y="156" text-anchor="middle" font-weight="700">Fi.OS Admin</text>
+<text x="403" y="176" text-anchor="middle" font-size="11" fill="#8fa3c7">APK de analíticas</text>
+<rect x="488" y="130" width="135" height="64" rx="12" fill="#0a1736" stroke="#1f3f9a"/>
+<text x="555" y="156" text-anchor="middle" font-weight="700">Panel admin</text>
+<text x="555" y="176" text-anchor="middle" font-size="11" fill="#8fa3c7">admin/ (web)</text>
+</g>
+
+<!-- Personas → herramientas -->
+<g stroke="#7fb0ff" stroke-width="1.6" fill="none" marker-end="url(#a)">
+<path d="M87 72V128"/><path d="M239 72V128"/><path d="M403 72V128"/><path d="M555 72V128"/>
+</g>
+<g font-size="11" fill="#cfe0ff">
+<text x="93" y="94">1 · solicita</text>
+<text x="233" y="94" text-anchor="end">4 · usa la app</text>
+<text x="409" y="94">5 · revisa</text>
+<text x="561" y="94">2 · aprueba</text>
+</g>
+<!-- WhatsApp -->
+<path d="M548 128V112H292V75" stroke="#2ecc71" stroke-width="1.6" stroke-dasharray="5 4" fill="none" marker-end="url(#g)"/>
+<text x="300" y="125" font-size="11" fill="#2ecc71">3 · WhatsApp</text>
+
+<!-- Servidor -->
+<rect x="20" y="262" width="287" height="118" rx="14" fill="#10245a" stroke="#2f6bff" stroke-width="1.5"/>
+<text x="36" y="288" font-size="15" font-weight="700">Servidor · Cloudflare Worker</text>
+<g font-size="12" fill="#cfe0ff">
+<text x="36" y="310">/beta · guarda solicitudes y uso</text>
+<text x="36" y="330">Fia · responde el chat de la app</text>
+<text x="36" y="350">/admin/analyze · verifica que eres admin</text>
+<text x="36" y="370">/models · diagnóstico</text>
+</g>
+<g stroke="#7fb0ff" stroke-width="1.6" fill="none" marker-end="url(#a)">
+<path d="M87 194V260"/><path d="M239 194V260"/>
+<path d="M360 194V320H309"/>
+</g>
+<g font-size="11" fill="#cfe0ff">
+<text x="93" y="232">solicitud + firma</text>
+<text x="245" y="224">uso, reportes,</text>
+<text x="245" y="238">chat con Fia</text>
+<text x="366" y="250">análisis IA</text>
+</g>
+
+<!-- Gemini -->
+<rect x="20" y="470" width="287" height="152" rx="14" fill="#0a1736" stroke="#1f3f9a"/>
+<text x="36" y="496" font-size="15" font-weight="700">Google Gemini</text>
+<g font-size="12" fill="#cfe0ff">
+<text x="36" y="518">Si uno falla, pasa al siguiente:</text>
+<text x="36" y="540">1. Gemini 3.5 Flash-Lite</text>
+<text x="36" y="558">2. Gemma 4 (31B)</text>
+<text x="36" y="576">3. Gemini 3.1 Flash-Lite</text>
+<text x="36" y="594">4. Gemini 3.8 Flash</text>
+<text x="36" y="612">5. Gemini 4 Hydrogen</text>
+</g>
+<path d="M120 380V468" stroke="#7fb0ff" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<text x="126" y="428" font-size="11" fill="#cfe0ff">pregunta a Fia</text>
+<text x="126" y="442" font-size="11" fill="#cfe0ff">o al analista</text>
+
+<!-- Supabase -->
+<rect x="336" y="470" width="287" height="152" rx="14" fill="#0a1736" stroke="#2ecc71" stroke-opacity=".7"/>
+<text x="352" y="496" font-size="15" font-weight="700">Supabase · base de datos</text>
+<g font-size="12" fill="#cfe0ff">
+<text x="352" y="520">solicitudes · quién pidió entrar</text>
+<text x="352" y="540">eventos · pantallas y acciones</text>
+<text x="352" y="560">reportes · bugs, dudas, ideas</text>
+<text x="352" y="580">encuestas · NPS final</text>
+<text x="352" y="600">admins · config · cupos</text>
+</g>
+<g stroke="#7fb0ff" stroke-width="1.6" fill="none" marker-end="url(#a)">
+<path d="M250 380V430H380V468"/>
+<path d="M440 194V468"/><path d="M555 194V468"/>
+</g>
+<g font-size="11" fill="#cfe0ff">
+<text x="256" y="424">guarda (clave secreta)</text>
+<text x="446" y="300">lee</text>
+<text x="446" y="314">métricas</text>
+<text x="561" y="300">lee y</text>
+<text x="561" y="314">aprueba</text>
+</g>
+</g>
+</svg>
+</div>
+<p class="hint">Desliza el diagrama hacia los lados para verlo completo.</p>
+<figcaption>Los números siguen el recorrido de un tester. La línea verde punteada es el único paso que haces a mano: el mensaje de WhatsApp con su ID y el enlace del APK.</figcaption>
+</figure>
+</div></section>
+
+<section class="band alt"><div class="in">
+<h2>El recorrido de un tester, de principio a fin</h2>
+<ol class="steps" id="steps"></ol>
+</div></section>
+
+<section class="band"><div class="in">
+<h2>Dónde vive cada pieza</h2>
+<p>Cuatro servicios gratuitos, cada uno con un trabajo. GitHub guarda el código y publica todo lo demás.</p>
+<table class="stack"><thead><tr><th>Pieza</th><th>Dónde vive</th><th>Quién la usa</th><th>Archivo</th></tr></thead><tbody id="parts"></tbody></table>
+</div></section>
+
+<section class="band alt"><div class="in">
+<h2>Cómo llega una actualización a todos</h2>
+<p>Yo trabajo en una rama aparte. Cuando apruebas el pull request, GitHub publica cada pieza en su sitio sin que copies nada.</p>
+<figure><div class="scroll">
+<svg viewBox="0 0 640 250" role="img" aria-label="Al fusionar un pull request en main, GitHub Actions publica el servidor en Cloudflare, la web en GitHub Pages, el APK de testers en Releases y el APK de analíticas como artifact privado." style="min-width:560px">
+<defs><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#7fb0ff"/></marker></defs>
+<g font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" fill="#fff" font-size="13">
+<rect x="10" y="95" width="120" height="60" rx="12" fill="#0a1736" stroke="#1f3f9a"/>
+<text x="70" y="120" text-anchor="middle" font-weight="700">Rama de trabajo</text>
+<text x="70" y="139" text-anchor="middle" font-size="11" fill="#8fa3c7">mis cambios</text>
+<rect x="170" y="95" width="120" height="60" rx="12" fill="#10245a" stroke="#2f6bff" stroke-width="1.5"/>
+<text x="230" y="120" text-anchor="middle" font-weight="700">Pull request</text>
+<text x="230" y="139" text-anchor="middle" font-size="11" fill="#cfe0ff">tú pulsas Merge</text>
+<rect x="330" y="95" width="90" height="60" rx="12" fill="#0a1736" stroke="#1f3f9a"/>
+<text x="375" y="120" text-anchor="middle" font-weight="700">main</text>
+<text x="375" y="139" text-anchor="middle" font-size="11" fill="#8fa3c7">versión oficial</text>
+<g stroke="#7fb0ff" stroke-width="1.6" fill="none" marker-end="url(#b)">
+<path d="M130 125H168"/><path d="M290 125H328"/>
+<path d="M420 125C440 125 440 32 466 32"/><path d="M420 125C445 125 445 92 466 92"/><path d="M420 125C445 125 445 158 466 158"/><path d="M420 125C440 125 440 218 466 218"/>
+</g>
+<g font-size="12">
+<rect x="468" y="10" width="162" height="44" rx="10" fill="#0a1736" stroke="#1f3f9a"/><text x="480" y="29" font-weight="700">Cloudflare</text><text x="480" y="45" font-size="11" fill="#8fa3c7">servidor (worker.js)</text>
+<rect x="468" y="70" width="162" height="44" rx="10" fill="#0a1736" stroke="#1f3f9a"/><text x="480" y="89" font-weight="700">GitHub Pages</text><text x="480" y="105" font-size="11" fill="#8fa3c7">beta.html y admin/</text>
+<rect x="468" y="136" width="162" height="44" rx="10" fill="#0a1736" stroke="#1f3f9a"/><text x="480" y="155" font-weight="700">Releases</text><text x="480" y="171" font-size="11" fill="#8fa3c7">APK de testers</text>
+<rect x="468" y="196" width="162" height="44" rx="10" fill="#0a1736" stroke="#1f3f9a"/><text x="480" y="215" font-weight="700">Artifact privado</text><text x="480" y="231" font-size="11" fill="#8fa3c7">APK de analíticas</text>
+</g>
+</g></svg></div>
+<figcaption>Supabase es la excepción: los cambios en las tablas se hacen pegando SQL en su editor, como hiciste al principio.</figcaption></figure>
+</div></section>
+
+<section class="band"><div class="in">
+<h2>Dónde está cada clave</h2>
+<p>Las claves secretas solo viven en Cloudflare y GitHub. Nada secreto va dentro de las apps ni de la web.</p>
+<table class="stack"><thead><tr><th>Clave</th><th>Guardada en</th><th>Tipo</th><th>Para qué</th></tr></thead><tbody id="keys"></tbody></table>
+</div></section>
+
+<section class="band alt"><div class="in">
+<h2>Si algo deja de funcionar</h2>
+<table class="stack"><thead><tr><th>Lo que ves</th><th>Qué revisar</th></tr></thead><tbody id="fix"></tbody></table>
+</div></section>
+
+<script>{
+const steps=[
+['Solicita','Llena beta.html, firma el acuerdo y la solicitud queda pendiente en Supabase.'],
+['Tú apruebas','En el panel admin tocas Aprobar: Supabase genera su ID FND-XXXXXX y su número de fundador.'],
+['Recibe su acceso','Desde el panel le envías por WhatsApp o correo su ID y el enlace del APK.'],
+['Instala y entra','Abre la app Fi.OS, escribe su ID y el servidor comprueba que esté aprobado.'],
+['Usa la app','Cada pantalla, acción, sesión, reporte y la encuesta final viajan al servidor y se guardan en Supabase.'],
+['Tú analizas','Fi.OS Admin lee las métricas y Gemini te da conclusiones, patrones y consejos.']];
+const parts=[
+['Web de solicitud','GitHub Pages','Aspirantes','beta.html'],
+['App Fi.OS','Teléfono del tester (APK)','Testers','index.html'],
+['Panel admin','GitHub Pages','Tú','admin/index.html'],
+['Fi.OS Admin','Tu teléfono (APK)','Solo tú','admin-apk/analytics.html'],
+['Servidor','Cloudflare Workers','Web y apps','worker.js'],
+['Base de datos','Supabase','Servidor y tus paneles','supabase/schema.sql'],
+['Inteligencia artificial','Google Gemini','Servidor','(modelos de Google)']];
+const keys=[
+['SUPABASE_SECRET_KEY','Cloudflare','sec','Que el servidor guarde datos en Supabase'],
+['GEMINI_API_KEY','Cloudflare','sec','Que Fia responda a los testers'],
+['GEMINI_API_KEY_ADMIN','Cloudflare','sec','El análisis de tu panel, con su propio cupo'],
+['CLOUDFLARE_API_TOKEN','GitHub (Actions)','sec','Que GitHub publique el servidor'],
+['Tu contraseña de Supabase','Solo tú','sec','Entrar al panel admin y a Fi.OS Admin'],
+['Publishable key','Panel admin y Fi.OS Admin','pub','Identifica el proyecto; sin tu contraseña no lee nada'],
+['SUPABASE_URL y ALLOWED_ORIGIN','Cloudflare','pub','Dirección de Supabase y webs que pueden usar el servidor']];
+const fix=[
+['“Error del servidor” al enviar una solicitud','Abre fios.manueljllanos999.workers.dev/models: la parte supabase debe decir "ok": true.'],
+['El panel dice “permission denied”','Faltan permisos en Supabase: vuelve a ejecutar el bloque de grant de supabase/schema.sql.'],
+['Fia no responde','En /models, los modelos deben tener "found": true. Si todos fallan, revisa GEMINI_API_KEY.'],
+['Un cambio no aparece en la web','En GitHub → Actions, la ejecución debe tener ✓ verde. Espera 2–3 minutos y recarga.'],
+['Supabase “pausado”','Pasa tras 7 días sin uso en el plan gratis: entra a supabase.com y pulsa Restore project.']];
+const e=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+document.getElementById('steps').innerHTML=steps.map((s,i)=>'<li><i>'+(i+1)+'</i><b>'+e(s[0])+'</b><span>'+e(s[1])+'</span></li>').join('');
+document.getElementById('parts').innerHTML=parts.map(r=>'<tr><td>'+e(r[0])+'</td><td>'+e(r[1])+'</td><td>'+e(r[2])+'</td><td><code>'+e(r[3])+'</code></td></tr>').join('');
+document.getElementById('keys').innerHTML=keys.map(r=>'<tr><td><code>'+e(r[0])+'</code></td><td>'+e(r[1])+'</td><td class="'+r[2]+'">'+(r[2]=='sec'?'Secreta':'Pública')+'</td><td>'+e(r[3])+'</td></tr>').join('');
+document.getElementById('fix').innerHTML=fix.map(r=>'<tr><td>'+e(r[0])+'</td><td>'+e(r[1])+'</td></tr>').join('');
+}</script>
+</body></html>
