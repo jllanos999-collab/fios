@@ -1,0 +1,17 @@
+{
+  "name": "Fi.OS · Beta",
+  "short_name": "Fi.OS",
+  "description": "Tu dinero. Tus metas. Un solo sistema. (Demo con datos simulados)",
+  "lang": "es",
+  "start_url": "./?src=pwa",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#050b18",
+  "theme_color": "#050b18",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

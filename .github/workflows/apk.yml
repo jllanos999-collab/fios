@@ -29,6 +29,8 @@ jobs:
           mkdir -p www
           cp ../index.html www/index.html
           cp ../privacy.html www/privacy.html || true
+          cp ../manifest.webmanifest www/ || true
+          cp -r ../icons www/ || true
           if [ ! -f icon.png ] && [ ! -f ../icon.png ]; then echo "FALTA icon.png (debe estar en la carpeta app)"; exit 1; fi
       - name: Instalar dependencias
         run: npm install

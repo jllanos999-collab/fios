@@ -34,3 +34,6 @@ Diagnóstico: `https://fios.manueljllanos999.workers.dev/models` muestra qué mo
 ## Versionado del acuerdo
 
 Si cambias el texto del acuerdo en `beta.html`, sube `AG_V` (p. ej. `BETA-NDA-2026-12-v2`) y añádelo a `AG_OK` en `worker.js`.
+
+## iPhone (app web instalable)
+Los fundadores con iPhone no usan APK: abren https://jllanos999-collab.github.io/fios/ en **Safari** → **Compartir** → **Agregar a pantalla de inicio**. La app les muestra esa guía sola al abrir el enlace. En el panel de admin, al aprobar, elige “iPhone” en *Tipo de teléfono* (se detecta solo si escribió “iPhone” en su modelo) y el mensaje lleva el enlace web en lugar del APK.
