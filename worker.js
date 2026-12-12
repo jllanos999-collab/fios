@@ -64,7 +64,7 @@ function sb(env,path,{method='GET',body,prefer,token,headers={}}={}){
 const sbj=async(env,path,o)=>{const r=await sb(env,path,o),t=await r.text();if(!r.ok)throw new Error('sb_'+r.status+':'+t.slice(0,200));return t?JSON.parse(t):null};
 async function cfg(env){const o={max_fundadores:'30',registro_abierto:'1'};try{(await sbj(env,'config?select=clave,valor')).forEach(r=>o[r.clave]=r.valor)}catch(e){}return o}
 async function approvedCount(env){const r=await sb(env,'solicitudes?select=n&estado=eq.aprobada&limit=1',{prefer:'count=exact'});const cr=r.headers.get('content-range')||'';return +(cr.split('/')[1]||0)}
-async function founderOk(env,id){if(id.startsWith('ANON-'))return true;const k=known.get(id);if(k&&Date.now()-k<6e5)return true;
+async function founderOk(env,id){if(!/^FND-[A-Z0-9]{6}$/.test(id))return false;const k=known.get(id);if(k&&Date.now()-k<6e5)return true;
  const r=await sbj(env,'solicitudes?select=n&estado=eq.aprobada&founder_id=eq.'+encodeURIComponent(id));if(r.length){known.set(id,Date.now());return true}return false}
 
 async function sbDiag(env){if(!env.SUPABASE_URL||!env.SUPABASE_SECRET_KEY)return{ok:false,problema:'Faltan SUPABASE_URL o SUPABASE_SECRET_KEY en Cloudflare'};
@@ -118,8 +118,9 @@ async function beta(req,env,path,cors,allow,origin){
    if(id.startsWith('FND-'))await sbj(env,'solicitudes?founder_id=eq.'+id,{method:'PATCH',prefer:'return=minimal',body:{ultima_vez:new Date().toISOString()}});
    return J({ok:1,n:rows.length})}
   if(R=='bug'){const id=san(b.id,16).toUpperCase(),ty=['bug','confusion','idea'].includes(b.type)?b.type:'bug';if(!IDRX.test(id))return J({error:'id'},400);
+   if(!(await founderOk(env,id)))return J({error:'not_found'},404);
    await sbj(env,'reportes',{method:'POST',prefer:'return=minimal',body:{founder_id:id,tipo:ty,comentario:san(b.comment,700),contexto:jsonObj(b.ctx,4000)}});return J({ok:1})}
-  if(R=='survey'){const id=san(b.id,16).toUpperCase();if(!IDRX.test(id))return J({error:'id'},400);const a=b.ans||{},nps=+a.nps,cl=+a.cl;if(!(nps>=0&&nps<=10)||!(cl>=1&&cl<=5))return J({error:'answers'},400);
+  if(R=='survey'){const id=san(b.id,16).toUpperCase();if(!IDRX.test(id))return J({error:'id'},400);if(!(await founderOk(env,id)))return J({error:'not_found'},404);const a=b.ans||{},nps=+a.nps,cl=+a.cl;if(!(nps>=0&&nps<=10)||!(cl>=1&&cl<=5))return J({error:'answers'},400);
    const ans={nps,cl,fn:(Array.isArray(a.fn)?a.fn:[]).slice(0,10).map(x=>san(x,30)),pr:san(a.pr,30),tx:san(a.tx,600)};
    await sbj(env,'encuestas?on_conflict=founder_id',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body:{founder_id:id,t:new Date().toISOString(),respuestas:ans}});return J({ok:1})}
  }catch(e){const m=String(e&&e.message||e);console.log('beta error',R,m);return J({error:'server',detail:m.slice(0,160)},500)}
@@ -161,6 +162,10 @@ export default{async fetch(req,env){
  const ip=req.headers.get('CF-Connecting-IP')||'x',now=Date.now(),h=(hits.get(ip)||[]).filter(t=>now-t<6e4);
  if(h.length>=12)return json({error:'rate'},429,cors);h.push(now);hits.set(ip,h);total++;
  let b;try{b=await req.json()}catch(e){return json({error:'bad_request'},400,cors)}
+ /* Solo fundadores aprobados pueden usar a Fia */
+ if(!(env.SUPABASE_URL&&env.SUPABASE_SECRET_KEY))return json({error:'not_configured'},503,cors);
+ const fid=String(b.fid||'').trim().toUpperCase();let okF=false;try{okF=await founderOk(env,fid)}catch(e){}
+ if(!okF)return json({error:'not_member'},403,cors);
  const q=String(b.q||'').slice(0,500);if(!q.trim())return json({error:'empty'},400,cors);
  const ul=b.ultra===true,lang=b.lang=='en'?'en':'es';let ctx='{}';try{ctx=JSON.stringify(b.ctx&&typeof b.ctx=='object'?b.ctx:{}).slice(0,2000)}catch(e){}
  const sys=sysP(ul,lang,ctx),valid=o=>typeof o.reply=='string'&&o.reply.trim();let g;
