@@ -1,6 +1,6 @@
 # Vídeo "Zip Zap a las 3 a.m." — textos para publicar
 
-**Formato:** 9:16, 15 s, sin música (añadir un sonido en tendencia desde la app).
+**Formato:** 9:16, 15 s, con efectos de sonido (Epidemic Sound vía Higgsfield), sin música.
 
 ## Descripción (Instagram / TikTok / Facebook)
 03:07 a.m. Otra noche sin dormir.
