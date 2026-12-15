@@ -11,11 +11,11 @@ def mat(name, col, rough=0.8, emit=0.0):
     return m
 def hexc(h): h=h.lstrip('#'); return tuple((int(h[i:i+2],16)/255)**2.2 for i in (0,2,4))
 M={k:mat(k,hexc(v[0]),v[1],v[2] if len(v)>2 else 0) for k,v in {
- "wall":("#F3E3C8",.9),"wall2":("#E9D2AE",.9),"floor":("#B9835A",.7),"rug":("#2F6F73",.95),
+ "wall":("#FFF0D6",.9),"wall2":("#E9D2AE",.9),"floor":("#D9A273",.7),"rug":("#2F6F73",.95),
  "sofa":("#2B3A55",.9),"cushion":("#F2B544",.9),"wood":("#8A5A3B",.6),"woodl":("#C08A5E",.6),
  "metal":("#C9CED6",.3),"dark":("#1E2128",.5),"screen":("#7FD1FF",.4,2.5),"mug":("#FFFFFF",.4),
- "orange":("#F07C2A",.5),"plant":("#3E8E4E",.8),"pot":("#D9644A",.7),"sky":("#FFB979",1,1.2),
- "bld":("#6E7FA8",.9),"bld2":("#55658C",.9),"win":("#FFE2A6",1,3.0),"frame":("#FFFFFF",.6),
+ "orange":("#F07C2A",.5),"plant":("#3E8E4E",.8),"pot":("#D9644A",.7),"sky":("#8FCBF2",1,1.4),
+ "bld":("#A9B8D6",.9),"bld2":("#8C9CC4",.9),"win":("#E8F4FF",1,0.6),"frame":("#FFFFFF",.6),
  "lamp":("#FFD27A",.5,6.0),"book1":("#D94F4F",.8),"book2":("#3E7CB1",.8),"book3":("#F2B544",.8),
  "money":("#2ECC71",.7)}.items()}
 def box(name,loc,size,m,bev=0.0):
@@ -82,9 +82,9 @@ for o in ph: o["placeholder"]=True
 # lights
 bpy.ops.object.light_add(type='SUN',location=(0,8,6)); sun=bpy.context.object; sun.data.energy=4.5; sun.data.color=(1,.78,.55)
 sun.rotation_euler=(math.radians(55),0,math.radians(180)); sun.data.angle=math.radians(3)
-bpy.ops.object.light_add(type='AREA',location=(0,-3,3)); a=bpy.context.object; a.data.energy=350; a.data.size=5; a.data.color=(1,.93,.85); a.rotation_euler=(math.radians(55),0,0)
+bpy.ops.object.light_add(type='AREA',location=(0,-3,3)); a=bpy.context.object; a.data.energy=700; a.data.size=5; a.data.color=(1,.93,.85); a.rotation_euler=(math.radians(55),0,0)
 bpy.ops.object.light_add(type='POINT',location=(2.9,2.5,1.5)); bpy.context.object.data.energy=60; bpy.context.object.data.color=(1,.8,.5)
-w=bpy.data.worlds.new("w"); S.world=w; w.use_nodes=True; w.node_tree.nodes["Background"].inputs[0].default_value=(1,.85,.7,1); w.node_tree.nodes["Background"].inputs[1].default_value=.35
+w=bpy.data.worlds.new("w"); S.world=w; w.use_nodes=True; w.node_tree.nodes["Background"].inputs[0].default_value=(1,.85,.7,1); w.node_tree.nodes["Background"].inputs[1].default_value=.7
 # camera
 bpy.ops.object.camera_add(); cam=bpy.context.object; S.camera=cam; cam.data.lens=28
 S.render.resolution_x=1080; S.render.resolution_y=1920
