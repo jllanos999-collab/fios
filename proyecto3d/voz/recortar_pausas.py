@@ -1,7 +1,12 @@
 import sys, numpy as np, soundfile as sf
 a,sr=sf.read(sys.argv[1],dtype="float32"); hop=int(sr*0.01)
 rms=np.array([np.sqrt(np.mean(a[i:i+hop]**2)+1e-12) for i in range(0,len(a)-hop,hop)]); db=20*np.log10(rms)
-speech=db>-48
+speech=db>-55
+# hangover: keep 150 ms margin around speech
+k=8
+sp2=speech.copy()
+for i in np.where(speech)[0]: sp2[max(0,i-k):i+int(k*2.2)+1]=True
+speech=sp2
 # smooth: fill tiny gaps < 80ms inside speech
 idx=np.where(speech)[0]
 runs=[]; i=0; n=len(speech)
@@ -9,7 +14,7 @@ while i<n:
     j=i
     while j<n and speech[j]==speech[i]: j+=1
     runs.append((speech[i],i,j)); i=j
-CAP=0.25; out=[]; fade=int(sr*0.012); removed=0
+CAP=0.10; out=[]; fade=int(sr*0.012); removed=0
 for k,(sp,i,j) in enumerate(runs):
     s,e=i*hop,j*hop; dur=(j-i)*0.01
     if sp or dur<=CAP: out.append(a[s:e]); continue
