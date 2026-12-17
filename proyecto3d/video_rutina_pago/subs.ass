@@ -190,19 +190,19 @@ Dialogue: 1,0:01:07.22,0:01:08.20,Cap,,0,0,0,,PROPIO {\c&H00D7FF&\fscx108\fscy10
 Dialogue: 1,0:01:08.20,0:01:08.39,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}Y{\c&HFFFFFF&\fscx100\fscy100} MÁXIMO UN
 Dialogue: 1,0:01:08.39,0:01:08.88,Cap,,0,0,0,,Y {\c&H00D7FF&\fscx108\fscy108}MÁXIMO{\c&HFFFFFF&\fscx100\fscy100} UN
 Dialogue: 1,0:01:08.88,0:01:09.09,Cap,,0,0,0,,Y MÁXIMO {\c&H00D7FF&\fscx108\fscy108}UN{\c&HFFFFFF&\fscx100\fscy100}
-Dialogue: 1,0:01:09.09,0:01:09.96,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}5%{\c&HFFFFFF&\fscx100\fscy100} EN CRIPTO
-Dialogue: 1,0:01:09.96,0:01:10.07,Cap,,0,0,0,,5% {\c&H00D7FF&\fscx108\fscy108}EN{\c&HFFFFFF&\fscx100\fscy100} CRIPTO
-Dialogue: 1,0:01:10.07,0:01:10.43,Cap,,0,0,0,,5% EN {\c&H00D7FF&\fscx108\fscy108}CRIPTO{\c&HFFFFFF&\fscx100\fscy100}
-Dialogue: 1,0:01:10.43,0:01:11.62,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}CONSOLIDADA,{\c&HFFFFFF&\fscx100\fscy100}
-Dialogue: 1,0:01:11.62,0:01:11.87,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}COMO{\c&HFFFFFF&\fscx100\fscy100} BITCOIN.
-Dialogue: 1,0:01:11.87,0:01:12.82,Cap,,0,0,0,,COMO {\c&H00D7FF&\fscx108\fscy108}BITCOIN.{\c&HFFFFFF&\fscx100\fscy100}
-Dialogue: 1,0:01:12.82,0:01:13.16,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}SOLO{\c&HFFFFFF&\fscx100\fscy100} LO QUE
-Dialogue: 1,0:01:13.16,0:01:13.27,Cap,,0,0,0,,SOLO {\c&H00D7FF&\fscx108\fscy108}LO{\c&HFFFFFF&\fscx100\fscy100} QUE
-Dialogue: 1,0:01:13.27,0:01:13.36,Cap,,0,0,0,,SOLO LO {\c&H00D7FF&\fscx108\fscy108}QUE{\c&HFFFFFF&\fscx100\fscy100}
-Dialogue: 1,0:01:13.36,0:01:13.63,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}ESTÉS{\c&HFFFFFF&\fscx100\fscy100} DISPUESTO A
-Dialogue: 1,0:01:13.63,0:01:14.08,Cap,,0,0,0,,ESTÉS {\c&H00D7FF&\fscx108\fscy108}DISPUESTO{\c&HFFFFFF&\fscx100\fscy100} A
-Dialogue: 1,0:01:14.08,0:01:14.14,Cap,,0,0,0,,ESTÉS DISPUESTO {\c&H00D7FF&\fscx108\fscy108}A{\c&HFFFFFF&\fscx100\fscy100}
-Dialogue: 1,0:01:14.14,0:01:15.06,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}PERDER.{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:09.09,0:01:09.96,Cap,,0,0,360,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}5%{\c&HFFFFFF&\fscx100\fscy100} EN CRIPTO
+Dialogue: 1,0:01:09.96,0:01:10.07,Cap,,0,0,360,,5% {\c&H00D7FF&\fscx108\fscy108}EN{\c&HFFFFFF&\fscx100\fscy100} CRIPTO
+Dialogue: 1,0:01:10.07,0:01:10.43,Cap,,0,0,360,,5% EN {\c&H00D7FF&\fscx108\fscy108}CRIPTO{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:10.43,0:01:11.62,Cap,,0,0,360,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}CONSOLIDADA,{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:11.62,0:01:11.87,Cap,,0,0,360,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}COMO{\c&HFFFFFF&\fscx100\fscy100} BITCOIN.
+Dialogue: 1,0:01:11.87,0:01:12.82,Cap,,0,0,360,,COMO {\c&H00D7FF&\fscx108\fscy108}BITCOIN.{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:12.82,0:01:13.16,Cap,,0,0,360,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}SOLO{\c&HFFFFFF&\fscx100\fscy100} LO QUE
+Dialogue: 1,0:01:13.16,0:01:13.27,Cap,,0,0,360,,SOLO {\c&H00D7FF&\fscx108\fscy108}LO{\c&HFFFFFF&\fscx100\fscy100} QUE
+Dialogue: 1,0:01:13.27,0:01:13.36,Cap,,0,0,360,,SOLO LO {\c&H00D7FF&\fscx108\fscy108}QUE{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:13.36,0:01:13.63,Cap,,0,0,360,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}ESTÉS{\c&HFFFFFF&\fscx100\fscy100} DISPUESTO A
+Dialogue: 1,0:01:13.63,0:01:14.08,Cap,,0,0,360,,ESTÉS {\c&H00D7FF&\fscx108\fscy108}DISPUESTO{\c&HFFFFFF&\fscx100\fscy100} A
+Dialogue: 1,0:01:14.08,0:01:14.14,Cap,,0,0,360,,ESTÉS DISPUESTO {\c&H00D7FF&\fscx108\fscy108}A{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:14.14,0:01:15.06,Cap,,0,0,360,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}PERDER.{\c&HFFFFFF&\fscx100\fscy100}
 Dialogue: 1,0:01:15.06,0:01:15.45,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}PRIMERO{\c&HFFFFFF&\fscx100\fscy100} EL SISTEMA,
 Dialogue: 1,0:01:15.45,0:01:15.55,Cap,,0,0,0,,PRIMERO {\c&H00D7FF&\fscx108\fscy108}EL{\c&HFFFFFF&\fscx100\fscy100} SISTEMA,
 Dialogue: 1,0:01:15.55,0:01:16.55,Cap,,0,0,0,,PRIMERO EL {\c&H00D7FF&\fscx108\fscy108}SISTEMA,{\c&HFFFFFF&\fscx100\fscy100}
