@@ -1,0 +1,223 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 0
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Cap,Inter Display Black,86,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,1,0,1,7,3,2,60,60,520,1
+Style: Lab,Inter Display Black,64,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,1,0,3,18,0,8,60,60,250,1
+Style: Foot,Inter Display,30,&H90FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,2,0,2,40,40,60,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 1,0:00:00.00,0:00:00.61,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}EMPIEZAS{\c&HFFFFFF&\fscx100\fscy100} DESDE CERO:
+Dialogue: 1,0:00:00.61,0:00:00.87,Cap,,0,0,0,,EMPIEZAS {\c&H00D7FF&\fscx108\fscy108}DESDE{\c&HFFFFFF&\fscx100\fscy100} CERO:
+Dialogue: 1,0:00:00.87,0:00:01.75,Cap,,0,0,0,,EMPIEZAS DESDE {\c&H00D7FF&\fscx108\fscy108}CERO:{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:01.75,0:00:01.98,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}SIN{\c&HFFFFFF&\fscx100\fscy100} CONTACTOS,
+Dialogue: 1,0:00:01.98,0:00:02.75,Cap,,0,0,0,,SIN {\c&H00D7FF&\fscx108\fscy108}CONTACTOS,{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:02.75,0:00:02.96,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}SIN{\c&HFFFFFF&\fscx100\fscy100} CAPITAL,
+Dialogue: 1,0:00:02.96,0:00:03.73,Cap,,0,0,0,,SIN {\c&H00D7FF&\fscx108\fscy108}CAPITAL,{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:03.73,0:00:04.01,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}SIN{\c&HFFFFFF&\fscx100\fscy100} UN TÍO
+Dialogue: 1,0:00:04.01,0:00:04.13,Cap,,0,0,0,,SIN {\c&H00D7FF&\fscx108\fscy108}UN{\c&HFFFFFF&\fscx100\fscy100} TÍO
+Dialogue: 1,0:00:04.13,0:00:04.36,Cap,,0,0,0,,SIN UN {\c&H00D7FF&\fscx108\fscy108}TÍO{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:04.36,0:00:05.26,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}RICO.{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:05.26,0:00:06.17,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}BIEN.{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:06.17,0:00:06.50,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}ESTOS{\c&HFFFFFF&\fscx100\fscy100} SON CINCO
+Dialogue: 1,0:00:06.50,0:00:06.70,Cap,,0,0,0,,ESTOS {\c&H00D7FF&\fscx108\fscy108}SON{\c&HFFFFFF&\fscx100\fscy100} CINCO
+Dialogue: 1,0:00:06.70,0:00:07.01,Cap,,0,0,0,,ESTOS SON {\c&H00D7FF&\fscx108\fscy108}CINCO{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:07.01,0:00:07.53,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}PRINCIPIOS{\c&HFFFFFF&\fscx100\fscy100} HONESTOS PARA
+Dialogue: 1,0:00:07.53,0:00:08.30,Cap,,0,0,0,,PRINCIPIOS {\c&H00D7FF&\fscx108\fscy108}HONESTOS{\c&HFFFFFF&\fscx100\fscy100} PARA
+Dialogue: 1,0:00:08.30,0:00:08.55,Cap,,0,0,0,,PRINCIPIOS HONESTOS {\c&H00D7FF&\fscx108\fscy108}PARA{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:08.55,0:00:09.11,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}CONSTRUIR{\c&HFFFFFF&\fscx100\fscy100} RIQUEZA IGUAL.
+Dialogue: 1,0:00:09.11,0:00:09.52,Cap,,0,0,0,,CONSTRUIR {\c&H00D7FF&\fscx108\fscy108}RIQUEZA{\c&HFFFFFF&\fscx100\fscy100} IGUAL.
+Dialogue: 1,0:00:09.52,0:00:10.37,Cap,,0,0,0,,CONSTRUIR RIQUEZA {\c&H00D7FF&\fscx108\fscy108}IGUAL.{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:10.37,0:00:11.18,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}UNO:{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:11.18,0:00:11.66,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}AFILA{\c&HFFFFFF&\fscx100\fscy100} TU HACHA.
+Dialogue: 1,0:00:11.66,0:00:11.79,Cap,,0,0,0,,AFILA {\c&H00D7FF&\fscx108\fscy108}TU{\c&HFFFFFF&\fscx100\fscy100} HACHA.
+Dialogue: 1,0:00:11.79,0:00:12.62,Cap,,0,0,0,,AFILA TU {\c&H00D7FF&\fscx108\fscy108}HACHA.{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:12.62,0:00:12.94,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}ANTES{\c&HFFFFFF&\fscx100\fscy100} DE ABRIR
+Dialogue: 1,0:00:12.94,0:00:13.01,Cap,,0,0,0,,ANTES {\c&H00D7FF&\fscx108\fscy108}DE{\c&HFFFFFF&\fscx100\fscy100} ABRIR
+Dialogue: 1,0:00:13.01,0:00:13.24,Cap,,0,0,0,,ANTES DE {\c&H00D7FF&\fscx108\fscy108}ABRIR{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:13.24,0:00:13.31,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}UN{\c&HFFFFFF&\fscx100\fscy100} NEGOCIO,
+Dialogue: 1,0:00:13.31,0:00:14.09,Cap,,0,0,0,,UN {\c&H00D7FF&\fscx108\fscy108}NEGOCIO,{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:14.09,0:00:14.59,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}DOMINA{\c&HFFFFFF&\fscx100\fscy100} UNA O
+Dialogue: 1,0:00:14.59,0:00:14.87,Cap,,0,0,0,,DOMINA {\c&H00D7FF&\fscx108\fscy108}UNA{\c&HFFFFFF&\fscx100\fscy100} O
+Dialogue: 1,0:00:14.87,0:00:14.94,Cap,,0,0,0,,DOMINA UNA {\c&H00D7FF&\fscx108\fscy108}O{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:14.94,0:00:15.15,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}DOS{\c&HFFFFFF&\fscx100\fscy100} HABILIDADES QUE
+Dialogue: 1,0:00:15.15,0:00:16.12,Cap,,0,0,0,,DOS {\c&H00D7FF&\fscx108\fscy108}HABILIDADES{\c&HFFFFFF&\fscx100\fscy100} QUE
+Dialogue: 1,0:00:16.12,0:00:16.26,Cap,,0,0,0,,DOS HABILIDADES {\c&H00D7FF&\fscx108\fscy108}QUE{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:16.26,0:00:16.38,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}EL{\c&HFFFFFF&\fscx100\fscy100} MERCADO PAGA
+Dialogue: 1,0:00:16.38,0:00:16.82,Cap,,0,0,0,,EL {\c&H00D7FF&\fscx108\fscy108}MERCADO{\c&HFFFFFF&\fscx100\fscy100} PAGA
+Dialogue: 1,0:00:16.82,0:00:17.10,Cap,,0,0,0,,EL MERCADO {\c&H00D7FF&\fscx108\fscy108}PAGA{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:17.10,0:00:17.96,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}CARO:{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:17.96,0:00:18.40,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}EDICIÓN{\c&HFFFFFF&\fscx100\fscy100} DE VIDEO,
+Dialogue: 1,0:00:18.40,0:00:18.50,Cap,,0,0,0,,EDICIÓN {\c&H00D7FF&\fscx108\fscy108}DE{\c&HFFFFFF&\fscx100\fscy100} VIDEO,
+Dialogue: 1,0:00:18.50,0:00:19.11,Cap,,0,0,0,,EDICIÓN DE {\c&H00D7FF&\fscx108\fscy108}VIDEO,{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:19.11,0:00:19.86,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}VENTAS,{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:19.86,0:00:21.18,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}PROGRAMACIÓN,{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:21.18,0:00:22.47,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}COPYWRITING.{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:22.47,0:00:22.81,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}ESAS{\c&HFFFFFF&\fscx100\fscy100} HABILIDADES TE
+Dialogue: 1,0:00:22.81,0:00:23.45,Cap,,0,0,0,,ESAS {\c&H00D7FF&\fscx108\fscy108}HABILIDADES{\c&HFFFFFF&\fscx100\fscy100} TE
+Dialogue: 1,0:00:23.45,0:00:23.55,Cap,,0,0,0,,ESAS HABILIDADES {\c&H00D7FF&\fscx108\fscy108}TE{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:23.55,0:00:23.80,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}ABREN{\c&HFFFFFF&\fscx100\fscy100} PUERTAS,
+Dialogue: 1,0:00:23.80,0:00:24.66,Cap,,0,0,0,,ABREN {\c&H00D7FF&\fscx108\fscy108}PUERTAS,{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:24.66,0:00:24.80,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}Y{\c&HFFFFFF&\fscx100\fscy100} LAS PUERTAS
+Dialogue: 1,0:00:24.80,0:00:24.98,Cap,,0,0,0,,Y {\c&H00D7FF&\fscx108\fscy108}LAS{\c&HFFFFFF&\fscx100\fscy100} PUERTAS
+Dialogue: 1,0:00:24.98,0:00:25.41,Cap,,0,0,0,,Y LAS {\c&H00D7FF&\fscx108\fscy108}PUERTAS{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:25.41,0:00:25.70,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}TRAEN{\c&HFFFFFF&\fscx100\fscy100} CONTACTOS.
+Dialogue: 1,0:00:25.70,0:00:26.88,Cap,,0,0,0,,TRAEN {\c&H00D7FF&\fscx108\fscy108}CONTACTOS.{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:26.88,0:00:27.84,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}DOS:{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:27.84,0:00:28.05,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}NO{\c&HFFFFFF&\fscx100\fscy100} TOQUES TUS
+Dialogue: 1,0:00:28.05,0:00:28.43,Cap,,0,0,0,,NO {\c&H00D7FF&\fscx108\fscy108}TOQUES{\c&HFFFFFF&\fscx100\fscy100} TUS
+Dialogue: 1,0:00:28.43,0:00:28.65,Cap,,0,0,0,,NO TOQUES {\c&H00D7FF&\fscx108\fscy108}TUS{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:28.65,0:00:29.89,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}INVERSIONES.{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:29.89,0:00:30.09,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}EL{\c&HFFFFFF&\fscx100\fscy100} DINERO ES
+Dialogue: 1,0:00:30.09,0:00:30.39,Cap,,0,0,0,,EL {\c&H00D7FF&\fscx108\fscy108}DINERO{\c&HFFFFFF&\fscx100\fscy100} ES
+Dialogue: 1,0:00:30.39,0:00:30.49,Cap,,0,0,0,,EL DINERO {\c&H00D7FF&\fscx108\fscy108}ES{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:30.49,0:00:30.67,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}COMO{\c&HFFFFFF&\fscx100\fscy100} UNA TORRE
+Dialogue: 1,0:00:30.67,0:00:30.85,Cap,,0,0,0,,COMO {\c&H00D7FF&\fscx108\fscy108}UNA{\c&HFFFFFF&\fscx100\fscy100} TORRE
+Dialogue: 1,0:00:30.85,0:00:31.19,Cap,,0,0,0,,COMO UNA {\c&H00D7FF&\fscx108\fscy108}TORRE{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:31.19,0:00:31.30,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}DE{\c&HFFFFFF&\fscx100\fscy100} GALLETAS:
+Dialogue: 1,0:00:31.30,0:00:32.35,Cap,,0,0,0,,DE {\c&H00D7FF&\fscx108\fscy108}GALLETAS:{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:32.35,0:00:32.72,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}CUANTO{\c&HFFFFFF&\fscx100\fscy100} MÁS LA
+Dialogue: 1,0:00:32.72,0:00:32.95,Cap,,0,0,0,,CUANTO {\c&H00D7FF&\fscx108\fscy108}MÁS{\c&HFFFFFF&\fscx100\fscy100} LA
+Dialogue: 1,0:00:32.95,0:00:33.07,Cap,,0,0,0,,CUANTO MÁS {\c&H00D7FF&\fscx108\fscy108}LA{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:33.07,0:00:33.76,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}MUEVES,{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:33.76,0:00:34.03,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}MÁS{\c&HFFFFFF&\fscx100\fscy100} SE DESMORONA.
+Dialogue: 1,0:00:34.03,0:00:34.17,Cap,,0,0,0,,MÁS {\c&H00D7FF&\fscx108\fscy108}SE{\c&HFFFFFF&\fscx100\fscy100} DESMORONA.
+Dialogue: 1,0:00:34.17,0:00:35.31,Cap,,0,0,0,,MÁS SE {\c&H00D7FF&\fscx108\fscy108}DESMORONA.{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:35.31,0:00:35.67,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}COMPRA{\c&HFFFFFF&\fscx100\fscy100} ACTIVOS,
+Dialogue: 1,0:00:35.67,0:00:36.50,Cap,,0,0,0,,COMPRA {\c&H00D7FF&\fscx108\fscy108}ACTIVOS,{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:36.50,0:00:36.92,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}PIENSA{\c&HFFFFFF&\fscx100\fscy100} A LARGO
+Dialogue: 1,0:00:36.92,0:00:36.99,Cap,,0,0,0,,PIENSA {\c&H00D7FF&\fscx108\fscy108}A{\c&HFFFFFF&\fscx100\fscy100} LARGO
+Dialogue: 1,0:00:36.99,0:00:37.26,Cap,,0,0,0,,PIENSA A {\c&H00D7FF&\fscx108\fscy108}LARGO{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:37.26,0:00:37.97,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}PLAZO,{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:37.97,0:00:38.13,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}Y{\c&HFFFFFF&\fscx100\fscy100} HAZ COMO
+Dialogue: 1,0:00:38.13,0:00:38.30,Cap,,0,0,0,,Y {\c&H00D7FF&\fscx108\fscy108}HAZ{\c&HFFFFFF&\fscx100\fscy100} COMO
+Dialogue: 1,0:00:38.30,0:00:38.52,Cap,,0,0,0,,Y HAZ {\c&H00D7FF&\fscx108\fscy108}COMO{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:38.52,0:00:38.66,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}SI{\c&HFFFFFF&\fscx100\fscy100} ESE DINERO
+Dialogue: 1,0:00:38.66,0:00:38.87,Cap,,0,0,0,,SI {\c&H00D7FF&\fscx108\fscy108}ESE{\c&HFFFFFF&\fscx100\fscy100} DINERO
+Dialogue: 1,0:00:38.87,0:00:39.28,Cap,,0,0,0,,SI ESE {\c&H00D7FF&\fscx108\fscy108}DINERO{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:39.28,0:00:39.40,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}NO{\c&HFFFFFF&\fscx100\fscy100} FUERA TUYO.
+Dialogue: 1,0:00:39.40,0:00:39.65,Cap,,0,0,0,,NO {\c&H00D7FF&\fscx108\fscy108}FUERA{\c&HFFFFFF&\fscx100\fscy100} TUYO.
+Dialogue: 1,0:00:39.65,0:00:40.50,Cap,,0,0,0,,NO FUERA {\c&H00D7FF&\fscx108\fscy108}TUYO.{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:40.50,0:00:40.85,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}ASÍ{\c&HFFFFFF&\fscx100\fscy100} SIGUES CON
+Dialogue: 1,0:00:40.85,0:00:41.20,Cap,,0,0,0,,ASÍ {\c&H00D7FF&\fscx108\fscy108}SIGUES{\c&HFFFFFF&\fscx100\fscy100} CON
+Dialogue: 1,0:00:41.20,0:00:41.41,Cap,,0,0,0,,ASÍ SIGUES {\c&H00D7FF&\fscx108\fscy108}CON{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:41.41,0:00:41.69,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}HAMBRE{\c&HFFFFFF&\fscx100\fscy100} DE PRODUCIR.
+Dialogue: 1,0:00:41.69,0:00:41.79,Cap,,0,0,0,,HAMBRE {\c&H00D7FF&\fscx108\fscy108}DE{\c&HFFFFFF&\fscx100\fscy100} PRODUCIR.
+Dialogue: 1,0:00:41.79,0:00:42.83,Cap,,0,0,0,,HAMBRE DE {\c&H00D7FF&\fscx108\fscy108}PRODUCIR.{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:42.83,0:00:43.81,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}TRES:{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:43.81,0:00:44.09,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}USA{\c&HFFFFFF&\fscx100\fscy100} TU TIEMPO
+Dialogue: 1,0:00:44.09,0:00:44.22,Cap,,0,0,0,,USA {\c&H00D7FF&\fscx108\fscy108}TU{\c&HFFFFFF&\fscx100\fscy100} TIEMPO
+Dialogue: 1,0:00:44.22,0:00:44.52,Cap,,0,0,0,,USA TU {\c&H00D7FF&\fscx108\fscy108}TIEMPO{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:44.52,0:00:44.71,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}PARA{\c&HFFFFFF&\fscx100\fscy100} ARRIESGAR.
+Dialogue: 1,0:00:44.71,0:00:45.82,Cap,,0,0,0,,PARA {\c&H00D7FF&\fscx108\fscy108}ARRIESGAR.{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:45.82,0:00:45.95,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}A{\c&HFFFFFF&\fscx100\fscy100} LOS VEINTE,
+Dialogue: 1,0:00:45.95,0:00:46.12,Cap,,0,0,0,,A {\c&H00D7FF&\fscx108\fscy108}LOS{\c&HFFFFFF&\fscx100\fscy100} VEINTE,
+Dialogue: 1,0:00:46.12,0:00:46.76,Cap,,0,0,0,,A LOS {\c&H00D7FF&\fscx108\fscy108}VEINTE,{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:46.76,0:00:46.93,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}TU{\c&HFFFFFF&\fscx100\fscy100} MAYOR VENTAJA
+Dialogue: 1,0:00:46.93,0:00:47.20,Cap,,0,0,0,,TU {\c&H00D7FF&\fscx108\fscy108}MAYOR{\c&HFFFFFF&\fscx100\fscy100} VENTAJA
+Dialogue: 1,0:00:47.20,0:00:47.64,Cap,,0,0,0,,TU MAYOR {\c&H00D7FF&\fscx108\fscy108}VENTAJA{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:47.64,0:00:47.77,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}ES{\c&HFFFFFF&\fscx100\fscy100} EL TIEMPO.
+Dialogue: 1,0:00:47.77,0:00:47.91,Cap,,0,0,0,,ES {\c&H00D7FF&\fscx108\fscy108}EL{\c&HFFFFFF&\fscx100\fscy100} TIEMPO.
+Dialogue: 1,0:00:47.91,0:00:48.82,Cap,,0,0,0,,ES EL {\c&H00D7FF&\fscx108\fscy108}TIEMPO.{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:48.82,0:00:49.01,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}EL{\c&HFFFFFF&\fscx100\fscy100} MIEDO AL
+Dialogue: 1,0:00:49.01,0:00:49.28,Cap,,0,0,0,,EL {\c&H00D7FF&\fscx108\fscy108}MIEDO{\c&HFFFFFF&\fscx100\fscy100} AL
+Dialogue: 1,0:00:49.28,0:00:49.48,Cap,,0,0,0,,EL MIEDO {\c&H00D7FF&\fscx108\fscy108}AL{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:49.48,0:00:49.66,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}QUÉ{\c&HFFFFFF&\fscx100\fscy100} DIRÁN TE
+Dialogue: 1,0:00:49.66,0:00:49.93,Cap,,0,0,0,,QUÉ {\c&H00D7FF&\fscx108\fscy108}DIRÁN{\c&HFFFFFF&\fscx100\fscy100} TE
+Dialogue: 1,0:00:49.93,0:00:50.05,Cap,,0,0,0,,QUÉ DIRÁN {\c&H00D7FF&\fscx108\fscy108}TE{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:50.05,0:00:51.06,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}PARALIZA,{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:51.06,0:00:51.30,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}PERO{\c&HFFFFFF&\fscx100\fscy100} FRACASAR A
+Dialogue: 1,0:00:51.30,0:00:51.78,Cap,,0,0,0,,PERO {\c&H00D7FF&\fscx108\fscy108}FRACASAR{\c&HFFFFFF&\fscx100\fscy100} A
+Dialogue: 1,0:00:51.78,0:00:51.87,Cap,,0,0,0,,PERO FRACASAR {\c&H00D7FF&\fscx108\fscy108}A{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:51.87,0:00:52.12,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}ESTA{\c&HFFFFFF&\fscx100\fscy100} EDAD NO
+Dialogue: 1,0:00:52.12,0:00:52.57,Cap,,0,0,0,,ESTA {\c&H00D7FF&\fscx108\fscy108}EDAD{\c&HFFFFFF&\fscx100\fscy100} NO
+Dialogue: 1,0:00:52.57,0:00:52.79,Cap,,0,0,0,,ESTA EDAD {\c&H00D7FF&\fscx108\fscy108}NO{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:52.79,0:00:52.93,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}ES{\c&HFFFFFF&\fscx100\fscy100} PERDER:
+Dialogue: 1,0:00:52.93,0:00:53.89,Cap,,0,0,0,,ES {\c&H00D7FF&\fscx108\fscy108}PERDER:{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:53.89,0:00:54.16,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}ES{\c&HFFFFFF&\fscx100\fscy100} EXPERIMENTAR.
+Dialogue: 1,0:00:54.16,0:00:55.47,Cap,,0,0,0,,ES {\c&H00D7FF&\fscx108\fscy108}EXPERIMENTAR.{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:55.47,0:00:56.43,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}CUATRO:{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:56.43,0:00:56.63,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}SÉ{\c&HFFFFFF&\fscx100\fscy100} UN ESTUDIANTE
+Dialogue: 1,0:00:56.63,0:00:56.73,Cap,,0,0,0,,SÉ {\c&H00D7FF&\fscx108\fscy108}UN{\c&HFFFFFF&\fscx100\fscy100} ESTUDIANTE
+Dialogue: 1,0:00:56.73,0:00:57.30,Cap,,0,0,0,,SÉ UN {\c&H00D7FF&\fscx108\fscy108}ESTUDIANTE{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:57.30,0:00:58.28,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}ETERNO.{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:58.28,0:00:58.77,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}CUIDADO{\c&HFFFFFF&\fscx100\fscy100} CON CREER
+Dialogue: 1,0:00:58.77,0:00:58.94,Cap,,0,0,0,,CUIDADO {\c&H00D7FF&\fscx108\fscy108}CON{\c&HFFFFFF&\fscx100\fscy100} CREER
+Dialogue: 1,0:00:58.94,0:00:59.27,Cap,,0,0,0,,CUIDADO CON {\c&H00D7FF&\fscx108\fscy108}CREER{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:59.27,0:00:59.43,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}QUE{\c&HFFFFFF&\fscx100\fscy100} YA LO
+Dialogue: 1,0:00:59.43,0:00:59.57,Cap,,0,0,0,,QUE {\c&H00D7FF&\fscx108\fscy108}YA{\c&HFFFFFF&\fscx100\fscy100} LO
+Dialogue: 1,0:00:59.57,0:00:59.70,Cap,,0,0,0,,QUE YA {\c&H00D7FF&\fscx108\fscy108}LO{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:00:59.70,0:01:00.00,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}SABES{\c&HFFFFFF&\fscx100\fscy100} TODO; ESO
+Dialogue: 1,0:01:00.00,0:01:00.86,Cap,,0,0,0,,SABES {\c&H00D7FF&\fscx108\fscy108}TODO;{\c&HFFFFFF&\fscx100\fscy100} ESO
+Dialogue: 1,0:01:00.86,0:01:01.11,Cap,,0,0,0,,SABES TODO; {\c&H00D7FF&\fscx108\fscy108}ESO{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:01.11,0:01:01.38,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}TIENE{\c&HFFFFFF&\fscx100\fscy100} NOMBRE:
+Dialogue: 1,0:01:01.38,0:01:02.22,Cap,,0,0,0,,TIENE {\c&H00D7FF&\fscx108\fscy108}NOMBRE:{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:02.22,0:01:03.02,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}EFECTO{\c&HFFFFFF&\fscx100\fscy100} DUNNING-KRUGER.
+Dialogue: 1,0:01:03.02,0:01:04.44,Cap,,0,0,0,,EFECTO {\c&H00D7FF&\fscx108\fscy108}DUNNING-KRUGER.{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:04.44,0:01:05.24,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}LIBROS,{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:05.24,0:01:06.26,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}VIDEOS,{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:06.26,0:01:07.59,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}MENTORES.{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:07.59,0:01:07.79,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}EL{\c&HFFFFFF&\fscx100\fscy100} DÍA QUE
+Dialogue: 1,0:01:07.79,0:01:07.94,Cap,,0,0,0,,EL {\c&H00D7FF&\fscx108\fscy108}DÍA{\c&HFFFFFF&\fscx100\fscy100} QUE
+Dialogue: 1,0:01:07.94,0:01:08.05,Cap,,0,0,0,,EL DÍA {\c&H00D7FF&\fscx108\fscy108}QUE{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:08.05,0:01:08.31,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}DEJAS{\c&HFFFFFF&\fscx100\fscy100} DE APRENDER,
+Dialogue: 1,0:01:08.31,0:01:08.38,Cap,,0,0,0,,DEJAS {\c&H00D7FF&\fscx108\fscy108}DE{\c&HFFFFFF&\fscx100\fscy100} APRENDER,
+Dialogue: 1,0:01:08.38,0:01:09.19,Cap,,0,0,0,,DEJAS DE {\c&H00D7FF&\fscx108\fscy108}APRENDER,{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:09.19,0:01:09.36,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}TE{\c&HFFFFFF&\fscx100\fscy100} VUELVES OBSOLETO.
+Dialogue: 1,0:01:09.36,0:01:09.70,Cap,,0,0,0,,TE {\c&H00D7FF&\fscx108\fscy108}VUELVES{\c&HFFFFFF&\fscx100\fscy100} OBSOLETO.
+Dialogue: 1,0:01:09.70,0:01:10.89,Cap,,0,0,0,,TE VUELVES {\c&H00D7FF&\fscx108\fscy108}OBSOLETO.{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:10.89,0:01:11.89,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}CINCO:{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:11.89,0:01:12.30,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}MEJORA{\c&HFFFFFF&\fscx100\fscy100} TU CÍRCULO.
+Dialogue: 1,0:01:12.30,0:01:12.44,Cap,,0,0,0,,MEJORA {\c&H00D7FF&\fscx108\fscy108}TU{\c&HFFFFFF&\fscx100\fscy100} CÍRCULO.
+Dialogue: 1,0:01:12.44,0:01:13.45,Cap,,0,0,0,,MEJORA TU {\c&H00D7FF&\fscx108\fscy108}CÍRCULO.{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:13.45,0:01:13.63,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}SI{\c&HFFFFFF&\fscx100\fscy100} TUS AMIGOS
+Dialogue: 1,0:01:13.63,0:01:13.82,Cap,,0,0,0,,SI {\c&H00D7FF&\fscx108\fscy108}TUS{\c&HFFFFFF&\fscx100\fscy100} AMIGOS
+Dialogue: 1,0:01:13.82,0:01:14.14,Cap,,0,0,0,,SI TUS {\c&H00D7FF&\fscx108\fscy108}AMIGOS{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:14.14,0:01:14.56,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}AHORRAN{\c&HFFFFFF&\fscx100\fscy100} E INVIERTEN,
+Dialogue: 1,0:01:14.56,0:01:14.63,Cap,,0,0,0,,AHORRAN {\c&H00D7FF&\fscx108\fscy108}E{\c&HFFFFFF&\fscx100\fscy100} INVIERTEN,
+Dialogue: 1,0:01:14.63,0:01:15.56,Cap,,0,0,0,,AHORRAN E {\c&H00D7FF&\fscx108\fscy108}INVIERTEN,{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:15.56,0:01:15.78,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}ES{\c&HFFFFFF&\fscx100\fscy100} MUCHO MÁS
+Dialogue: 1,0:01:15.78,0:01:16.13,Cap,,0,0,0,,ES {\c&H00D7FF&\fscx108\fscy108}MUCHO{\c&HFFFFFF&\fscx100\fscy100} MÁS
+Dialogue: 1,0:01:16.13,0:01:16.33,Cap,,0,0,0,,ES MUCHO {\c&H00D7FF&\fscx108\fscy108}MÁS{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:16.33,0:01:16.80,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}PROBABLE{\c&HFFFFFF&\fscx100\fscy100} QUE TÚ
+Dialogue: 1,0:01:16.80,0:01:16.95,Cap,,0,0,0,,PROBABLE {\c&H00D7FF&\fscx108\fscy108}QUE{\c&HFFFFFF&\fscx100\fscy100} TÚ
+Dialogue: 1,0:01:16.95,0:01:17.12,Cap,,0,0,0,,PROBABLE QUE {\c&H00D7FF&\fscx108\fscy108}TÚ{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:17.12,0:01:17.42,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}TAMBIÉN{\c&HFFFFFF&\fscx100\fscy100} LO HAGAS.
+Dialogue: 1,0:01:17.42,0:01:17.53,Cap,,0,0,0,,TAMBIÉN {\c&H00D7FF&\fscx108\fscy108}LO{\c&HFFFFFF&\fscx100\fscy100} HAGAS.
+Dialogue: 1,0:01:17.53,0:01:18.48,Cap,,0,0,0,,TAMBIÉN LO {\c&H00D7FF&\fscx108\fscy108}HAGAS.{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:18.48,0:01:19.03,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}RODÉATE{\c&HFFFFFF&\fscx100\fscy100} DE GENTE
+Dialogue: 1,0:01:19.03,0:01:19.14,Cap,,0,0,0,,RODÉATE {\c&H00D7FF&\fscx108\fscy108}DE{\c&HFFFFFF&\fscx100\fscy100} GENTE
+Dialogue: 1,0:01:19.14,0:01:19.46,Cap,,0,0,0,,RODÉATE DE {\c&H00D7FF&\fscx108\fscy108}GENTE{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:19.46,0:01:19.60,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}QUE{\c&HFFFFFF&\fscx100\fscy100} QUIERE CRECER.
+Dialogue: 1,0:01:19.60,0:01:19.83,Cap,,0,0,0,,QUE {\c&H00D7FF&\fscx108\fscy108}QUIERE{\c&HFFFFFF&\fscx100\fscy100} CRECER.
+Dialogue: 1,0:01:19.83,0:01:20.84,Cap,,0,0,0,,QUE QUIERE {\c&H00D7FF&\fscx108\fscy108}CRECER.{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:20.84,0:01:21.24,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}GUARDA{\c&HFFFFFF&\fscx100\fscy100} ESTO,
+Dialogue: 1,0:01:21.24,0:01:21.73,Cap,,0,0,0,,GUARDA {\c&H00D7FF&\fscx108\fscy108}ESTO,{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:21.73,0:01:21.89,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}Y{\c&HFFFFFF&\fscx100\fscy100} COMPÁRTELO CON
+Dialogue: 1,0:01:21.89,0:01:22.50,Cap,,0,0,0,,Y {\c&H00D7FF&\fscx108\fscy108}COMPÁRTELO{\c&HFFFFFF&\fscx100\fscy100} CON
+Dialogue: 1,0:01:22.50,0:01:22.65,Cap,,0,0,0,,Y COMPÁRTELO {\c&H00D7FF&\fscx108\fscy108}CON{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:22.65,0:01:22.76,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}EL{\c&HFFFFFF&\fscx100\fscy100} AMIGO QUE
+Dialogue: 1,0:01:22.76,0:01:23.05,Cap,,0,0,0,,EL {\c&H00D7FF&\fscx108\fscy108}AMIGO{\c&HFFFFFF&\fscx100\fscy100} QUE
+Dialogue: 1,0:01:23.05,0:01:23.17,Cap,,0,0,0,,EL AMIGO {\c&H00D7FF&\fscx108\fscy108}QUE{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:23.17,0:01:23.74,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}NECESITAS{\c&HFFFFFF&\fscx100\fscy100} EN TU
+Dialogue: 1,0:01:23.74,0:01:23.84,Cap,,0,0,0,,NECESITAS {\c&H00D7FF&\fscx108\fscy108}EN{\c&HFFFFFF&\fscx100\fscy100} TU
+Dialogue: 1,0:01:23.84,0:01:23.96,Cap,,0,0,0,,NECESITAS EN {\c&H00D7FF&\fscx108\fscy108}TU{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 1,0:01:23.96,0:01:25.70,Cap,,0,0,0,,{\fad(60,0)}{\c&H00D7FF&\fscx108\fscy108}CÍRCULO.{\c&HFFFFFF&\fscx100\fscy100}
+Dialogue: 2,0:00:00.20,0:00:05.26,Lab,,0,0,0,,{\3c&HA3938A&\c&HFFFFFF&\fscx70\fscy70\t(0,140,\fscx108\fscy108)\t(140,220,\fscx100\fscy100)\fad(0,120)}DESDE CERO
+Dialogue: 2,0:00:05.30,0:00:10.37,Lab,,0,0,0,,{\3c&H2EB9F4&\c&H202020&\fscx70\fscy70\t(0,140,\fscx108\fscy108)\t(140,220,\fscx100\fscy100)\fad(0,120)}5 PRINCIPIOS HONESTOS
+Dialogue: 2,0:00:10.40,0:00:17.96,Lab,,0,0,0,,{\3c&H3539E5&\c&HFFFFFF&\fscx70\fscy70\t(0,140,\fscx108\fscy108)\t(140,220,\fscx100\fscy100)\fad(0,120)}1 · AFILA TU HACHA
+Dialogue: 2,0:00:18.00,0:00:26.88,Lab,,0,0,0,,{\3c&H5CBE3D&\c&HFFFFFF&\fscx70\fscy70\t(0,140,\fscx108\fscy108)\t(140,220,\fscx100\fscy100)\fad(0,120)}HABILIDADES DE ALTOS INGRESOS
+Dialogue: 2,0:00:26.90,0:00:35.31,Lab,,0,0,0,,{\3c&H3539E5&\c&HFFFFFF&\fscx70\fscy70\t(0,140,\fscx108\fscy108)\t(140,220,\fscx100\fscy100)\fad(0,120)}2 · NO TOQUES TUS INVERSIONES
+Dialogue: 2,0:00:35.35,0:00:42.83,Lab,,0,0,0,,{\3c&H5CBE3D&\c&HFFFFFF&\fscx70\fscy70\t(0,140,\fscx108\fscy108)\t(140,220,\fscx100\fscy100)\fad(0,120)}ACTIVOS A LARGO PLAZO
+Dialogue: 2,0:00:42.85,0:00:48.82,Lab,,0,0,0,,{\3c&H3539E5&\c&HFFFFFF&\fscx70\fscy70\t(0,140,\fscx108\fscy108)\t(140,220,\fscx100\fscy100)\fad(0,120)}3 · USA TU TIEMPO
+Dialogue: 2,0:00:48.85,0:00:55.47,Lab,,0,0,0,,{\3c&HE88E3E&\c&HFFFFFF&\fscx70\fscy70\t(0,140,\fscx108\fscy108)\t(140,220,\fscx100\fscy100)\fad(0,120)}FRACASAR = APRENDER
+Dialogue: 2,0:00:55.50,0:01:04.44,Lab,,0,0,0,,{\3c&H3539E5&\c&HFFFFFF&\fscx70\fscy70\t(0,140,\fscx108\fscy108)\t(140,220,\fscx100\fscy100)\fad(0,120)}4 · ESTUDIANTE ETERNO
+Dialogue: 2,0:01:04.47,0:01:10.89,Lab,,0,0,0,,{\3c&HE88E3E&\c&HFFFFFF&\fscx70\fscy70\t(0,140,\fscx108\fscy108)\t(140,220,\fscx100\fscy100)\fad(0,120)}NUNCA DEJES DE APRENDER
+Dialogue: 2,0:01:10.92,0:01:20.84,Lab,,0,0,0,,{\3c&H3539E5&\c&HFFFFFF&\fscx70\fscy70\t(0,140,\fscx108\fscy108)\t(140,220,\fscx100\fscy100)\fad(0,120)}5 · MEJORA TU CÍRCULO
+Dialogue: 2,0:01:20.87,0:01:25.60,Lab,,0,0,0,,{\3c&H2EB9F4&\c&H202020&\fscx70\fscy70\t(0,140,\fscx108\fscy108)\t(140,220,\fscx100\fscy100)\fad(0,120)}GUARDA Y COMPARTE
+Dialogue: 0,0:00:00.00,0:01:25.60,Foot,,0,0,0,,Contenido educativo, no es asesoría financiera.
