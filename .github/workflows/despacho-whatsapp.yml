@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       TOKEN: ${{ secrets.DESPACHO_WA_TOKEN }}
+      SECRETO: ${{ secrets.DESPACHO_WA_APP_SECRET }}
+      APP_ID: '2374538939797014'
       PHONE: ${{ vars.DESPACHO_WA_PHONE_ID }}
       WABA: '1023338266988778'
       G: https://graph.facebook.com/v25.0
@@ -31,3 +33,11 @@ jobs:
           curl -s "$G/$WABA/subscribed_apps" -H "Authorization: Bearer $TOKEN" \
             | jq '{apps:[.data[]?.whatsapp_business_api_data | {name, id}], error:(.error.message // null)}' | tee /dev/stderr | r "4. Apps suscritas DESPUÉS"
           curl -s -o /dev/null -w '%{http_code}\n' "https://despacho.manueljllanos999.workers.dev/salud" | r "5. Servidor (/salud)"
+          # 6. App secret: se revisa su forma y se prueba con Meta pidiendo un token de app (no se muestra)
+          S=$(printf '%s' "$SECRETO" | tr -d '[:space:]')
+          {
+            echo "largo: ${#S} (debe ser 32)"
+            [[ "$S" =~ ^[0-9a-f]{32}$ ]] && echo "forma: OK (32 hex)" || echo "forma: NO parece una clave secreta de app"
+            curl -s -G "$G/oauth/access_token" --data-urlencode "client_id=$APP_ID" --data-urlencode "client_secret=$S" \
+              --data-urlencode "grant_type=client_credentials" | jq -r 'if .access_token then "Meta: la clave es CORRECTA para la app Despacho RD" else "Meta: clave INCORRECTA (\(.error.message))" end'
+          } | tee /dev/stderr | r "6. Clave secreta de la app (DESPACHO_WA_APP_SECRET)"
