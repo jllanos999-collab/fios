@@ -63,7 +63,14 @@ export default {
         return ok ? new Response(url.searchParams.get('hub.challenge')) : new Response('forbidden', { status: 403 });
       }
       const crudo = await req.text();
-      if (!(await firmaValida(crudo, req.headers.get('X-Hub-Signature-256'), env.WA_APP_SECRET))) return new Response('bad signature', { status: 401 });
+      const cabecera = req.headers.get('X-Hub-Signature-256');
+      if (!(await firmaValida(crudo, cabecera, env.WA_APP_SECRET))) {
+        // Se anota el rechazo (sin el contenido) para poder diagnosticar un app secret equivocado
+        const motivo = !env.WA_APP_SECRET ? 'falta WA_APP_SECRET en el servidor' : !cabecera ? 'llegó sin firma' : 'la firma no coincide con WA_APP_SECRET';
+        ectx.waitUntil(ctx.db.insert('webhook_events', { source: 'whatsapp', external_id: 'rechazo-' + crypto.randomUUID(), kind: 'rechazado',
+          payload: { bytes: crudo.length }, error: motivo }).catch(() => {}));
+        return new Response('bad signature', { status: 401 });
+      }
       const { mensajes, estados } = leerWebhook(JSON.parse(crudo));
       // Meta exige 200 rápido: el trabajo sigue en segundo plano, ordenado por número
       ectx.waitUntil((async () => {
