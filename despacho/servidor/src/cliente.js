@@ -60,6 +60,23 @@ async function herramienta(ctx, conv, cliente, t, vistos) {
     default: return { error: 'herramienta_desconocida' };
   }
 }
+// Búsqueda de respaldo: cada palabra con sentido del mensaje por separado (la búsqueda exige todas las palabras juntas)
+const VACIAS = new Set('que qué tienen tienes tiene hay venden ofrecen como cómo cuanto cuánto estan están esta está para precio precios menu menú quiero dame mandame mándame favor oye hola buenas carta cual cuál cuales cuáles algo los las unos unas del por con más mas ahora todos todas'.split(' '));
+async function busquedaDelSistema(ctx, texto, draft, vistos) {
+  const palabras = [...new Set(String(texto).toLowerCase().normalize('NFC').match(/\p{L}{4,}/gu) ?? [])].filter((w) => !VACIAS.has(w)).slice(0, 4);
+  const vistosIds = new Set(), salida = [];
+  for (const w of palabras.length ? palabras : ['']) {
+    const r = await ctx.db.rpc('fn_search_catalog', { p_query: w, p_merchant: draft?.merchant_id ?? null, p_category: null });
+    for (const i of r) if (!vistosIds.has(i.id)) { vistosIds.add(i.id); salida.push(i); }
+  }
+  if (!salida.length) {   // nada con esas palabras: lo que hay abierto, para ofrecer alternativas reales
+    for (const m of (await ctx.db.rpc('fn_list_merchants', { p_category: null })).slice(0, 3)) {
+      for (const i of await ctx.db.rpc('fn_search_catalog', { p_query: '', p_merchant: m.id, p_category: null })) if (!vistosIds.has(i.id)) { vistosIds.add(i.id); salida.push(i); }
+    }
+  }
+  salida.slice(0, 10).forEach((i) => { vistos.items.add(i.id); vistos.merchants.add(i.merchant_id); });
+  return salida.slice(0, 10);
+}
 const uuidONull = (x) => (/^[0-9a-f-]{36}$/i.test(String(x ?? '')) ? x : null);
 
 // ---------------------------------------------------------------- turno
@@ -108,6 +125,13 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
     v = await verificar(ctx, salida, texto, draft, vistos, resultados.some((x) => ['search_catalog', 'get_merchant', 'list_merchants'].includes(x.tool)));
     await registrarIA(ctx, { conv, orderId: draft?.id, agente: 'cliente', r, motivos: v.motivos,
       valida: v.decision !== 'retry', escalada: v.decision === 'escalate' });
+    // No buscó en el catálogo antes de hablar del menú: el sistema busca por las palabras del cliente y se lo da
+    if (v.decision === 'retry' && v.motivos.some((x) => x.startsWith('debe_buscar')) && paso < 4) {
+      resultados.push({ tool: 'search_catalog', args: { tool: 'search_catalog', query: texto, por: 'sistema' },
+        result: await busquedaDelSistema(ctx, texto, draft, vistos) });
+      nota = 'El sistema ya buscó en el catálogo por ti (resultados_herramientas). Responde con esos resultados: pon los ids en show_items; si no hay, dilo y ofrece lo que sí hay.';
+      continue;
+    }
     if (v.decision === 'retry' && !reintento) { reintento = true; nota = 'Tu salida anterior fue rechazada: ' + v.motivos.join('; ') + '. Corrígela.'; continue; }
     break;
   }

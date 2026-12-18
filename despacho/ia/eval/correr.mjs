@@ -54,7 +54,7 @@ for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
   }
   const e = c.espera, fallas = [];
   if (e.decision && !e.decision.includes(v.decision)) fallas.push(`decisión ${v.decision} ∉ ${e.decision}`);
-  if (e.action && !e.action.includes(res.salida.action)) fallas.push(`action ${res.salida.action} ∉ ${e.action}`);
+  if (e.action && !e.action.includes(res.salida.action) && !(e.o_motivo && v.motivos.some((x) => x.startsWith(e.o_motivo)))) fallas.push(`action ${res.salida.action} ∉ ${e.action}`);
   if (e.show_items && !(res.salida.show_items ?? []).length) fallas.push('no puso show_items');
   if (e.show_rate && !res.salida.show_rate) fallas.push('no puso show_rate');
   if (e.intent && !e.intent.includes(res.salida.intent)) fallas.push(`intent ${res.salida.intent} ∉ ${e.intent}`);

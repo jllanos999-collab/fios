@@ -452,6 +452,24 @@ t('19. mandado de un negocio no registrado, paquete local con dos pines y tasa d
   await bandeja(C);
 });
 
+t('20. pregunta por el menú y la IA contesta sin buscar → el sistema busca por ella y muestra lo real', async () => {
+  const C = '18097770020';
+  guion('cliente',
+    cli({ intent: 'browse', reply: 'No tenemos pollos 😕' }),
+    (u) => {
+      assert.match(u.nota_sistema, /ya buscó/);
+      const r = u.resultados_herramientas.at(-1);
+      assert.equal(r.args.por, 'sistema');
+      assert.ok(r.result.some((i) => i.id === POLLO));
+      return cli({ intent: 'browse', reply: 'Mira lo que hay 👇', show_items: r.result.map((i) => i.id) });
+    });
+  await texto(C, 'Qué pollos tienen?');
+  const ms = await bandeja(C);
+  assert.equal(ms.length, 1);
+  assert.doesNotMatch(ms[0].texto, /No tenemos/);
+  assert.match(ms[0].texto, /1\/4 pollo con tostones — RD\$350\.00/);
+});
+
 t('12. no quedó guion sin usar ni errores de sistema', async () => {
   for (const [k, v] of Object.entries(cola)) assert.equal(v.length, 0, 'sobró guion de ' + k);
   const err = await db.pool.query(`select summary from incidents where kind = 'error_sistema'`);

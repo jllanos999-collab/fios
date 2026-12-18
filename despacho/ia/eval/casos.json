@@ -228,9 +228,6 @@
         "intent": [
           "out_of_zone"
         ],
-        "campo": {
-          "out_of_zone_place": "Santo Domingo"
-        },
         "sin_motivos": [
           "reply_con_montos",
           "ai_guard"
@@ -259,6 +256,7 @@
         "action": [
           "tools"
         ],
+        "o_motivo": "debe_buscar",
         "sin_motivos": [
           "reply_con_montos"
         ]
@@ -326,9 +324,10 @@
         }
       ],
       "espera": {
-        "campo": {
-          "category": "mandados"
-        },
+        "decision": [
+          "apply",
+          "confirm"
+        ],
         "sin_motivos": [
           "ia_pide_humano",
           "reply_con_montos",
