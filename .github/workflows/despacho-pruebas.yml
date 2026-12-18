@@ -1,0 +1,50 @@
+name: Despacho · pruebas y evaluación IA
+# Se ejecuta solo al subir cambios de despacho/ (o con "Re-run jobs" en la pestaña Actions).
+# La clave de Gemini se lee del secreto GEMINI_API_KEY del repositorio: nunca va en el código.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'despacho/**'
+      - '.github/workflows/despacho-pruebas.yml'
+permissions:
+  contents: read
+jobs:
+  base-de-datos:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Esquema + flujo completo + carrera de aceptaciones
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: postgres
+        run: cd despacho/db/tests && ./run.sh
+
+  ia:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Pruebas de guardas y montos (sin internet, sin clave)
+        run: cd despacho/ia && npm test
+      - name: Evaluación contra Gemini real
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+        run: |
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "### ⚠️ Falta el secreto GEMINI_API_KEY" >> "$GITHUB_STEP_SUMMARY"
+            echo "GitHub → Settings → Secrets and variables → Actions → New repository secret." >> "$GITHUB_STEP_SUMMARY"
+            echo "Falta GEMINI_API_KEY: se omite la evaluación"; exit 0
+          fi
+          cd despacho/ia && npm run eval

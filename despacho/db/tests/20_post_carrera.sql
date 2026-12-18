@@ -94,3 +94,16 @@ select kind, severity, summary from incidents order by created_at;
 select fn_cash_advance('00000000-0000-0000-0000-0000000000b2', 1000, 'USD', 'gasolina', 'owner') is not null as adelanto;
 select fn_fx_convert_rider('00000000-0000-0000-0000-0000000000b2','USD',1000,59.50,'owner') is not null as conversion;
 select full_name, currency, balance_minor from v_rider_balances where full_name='Beto' order by currency;
+
+-- Tarifa por distancia definida por el dueño: RD$100 incluye 2 km, RD$30/km extra, mínimo RD$100, redondeo a RD$25
+insert into admin_users(user_id, role, display_name) values ('00000000-0000-0000-0000-00000000f001','owner','Dueño');
+do $$ begin
+  perform fn_set_delivery_tariff('00000000-0000-0000-0000-0000000000b1', null, 'DOP', 10000, 2, 3000, 10000, 15, 1.35, 2500);
+  raise exception 'debió fallar';
+exception when others then
+  if sqlerrm not like 'TARIFF_ONLY_OWNER%' then raise; end if; raise notice 'OK solo el dueño define tarifas';
+end $$;
+select fn_set_delivery_tariff('00000000-0000-0000-0000-00000000f001', null, 'DOP', 10000, 2, 3000, 10000, 15, 1.35, 2500) > 0 as tarifa;
+-- Zona Colonial → Naco (~4 km en línea recta) y Zona Colonial → Boca Chica (fuera de cobertura)
+select fn_quote_delivery('comida', 18.4735, -69.8840, 18.4740, -69.9290) as cerca;
+select fn_quote_delivery('comida', 18.4735, -69.8840, 18.4505, -69.6060) as lejos;

@@ -258,14 +258,70 @@ begin
   return r;
 end $$;
 
+-- Tarifa de delivery POR DISTANCIA. La define el dueño desde el panel; cada cambio es una
+-- versión nueva (no se edita la anterior) y cada pedido guarda la cotización que se le aplicó.
+-- fee = max(min, base + max(0, km - km_incluidos) * por_km), redondeado HACIA ARRIBA al múltiplo indicado.
 create table if not exists delivery_tariffs (
   id             bigint generated always as identity primary key,
-  category_id    text references categories(id),
-  base_minor     bigint not null check (base_minor >= 0),
+  category_id    text references categories(id),          -- null = todos los rubros
+  currency       text not null default 'DOP' check (currency in ('DOP','USD')),
+  base_minor     bigint not null check (base_minor >= 0),  -- incluye los primeros km
+  included_km    numeric(5,2) not null default 0 check (included_km >= 0),
   per_km_minor   bigint not null default 0 check (per_km_minor >= 0),
-  min_minor      bigint not null default 0,
-  effective_from timestamptz not null default now()
+  min_minor      bigint not null default 0 check (min_minor >= 0),
+  max_km         numeric(5,2) not null default 15 check (max_km > 0),  -- más lejos = fuera de cobertura (humano)
+  road_factor    numeric(4,2) not null default 1.35 check (road_factor between 1 and 3), -- línea recta → calles
+  round_to_minor bigint not null default 2500 check (round_to_minor > 0),  -- RD$25
+  effective_from timestamptz not null default now(),
+  created_by     uuid,
+  note           text
 );
+
+create or replace function fn_haversine_km(lat1 double precision, lng1 double precision,
+                                           lat2 double precision, lng2 double precision)
+returns double precision language sql immutable as $$
+  select 2 * 6371 * asin(sqrt(power(sin(radians(lat2 - lat1) / 2), 2) +
+         cos(radians(lat1)) * cos(radians(lat2)) * power(sin(radians(lng2 - lng1) / 2), 2)))
+$$;
+
+-- Cotización determinística (la usa la herramienta quote_delivery y el resumen al cliente)
+create or replace function fn_quote_delivery(p_category text, p_from_lat double precision, p_from_lng double precision,
+                                             p_to_lat double precision, p_to_lng double precision)
+returns jsonb language plpgsql stable as $$
+declare t delivery_tariffs; km_line numeric; km numeric; fee bigint;
+begin
+  if p_from_lat is null or p_to_lat is null then raise exception 'QUOTE_NEEDS_COORDINATES'; end if;
+  select * into t from delivery_tariffs
+   where (category_id is null or category_id = p_category) and effective_from <= now()
+   order by (category_id is not null) desc, effective_from desc limit 1;
+  if not found then raise exception 'TARIFF_MISSING: el dueño debe definir la tarifa en el panel'; end if;
+  km_line := round(fn_haversine_km(p_from_lat, p_from_lng, p_to_lat, p_to_lng)::numeric, 2);
+  km := round(km_line * t.road_factor, 2);
+  if km > t.max_km then
+    return jsonb_build_object('ok', false, 'reason', 'out_of_coverage', 'km', km, 'max_km', t.max_km, 'tariff_id', t.id);
+  end if;
+  fee := greatest(t.min_minor, t.base_minor + ceil(greatest(0, km - t.included_km) * t.per_km_minor)::bigint);
+  fee := ceil(fee::numeric / t.round_to_minor)::bigint * t.round_to_minor;
+  return jsonb_build_object('ok', true, 'fee_minor', fee, 'currency', t.currency, 'km', km, 'km_line', km_line,
+                            'tariff_id', t.id, 'road_factor', t.road_factor);
+end $$;
+
+-- Lo que llama el panel al guardar la tarifa (vía Worker, con el usuario dueño)
+create or replace function fn_set_delivery_tariff(p_actor uuid, p_category text, p_currency text, p_base bigint,
+                                                  p_included_km numeric, p_per_km bigint, p_min bigint, p_max_km numeric,
+                                                  p_road_factor numeric, p_round_to bigint, p_note text default null)
+returns bigint language plpgsql as $$
+declare v bigint;
+begin
+  if not exists (select 1 from admin_users where user_id = p_actor and role = 'owner') then
+    raise exception 'TARIFF_ONLY_OWNER';
+  end if;
+  insert into delivery_tariffs(category_id, currency, base_minor, included_km, per_km_minor, min_minor, max_km,
+                               road_factor, round_to_minor, created_by, note)
+  values (p_category, p_currency, p_base, p_included_km, p_per_km, p_min, p_max_km, p_road_factor, p_round_to, p_actor, p_note)
+  returning id into v;
+  return v;
+end $$;
 
 -- ---------------------------------------------------------------------
 -- 5. Pedidos
@@ -296,6 +352,7 @@ create table if not exists orders (
   product_amount_final_minor     bigint check (product_amount_final_minor >= 0),     -- ticket real en caja
   product_receipt_path           text,                                               -- foto del ticket
   delivery_fee_minor             bigint not null default 0 check (delivery_fee_minor >= 0),
+  delivery_quote                 jsonb,           -- cotización aplicada: km, tarifa, factor (auditable)
   tip_minor                      bigint not null default 0 check (tip_minor >= 0),
   payment_plan                   jsonb,           -- lo que el cliente anunció: {"method":"cash","currency":"USD","tender_minor":2000}
   -- ===== Fotos de reglas al confirmar (los cambios de reglas NO reescriben historia) =====
@@ -1158,6 +1215,7 @@ begin
     'fn_cash_advance(uuid,bigint,text,text,text)','fn_settle_shift(uuid,text,bigint,text,uuid)',
     'fn_record_merchant_payment(uuid,uuid,text,uuid,text,text,bigint,text,text)',
     'fn_fx_convert_rider(uuid,text,bigint,numeric,text)','fn_refresh_rider_load(uuid)',
+    'fn_set_delivery_tariff(uuid,text,text,bigint,numeric,bigint,bigint,numeric,numeric,bigint,text)',
     'fn_account(ledger_account_type,uuid,uuid,text)'] loop
     execute format('revoke all on function %s from public', f);
     execute format('revoke all on function %s from anon, authenticated', f);

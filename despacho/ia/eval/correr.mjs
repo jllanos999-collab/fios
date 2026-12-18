@@ -1,6 +1,6 @@
 // Evalúa los prompts contra Gemini REAL y pasa cada salida por las guardas.
 // Uso:  GEMINI_API_KEY=... [GEMINI_MODEL=gemini-3.5-flash-lite] node eval/correr.mjs [id_caso]
-import { readFileSync } from 'node:fs';
+import { readFileSync, appendFileSync } from 'node:fs';
 import { paraModelo, extraerJSON } from '../lib/esquema.js';
 import { verificarTurnoCliente, verificarTurnoRepartidor } from '../lib/guardas.js';
 
@@ -36,6 +36,7 @@ async function gemini(sys, user, schema) {
 
 const filtro = process.argv[2];
 let ok = 0, total = 0;
+const filas = [];
 for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
   total++;
   const ag = AG[c.agente];
@@ -45,7 +46,7 @@ for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
         oferta_pendiente: null, mensaje: c.mensaje, origen: 'text' };
   let res, err;
   try { res = await gemini(ag.sys, JSON.stringify(ctxModelo), ag.schema); } catch (e) { err = e.message; }
-  if (err || !res?.salida) { console.log(`✗ ${c.id}  sin salida válida ${err ?? ''}`); continue; }
+  if (err || !res?.salida) { console.log(`✗ ${c.id}  sin salida válida ${err ?? ''}`); filas.push(`| ❌ | ${c.id} | ${c.mensaje} | sin salida | ${(err ?? 'JSON inválido').slice(0, 120)} |`); continue; }
   const v = c.agente === 'cliente'
     ? verificarTurnoCliente(res.salida, ag.schema, { texto: c.mensaje, ahora: new Date(), precioViejoDias: 7, categoria: 'comida',
         merchantActual: 'm1', catalogo: new Map(Object.entries(D.catalogo)), comercios: new Map(Object.entries(D.comercios)) })
@@ -56,8 +57,13 @@ for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
   for (const m of e.sin_motivos ?? []) if (v.motivos.some((x) => x.startsWith(m))) fallas.push(`no debía: ${m}`);
   for (const m of e.con_motivos ?? []) if (!v.motivos.some((x) => x.startsWith(m))) fallas.push(`faltó: ${m}`);
   if (!fallas.length) ok++;
+  filas.push(`| ${fallas.length ? '❌' : '✅'} | ${c.id} | ${c.mensaje.replace(/\|/g, '/')} | ${res.salida.intent} → **${v.decision}** | ${(fallas.join('; ') || v.motivos.join(', ')).replace(/\|/g, '/')} |`);
   console.log(`${fallas.length ? '✗' : '✓'} ${c.id}  ${res.salida.intent} → ${v.decision}  ${v.motivos.join(' | ')}` +
     `${res.conEsquema ? '' : '  (sin esquema nativo)'}\n    reply: ${res.salida.reply}${fallas.length ? '\n    FALLAS: ' + fallas.join('; ') : ''}`);
 }
 console.log(`\n${ok}/${total} casos OK · modelo ${MODEL}`);
+if (process.env.GITHUB_STEP_SUMMARY) {
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Evaluación IA con Gemini: ${ok}/${total} casos OK\nModelo: \`${MODEL}\`\n\n` +
+    '| | Caso | Mensaje | Resultado | Detalle |\n|---|---|---|---|---|\n' + filas.join('\n') + '\n');
+}
 process.exit(ok === total ? 0 : 1);

@@ -62,7 +62,19 @@ Pedido P-1002 (farmacia): producto RD$400 + delivery RD$100. Ana cobra RD$500 y 
 3. El dueño registra lo que **realmente** recibió o pagó, moneda por moneda: `fn_settle_shift(turno, 'USD'|'DOP', monto, 'cash'|'transfer', dueño)`.
 4. Si cuadra → se cierra. Si no → solo se contabiliza lo real, la diferencia queda como deuda y se abre un incidente crítico. **Nada se ajusta solo.**
 
-## 7. Lo que ve el dueño
+## 7. Tarifa de delivery por distancia
+La define **solo el dueño** desde el panel (`fn_set_delivery_tariff`). Cada cambio es una versión nueva; los pedidos anteriores conservan su cotización (`orders.delivery_quote`).
+
+```
+km      = distancia en línea recta × factor de calles (1.35 por defecto)
+tarifa  = máx(mínimo, base + máx(0, km − km_incluidos) × precio_por_km), redondeada hacia arriba (RD$25)
+km > máximo de cobertura → no se cotiza: pasa a un humano
+```
+Ejemplo probado, con base RD$100 que incluye 2 km, RD$30/km extra y redondeo a RD$25. De Zona Colonial a Naco: 4.75 km en línea recta → 6.41 km por calle → 100 + 4.41 × 30 = 232.30 → **RD$250**. Se puede definir una tarifa general y otras por rubro (por ejemplo, paquetería). Sin tarifa definida, el sistema no inventa una: avisa `TARIFF_MISSING`.
+
+Cuando conectemos un servicio de mapas, el factor de calles se reemplaza por la distancia real de ruta sin cambiar nada más.
+
+## 8. Lo que ve el dueño
 - `v_rider_balances`: cuánto debe o se le debe a cada repartidor, por moneda.
 - `v_merchant_payables` y `v_merchant_pending_orders`: qué cadenas tienen pagos pendientes y por cuáles pedidos.
 - `v_daily_delivery_revenue`: ganancia del dueño, ganancia de repartidores, propinas y producto que solo pasó por la casa, por día (hora de Santo Domingo) y moneda.

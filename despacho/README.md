@@ -21,6 +21,7 @@ Plataforma de despacho (comida, farmacia, súper, mandados, paquetería) por Wha
 | Canal | Validación con **simulador web + Gemini**; después WhatsApp Cloud API de Meta con **un solo número** |
 | Escala | ~30–50 pedidos/día, ~6 repartidores · ofertas: top 2 durante 45 s → todos durante 60 s |
 | Catálogos | Los carga el dueño desde el panel |
+| Delivery | **Por distancia**, definida por el dueño en el panel: base con km incluidos + RD$/km extra, mínimo, cobertura máxima, factor de calles y redondeo. Cada pedido guarda su cotización |
 | Stack | Cloudflare Worker + Durable Objects, Supabase, Gemini (adaptadores `LLM`, `STT` y `Canal`) |
 
 ## Probar
