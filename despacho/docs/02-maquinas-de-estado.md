@@ -39,7 +39,6 @@ stateDiagram-v2
 | Regla | Por qué |
 |---|---|
 | `awaiting_customer_confirmation → confirmed` solo por `customer` u `operator`/`owner` | La IA jamás confirma un pedido "en nombre" del cliente |
-| Al confirmar se congela la **foto económica** (`rider_share_bps`) | Cambiar comisiones mañana no reescribe lo de hoy |
 | `picked_up` exige `product_amount_final_minor` | En súper o farmacia el precio real se conoce en caja; no se puede cobrar sin ese dato |
 | Después de `picked_up` **no existe** `cancelled`, solo `failed_delivery` (humano) | El producto ya se pagó: hay que decidir qué pasa con ese dinero |
 | `assigned → cancelled` solo humano | Hay alguien en camino; puede corresponder compensarlo |
