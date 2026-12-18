@@ -370,6 +370,10 @@ create table if not exists orders (
   updated_at     timestamptz not null default now(),
   constraint merchant_required check (kind in ('errand','parcel') or merchant_id is not null)
 );
+-- Envíos fuera de la zona (guagua / mensajería de terceros): los aprueba el dueño antes de que el cliente confirme
+alter table orders add column if not exists shipping_mode text not null default 'local' check (shipping_mode in ('local','intercity'));
+alter table orders add column if not exists destination_place text;     -- p.ej. 'Santo Domingo' (lo que dijo el cliente)
+alter table orders add column if not exists owner_approval jsonb;       -- {status: pending|approved|rejected, reason, by, at, note}
 create index if not exists orders_status on orders(status) where status not in ('closed','cancelled');
 create index if not exists orders_rider_active on orders(rider_id)
   where status in ('assigned','at_pickup','picked_up','at_dropoff');
@@ -524,7 +528,7 @@ create table if not exists conversations (
   id               uuid primary key default gen_random_uuid(),
   wa_id            text not null,
   line             text not null default 'principal' check (line in ('principal','clientes','repartidores')), -- hoy: un solo número
-  role             text not null check (role in ('customer','rider','unknown')),
+  role             text not null check (role in ('customer','rider','partner','unknown')),
   mode             text not null default 'bot' check (mode in ('bot','human')), -- 'human' = la IA se calla
   operator_id      uuid,
   active_order_id  uuid references orders(id),
@@ -848,8 +852,14 @@ begin
     raise exception 'ORDER_BLOCKED_BY_INCIDENT: %', o.code;
   end if;
   -- Guardas de datos
-  if p_to = 'awaiting_customer_confirmation' and (o.dropoff_lat is null and o.dropoff_address_id is null) then
+  if p_to = 'awaiting_customer_confirmation' and (o.dropoff_lat is null and o.dropoff_address_id is null)
+     and o.shipping_mode = 'local' then
     raise exception 'GUARD_NO_DROPOFF: falta ubicación de entrega';
+  end if;
+  -- Un envío fuera de la zona solo avanza cuando el dueño lo aprobó (fija el costo y a dónde se lleva)
+  if p_to in ('awaiting_customer_confirmation','confirmed') and o.shipping_mode = 'intercity'
+     and coalesce(o.owner_approval->>'status', '') <> 'approved' then
+    raise exception 'OWNER_APPROVAL_PENDING: % espera aprobación del dueño', o.code;
   end if;
   if p_to = 'confirmed' and o.rider_share_bps is null then   -- congela la comisión vigente (por rubro o general)
     select rider_share_bps into o.rider_share_bps from commission_rules

@@ -2,7 +2,7 @@
 import { verificarTurnoCliente } from '../../ia/lib/guardas.js';
 import { equivalente } from '../../ia/lib/numeros.js';
 import { esquemaDe } from './llm.js';
-import { ajuste, ahoraIso, enviar, escalar, guardarEstado, historial, registrarIA, tasaActual, formatear } from './base.js';
+import { ajuste, ahoraIso, crearIncidente, enviar, escalar, guardarEstado, historial, obtenerConversacion, registrarIA, tasaActual, formatear } from './base.js';
 import { cargarPedido, textoResumen, total, producto } from './pedido.js';
 
 const SCHEMA = () => esquemaDe('cliente');
@@ -53,7 +53,8 @@ async function herramienta(ctx, conv, cliente, t, vistos) {
       try {
         const q = await ctx.db.rpc('fn_quote_delivery', { p_category: d.category_id, p_from_lat: d.merchant.lat, p_from_lng: d.merchant.lng,
           p_to_lat: d.dropoff_lat, p_to_lng: d.dropoff_lng });
-        return { ok: q.ok, cobertura: q.ok ? 'si' : 'no' };   // sin precio: lo da el resumen
+        const z = await ctx.db.rpc('fn_zone_check', { p_lat: d.dropoff_lat, p_lng: d.dropoff_lng });
+        return { ok: q.ok && z.ok, cobertura: q.ok && z.ok ? 'si' : 'no', dentro_de_la_zona: z.ok };   // sin precio: lo da el resumen
       } catch (e) { return { ok: false, error: String(e.message).split(':')[0] }; }
     }
     default: return { error: 'herramienta_desconocida' };
@@ -68,10 +69,12 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
   const resultados = [];
   let draft = await borrador(ctx, conv);
   let r, salida, v, nota = null, reintento = false;
+  const z = await zona(ctx);
 
   for (let paso = 0; paso < 5; paso++) {
     const ctxModelo = {
       cliente: { nombre: cliente.name },
+      zona: z ? { nombre: z.nombre, dentro: z.dentro, fuera: z.fuera, envios_fuera: z.envios_fuera } : null,
       borrador: draft ? resumenParaIA(draft) : null,
       pedido_en_curso: !draft ? await pedidoEnCurso(ctx, cliente).then((o) => (o ? { code: o.code, status: o.status } : null)) : null,
       resultados_herramientas: resultados, mensajes: await historial(ctx, conv), origen,
@@ -133,7 +136,8 @@ async function verificar(ctx, salida, texto, draft, vistos) {
 function resumenParaIA(d) {
   return { code: d.code, estado: d.status, comercio: d.merchant ? { id: d.merchant.id, nombre: d.merchant.name } : null, categoria: d.category_id,
     items: d.items.map((i) => ({ catalog_item_id: i.catalog_item_id, descripcion: i.description, cantidad: Number(i.qty) })),
-    tiene_pin: d.dropoff_lat != null, referencia: d.dropoff_reference, pago: d.payment_plan ?? null };
+    tiene_pin: d.dropoff_lat != null || d.pickup_lat != null, referencia: d.dropoff_reference, pago: d.payment_plan ?? null,
+    envio: d.shipping_mode === 'intercity' ? { destino: d.destination_place, aprobacion: d.owner_approval?.status ?? 'sin_pedir', notas: d.notes } : 'local' };
 }
 
 // ---------------------------------------------------------------- aplicar al borrador
@@ -148,7 +152,15 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
   const merchantId = f.merchant_id ?? d?.merchant_id ?? catalogo[0]?.merchant_id ?? null;
   let categoria = f.category ?? d?.category_id ?? null;
   if (!categoria && merchantId) categoria = (await ctx.db.select('merchants', { where: { id: merchantId }, limit: 1 }))[0]?.category_id;
+  const interurbano = f.shipping_mode === 'intercity' || (d?.shipping_mode === 'intercity' && f.shipping_mode !== 'local');
+  if (interurbano && !categoria) categoria = 'paqueteria';
   const hayAlgo = ops.length || Object.keys(f).length;
+
+  // Fuera de la zona y NO es un envío por guagua/mensajería: la IA ya lo explicó; el dueño recibe la alarma
+  if (!interurbano && (salida.intent === 'out_of_zone' || f.out_of_zone_place)) {
+    await alertaFueraDeZona(ctx, conv, { lugar: f.out_of_zone_place ?? 'sin especificar', respuesta: salida.reply, orderId: d?.id });
+    return enviar(ctx, conv, { texto: salida.reply }, d?.id);
+  }
 
   if (!d && hayAlgo && categoria && (merchantId || ['mandados', 'paqueteria'].includes(categoria))) {
     const [cat] = await ctx.db.select('categories', { where: { id: categoria }, limit: 1 });
@@ -178,6 +190,15 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
         qty: cant, unit_price_minor: ci ? ci.price_minor : null, source: ci ? 'catalog' : 'free_text' });
     }
     const cambios = {};
+    if (interurbano && d.shipping_mode !== 'intercity') {
+      cambios.shipping_mode = 'intercity';
+      // el pin que mandó el cliente es dónde se recoge, no dónde se entrega
+      if (d.dropoff_lat != null && d.pickup_lat == null && !d.merchant_id) Object.assign(cambios, { pickup_lat: d.dropoff_lat, pickup_lng: d.dropoff_lng, dropoff_lat: null, dropoff_lng: null });
+    }
+    if (interurbano && f.out_of_zone_place) cambios.destination_place = f.out_of_zone_place;
+    // Si cambia lo que se envía o el destino, el dueño debe volver a aprobar (el costo puede cambiar)
+    if (d.shipping_mode === 'intercity' && ['approved', 'pending'].includes(d.owner_approval?.status) &&
+        (ops.length || (f.out_of_zone_place && f.out_of_zone_place !== d.destination_place))) cambios.owner_approval = null;
     if (f.dropoff_reference) cambios.dropoff_reference = f.dropoff_reference;
     if (f.pickup_text) cambios.pickup_text = f.pickup_text;
     if (f.notes) cambios.notes = f.notes;
@@ -214,6 +235,7 @@ async function recalcularEstimado(ctx, orderId) {
 
 // ---------------------------------------------------------------- resumen (lo arma el sistema)
 export async function intentarResumen(ctx, conv, d, replyIA) {
+  if (d.shipping_mode === 'intercity') return pedirAprobacionEnvio(ctx, conv, d, replyIA);
   const falta = [];
   if (['catalog', 'shopping'].includes(d.kind) && !d.merchant) falta.push('el comercio');
   if (d.kind !== 'parcel' && !d.items.length) falta.push('qué productos quieres');
@@ -224,6 +246,9 @@ export async function intentarResumen(ctx, conv, d, replyIA) {
   if (!plan.method) falta.push('cómo pagas (efectivo o transferencia)');
   else if (plan.method === 'cash' && !plan.currency) falta.push('si pagas en pesos o en dólares');
   if (falta.length) return enviar(ctx, conv, { texto: 'Para preparar tu resumen me falta:\n• ' + falta.join('\n• ') }, d.id);
+
+  const z = await ctx.db.rpc('fn_zone_check', { p_lat: d.dropoff_lat, p_lng: d.dropoff_lng });
+  if (!z.ok) return fueraDeZonaPorPin(ctx, conv, z, d.id);
 
   const origen = d.merchant ? { lat: d.merchant.lat, lng: d.merchant.lng } : { lat: d.pickup_lat, lng: d.pickup_lng };
   if (origen.lat == null) return escalar(ctx, conv, { motivo: 'el comercio no tiene ubicación cargada', orderId: d.id });
@@ -254,18 +279,85 @@ export async function intentarResumen(ctx, conv, d, replyIA) {
       `(${formatear(eq, d.currency)}) no alcanza. ¿Con cuánto pagarías?` }, d.id);
   }
   if (d.status === 'draft') await ctx.db.rpc('fn_transition_order', { p_order: d.id, p_to: 'awaiting_customer_confirmation', p_actor: 'ai', p_actor_id: null, p_reason: 'resumen' });
-  return enviar(ctx, conv, { texto: textoResumen(d),
-    botones: [{ id: `ped:conf:${d.id}`, titulo: 'Confirmar' }, { id: `ped:camb:${d.id}`, titulo: 'Cambiar algo' }, { id: `ped:canc:${d.id}`, titulo: 'Cancelar' }] }, d.id);
+  return enviar(ctx, conv, { texto: textoResumen(d), botones: botonesResumen(d) }, d.id);
+}
+const botonesResumen = (d) => [{ id: `ped:conf:${d.id}`, titulo: 'Confirmar' }, { id: `ped:camb:${d.id}`, titulo: 'Cambiar algo' }, { id: `ped:canc:${d.id}`, titulo: 'Cancelar' }];
+
+// ---------------------------------------------------------------- zona de reparto
+export const zona = (ctx) => ajuste(ctx, 'service_area', null);
+
+// Alarma al dueño (una cada 30 min por conversación) para que revise si la IA respondió bien
+async function alertaFueraDeZona(ctx, conv, { lugar, km = null, respuesta = null, orderId = null }) {
+  const ultima = conv.state?.alerta_zona_at ? Date.parse(conv.state.alerta_zona_at) : 0;
+  if (Date.parse(ahoraIso(ctx)) - ultima < 30 * 60e3) return;
+  await guardarEstado(ctx, conv, { alerta_zona_at: ahoraIso(ctx) });
+  const ultimos = (await historial(ctx, conv)).slice(-6);
+  await crearIncidente(ctx, { severidad: 'critical', tipo: 'fuera_de_zona', conv, orderId,
+    resumen: `Cliente ${conv.wa_id} fuera de la zona: ${lugar}${km != null ? ` (${Number(km).toFixed(1)} km del centro)` : ''}. Revisa la respuesta del bot.`,
+    contexto: { lugar, km, respuesta_bot: respuesta, ultimos_mensajes: ultimos } });
+}
+
+async function fueraDeZonaPorPin(ctx, conv, z, orderId = null) {
+  const texto = `Ese punto queda fuera de nuestra zona de reparto (*${z.zona}*) 🙏 ` +
+    'Si es un paquete o un producto para enviar por guagua o mensajería, dime y lo coordino con el encargado.';
+  await alertaFueraDeZona(ctx, conv, { lugar: 'pin fuera de la zona', km: z.km, respuesta: texto, orderId });
+  return enviar(ctx, conv, { texto }, orderId);
+}
+
+// ---------------------------------------------------------------- envío fuera de la zona: lo aprueba el dueño
+async function pedirAprobacionEnvio(ctx, conv, d, replyIA) {
+  const falta = [];
+  if (!d.items.length && !d.notes) falta.push('qué vamos a enviar');
+  if (!d.destination_place) falta.push('a qué lugar va (o de dónde viene)');
+  if (!d.merchant && !d.pickup_text && d.pickup_lat == null) falta.push('dónde lo recogemos (mándame el pin 📍)');
+  if (!d.notes) falta.push('nombre y teléfono de quien lo recibe');
+  if (!(d.payment_plan || {}).method) falta.push('cómo pagas (efectivo o transferencia)');
+  if (falta.length) return enviar(ctx, conv, { texto: 'Para pasarle tu envío al encargado me falta:\n• ' + falta.join('\n• ') }, d.id);
+  if (d.pickup_lat != null) {
+    const z = await ctx.db.rpc('fn_zone_check', { p_lat: d.pickup_lat, p_lng: d.pickup_lng });
+    if (!z.ok) return fueraDeZonaPorPin(ctx, conv, z, d.id);
+  }
+  const estado = d.owner_approval?.status;
+  if (estado === 'pending') return enviar(ctx, conv, { texto: 'Tu envío ya está con el encargado. Te escribo apenas lo apruebe 🙏' }, d.id);
+  if (estado === 'approved') return enviarResumenAprobado(ctx, d.id);
+  await ctx.db.update('orders', { id: d.id }, { owner_approval: { status: 'pending', reason: 'envio_fuera_de_zona', lugar: d.destination_place, pedido_at: ahoraIso(ctx) } });
+  await crearIncidente(ctx, { severidad: 'critical', tipo: 'aprobacion_envio', orderId: d.id, conv,
+    resumen: `${d.code}: envío por guagua/mensajería (${d.destination_place}). Revisa, pon el costo y aprueba.`,
+    contexto: { respuesta_bot: replyIA ?? null, ultimos_mensajes: (await historial(ctx, conv)).slice(-8) } });
+  return enviar(ctx, conv, { texto: `Listo ✅ Tengo los datos de tu envío (*${d.destination_place}*). Se lo paso al encargado para ` +
+    'confirmar el costo y la salida; te escribo apenas lo apruebe 🙏' }, d.id);
+}
+
+// El dueño aprobó (fijó costo y a dónde se lleva): ahora el cliente ve el resumen y confirma con botones
+export async function enviarResumenAprobado(ctx, orderId) {
+  let d = await cargarPedido(ctx, orderId);
+  const conv = await obtenerConversacion(ctx, d.customer.wa_id);
+  const plan = { ...(d.payment_plan || {}) };
+  if (plan.currency && plan.currency !== d.currency) {
+    plan.rate = await tasaActual(ctx);
+    await ctx.db.update('orders', { id: d.id }, { payment_plan: plan });
+  }
+  if (d.status === 'draft') await ctx.db.rpc('fn_transition_order', { p_order: d.id, p_to: 'awaiting_customer_confirmation', p_actor: 'owner', p_actor_id: null, p_reason: 'envío aprobado' });
+  d = await cargarPedido(ctx, orderId);
+  return enviar(ctx, conv, { texto: `✅ El encargado aprobó tu envío a *${d.destination_place}*.\n\n` + textoResumen(d), botones: botonesResumen(d) }, d.id);
 }
 
 // Pin de ubicación del cliente
 export async function ubicacionCliente(ctx, conv, lat, lng) {
   const d = await borrador(ctx, conv);
+  const z = await ctx.db.rpc('fn_zone_check', { p_lat: lat, p_lng: lng });
   if (!d) {
     await guardarEstado(ctx, conv, { pin: { lat, lng } });
+    if (!z.ok) return fueraDeZonaPorPin(ctx, conv, z);
     return enviar(ctx, conv, { texto: '📍 Ubicación recibida. ¿Qué te gustaría pedir hoy?' });
   }
+  if (d.shipping_mode === 'intercity') {   // en un envío, el pin es dónde recogemos
+    await ctx.db.update('orders', { id: d.id }, { pickup_lat: lat, pickup_lng: lng });
+    if (!z.ok) return fueraDeZonaPorPin(ctx, conv, z, d.id);
+    return enviar(ctx, conv, { texto: '📍 Listo, ahí recogemos el paquete ✅' }, d.id);
+  }
   await ctx.db.update('orders', { id: d.id }, { dropoff_lat: lat, dropoff_lng: lng });
+  if (!z.ok) return fueraDeZonaPorPin(ctx, conv, z, d.id);
   if (!d.dropoff_reference) return enviar(ctx, conv, { texto: '📍 Recibido. ¿Alguna referencia para encontrarte? (color de la casa, frente a qué queda…)' }, d.id);
   return enviar(ctx, conv, { texto: '📍 Ubicación actualizada ✅' }, d.id);
 }

@@ -7,6 +7,7 @@ import { crearDbPg } from '../dev/pg-db.mjs';
 import { crearCanalSim } from '../src/canal/sim.js';
 import { procesarEntrada } from '../src/orquestador.js';
 import { alTemporizador } from '../src/despacho.js';
+import { enviarResumenAprobado } from '../src/cliente.js';
 
 const ANA = '18095550001', BETO = '18095550002';
 const NOMBRE = { [ANA]: 'Ana', [BETO]: 'Beto' };
@@ -53,7 +54,7 @@ test.before(async () => {
 test.after(async () => { if (db) await db.cerrar(); });
 const t = (nombre, fn) => test(nombre, async (tt) => { if (!disponible) return tt.skip('sin Postgres'); await fn(); });
 
-// Un cliente pide 2 pollos de Don Beto, manda su pin (Naco, 6.4 km) y paga con US$20
+// Un cliente pide 2 pollos de Don Beto, manda su pin (a 6.4 km del comercio) y paga con US$20
 async function pedirPollo(wa) {
   guion('cliente',
     cli({ action: 'tools', intent: 'browse', reply: 'Déjame ver', tool_requests: [{ tool: 'search_catalog', query: 'pollo' }] }),
@@ -64,7 +65,7 @@ async function pedirPollo(wa) {
         order_fields: { category: 'comida', merchant_id: DON_BETO } });
     });
   await texto(wa, 'Hola, quiero 2 pollos de Don Beto');
-  await llega(wa, { tipo: 'location', lat: 18.4740, lng: -69.9290 });
+  await llega(wa, { tipo: 'location', lat: 18.6140, lng: -68.7490 });
   guion('cliente', cli({ intent: 'ready_for_summary', reply: 'Perfecto, te preparo el resumen',
     order_fields: { dropoff_reference: 'casa verde frente al colmado', payment_method: 'cash',
       money_mentions: [{ kind: 'tender', evidence: 'pago con 20 dólares' }] } }));
@@ -96,7 +97,7 @@ t('3. cliente arma pedido con herramientas, pin y pago en dólares → resumen d
   const o = await pedidoDe(C1);
   assert.equal(o.status, 'awaiting_customer_confirmation');
   assert.equal(Number(o.product_amount_estimated_minor), 70000);
-  assert.equal(Number(o.delivery_fee_minor), 25000, 'tarifa por distancia Colonial→Naco');
+  assert.equal(Number(o.delivery_fee_minor), 25000, 'tarifa por distancia comercio→cliente');
   assert.equal(Number(o.payment_plan.rate), 59.5, 'tasa congelada en el resumen');
   const ms = await bandeja(C1);
   const resumen = ms.at(-1);
@@ -239,6 +240,100 @@ t('11. cierre de turno con botones → liquidación por moneda → el dueño liq
   await db.rpc('fn_settle_shift', { p_shift: s.id, p_currency: 'DOP', p_declared: 109000, p_method: 'cash', p_actor: OWNER });
   assert.equal((await uno('select status from shifts where id = $1', [s.id])).status, 'settled');
   assert.equal((await uno(`select count(*)::int c from incidents where kind = 'cash_discrepancy'`)).c, 0);
+});
+
+const SD = { lat: 18.4861, lng: -69.9312 }, CENTRO = { lat: 18.6160, lng: -68.7080 };
+
+t('13. fuera de zona por texto: la IA lo explica, no se arma pedido y el dueño recibe alarma', async () => {
+  const C5 = '18097770005';
+  guion('cliente', (u) => {
+    assert.match(u.zona.nombre, /Higüey/, 'la IA recibe la zona');
+    assert.ok(u.zona.fuera.includes('Santo Domingo'));
+    return cli({ intent: 'out_of_zone', reply: 'Por ahora repartimos en Higüey hasta La Otra Banda 🙏 Si es un paquete para enviar por guagua, lo coordinamos.',
+      order_fields: { out_of_zone_place: 'Santo Domingo' } });
+  });
+  await texto(C5, 'Hola, estoy en Santo Domingo, quiero un pollo');
+  assert.match(textos(await bandeja(C5)), /Higüey hasta La Otra Banda/);
+  const inc = await uno(`select * from incidents where kind = 'fuera_de_zona' and summary like $1`, ['%' + C5 + '%']);
+  assert.equal(inc.severity, 'critical');
+  assert.match(inc.context.respuesta_bot, /Higüey/, 'el dueño ve lo que respondió el bot');
+  assert.equal((await uno('select count(*)::int c from orders o join customers c on c.id = o.customer_id where c.wa_id = $1', [C5])).c, 0);
+  assert.equal((await uno('select mode from conversations where wa_id = $1', [C5])).mode, 'bot', 'no se pasa a humano: la IA ya respondió');
+});
+
+t('14. pin fuera de la zona → aviso al cliente + una sola alarma (no repite)', async () => {
+  const C6 = '18097770006';
+  await llega(C6, { tipo: 'location', ...SD });
+  assert.match(textos(await bandeja(C6)), /fuera de nuestra zona de reparto \(\*Higüey hasta La Otra Banda\*\)/);
+  await llega(C6, { tipo: 'location', ...SD });
+  await bandeja(C6);
+  assert.equal((await uno(`select count(*)::int c from incidents where kind = 'fuera_de_zona' and summary like $1`, ['%' + C6 + '%'])).c, 1);
+  const z = await db.rpc('fn_zone_check', { p_lat: 18.6502, p_lng: -68.6628 });
+  assert.equal(z.ok, true, `La Otra Banda está dentro (${z.km} km)`);
+});
+
+t('15. envío por guagua a Santo Domingo: el dueño aprueba y pone el costo; luego confirma el cliente', async () => {
+  const C7 = '18097770007';
+  guion('cliente', cli({ intent: 'build_order', reply: 'Claro, lo coordinamos por guagua. ¿Dónde recogemos la caja?',
+    cart_ops: [{ op: 'add', free_text: 'una caja', qty: 1, evidence: 'una caja' }],
+    order_fields: { category: 'paqueteria', shipping_mode: 'intercity', out_of_zone_place: 'Santo Domingo' } }));
+  await texto(C7, 'Quiero mandar una caja a mi hermana en Santo Domingo por guagua');
+  await llega(C7, { tipo: 'location', ...CENTRO });
+  assert.match(textos(await bandeja(C7)), /ahí recogemos/);
+  guion('cliente', cli({ intent: 'ready_for_summary', reply: 'Perfecto',
+    order_fields: { recipient_name: 'Ana Gómez', notes: 'Recibe: Ana Gómez, 809-555-1111', payment_method: 'cash', payment_currency: 'DOP' } }));
+  await texto(C7, 'La recibe Ana Gómez 809-555-1111, pago en efectivo en pesos');
+  assert.match(textos(await bandeja(C7)), /Se lo paso al encargado/);
+  let o = await pedidoDe(C7);
+  assert.equal(o.status, 'draft');
+  assert.equal(o.shipping_mode, 'intercity');
+  assert.equal(o.destination_place, 'Santo Domingo');
+  assert.equal(o.owner_approval.status, 'pending');
+  assert.ok(o.pickup_lat != null && o.dropoff_lat == null, 'el pin es dónde se recoge');
+  const inc = await uno(`select * from incidents where kind = 'aprobacion_envio' and order_id = $1`, [o.id]);
+  assert.equal(inc.severity, 'critical');
+  await assert.rejects(db.rpc('fn_transition_order', { p_order: o.id, p_to: 'awaiting_customer_confirmation', p_actor: 'ai', p_actor_id: null, p_reason: 't' }),
+    /OWNER_APPROVAL_PENDING/, 'sin aprobación no hay resumen');
+
+  await db.rpc('fn_approve_shipment', { p_actor: OWNER, p_order: o.id, p_fee: 50000, p_drop_text: 'Parada de la guagua a Santo Domingo', p_note: null });
+  await enviarResumenAprobado(ctx, o.id);
+  const ms = await bandeja(C7);
+  assert.match(textos(ms), /aprobó tu envío a \*Santo Domingo\*/);
+  assert.match(textos(ms), /Envío a Santo Domingo \(guagua\/mensajería\): RD\$500\.00/);
+  assert.equal((await uno('select status from incidents where id = $1', [inc.id])).status, 'resolved');
+  await boton(C7, `ped:conf:${o.id}`);
+  o = await pedidoDe(C7);
+  assert.ok(['dispatching', 'no_rider', 'assigned'].includes(o.status), 'confirmado y en despacho: ' + o.status);
+  await bandeja(C7);
+  for (const w of [ANA, BETO]) await bandeja(w);
+});
+
+t('16. socios: no son clientes; menú propio, "pedido listo" avisa al repartidor; el teléfono de un comercio también se reconoce', async () => {
+  const S = '18096660001';
+  await db.rpc('fn_save_partner', { p_id: null, p_name: 'Pollos Don Beto', p_kind: 'comercio', p_merchant: DON_BETO, p_active: true,
+    p_notes: null, p_numbers: [{ wa_id: '8096660001', contact_name: 'María' }] });
+  await texto(S, 'Buenas, aquí María de Don Beto');           // sin guion de IA: si pasara por la IA, la prueba 12 lo detecta
+  const ms = await bandeja(S);
+  assert.match(textos(ms), /equipo de \*Pollos Don Beto\*/);
+  assert.deepEqual(botones(ms), ['so:listo', 'so:rep', 'so:enc']);
+  assert.equal((await uno('select role from conversations where wa_id = $1', [S])).role, 'partner');
+  assert.equal((await uno('select count(*)::int c from customers where wa_id = $1', [S])).c, 0, 'no se registró como cliente');
+  assert.equal((await uno(`select count(*)::int c from incidents where kind = 'mensaje_socio'`)).c, 1);
+
+  const activo = await uno(`select o.code, r.wa_id from orders o join riders r on r.id = o.rider_id where o.merchant_id = $1 and o.status = 'assigned'`, [DON_BETO]);
+  await bandeja(activo.wa_id);
+  await boton(S, 'so:listo');
+  assert.match(textos(await bandeja(S)), new RegExp(`le avisé a .* que el ${activo.code} está listo`, 'i'));
+  assert.match(textos(await bandeja(activo.wa_id)), new RegExp(`Pollos Don Beto avisa: el \\*${activo.code}\\* está listo`));
+
+  await boton(S, 'so:rep');
+  assert.equal((await uno(`select count(*)::int c from incidents where kind = 'socio_pide_repartidor' and severity = 'critical'`)).c, 1);
+  assert.equal((await uno('select mode from conversations where wa_id = $1', [S])).mode, 'human');
+  await bandeja(S);
+
+  await db.pool.query(`update merchants set phone = '809-666-0002' where id = '00000000-0000-0000-0000-00000000aa02'`);
+  await texto('18096660002', 'hola');
+  assert.match(textos(await bandeja('18096660002')), /equipo de \*Farmacia Central\*/);
 });
 
 t('12. no quedó guion sin usar ni errores de sistema', async () => {

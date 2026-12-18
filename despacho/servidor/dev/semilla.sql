@@ -1,4 +1,4 @@
--- Datos de demostración (Santo Domingo) para el servidor local, el simulador y la prueba de punta a punta.
+-- Datos de demostración (Higüey) para el servidor local, el simulador y la prueba de punta a punta.
 -- Idempotente: ids fijos + on conflict do nothing.
 insert into admin_users(user_id, role, display_name) values
   ('00000000-0000-0000-0000-00000000f001', 'owner', 'Dueño (demo)')
@@ -12,9 +12,9 @@ select fn_set_delivery_tariff('00000000-0000-0000-0000-00000000f001', null, 'DOP
  where not exists (select 1 from delivery_tariffs);
 
 insert into merchants(id, name, category_id, address_text, lat, lng, default_payer, notes_for_rider) values
-  ('00000000-0000-0000-0000-00000000aa01', 'Pollos Don Beto', 'comida', 'Calle El Conde 105, Zona Colonial', 18.4735, -69.8840, 'rider', 'Preguntar por Beto en caja'),
-  ('00000000-0000-0000-0000-00000000aa02', 'Farmacia Central', 'farmacia', 'Av. Tiradentes 30, Naco', 18.4740, -69.9290, 'owner', null),
-  ('00000000-0000-0000-0000-00000000aa03', 'Súper La Esquina', 'supermercado', 'Av. Independencia 220, Gazcue', 18.4650, -69.9020, 'rider', null)
+  ('00000000-0000-0000-0000-00000000aa01', 'Pollos Don Beto', 'comida', 'Calle Agustín Guerrero 12, Centro', 18.6135, -68.7040, 'rider', 'Preguntar por Beto en caja'),
+  ('00000000-0000-0000-0000-00000000aa02', 'Farmacia Central', 'farmacia', 'Av. La Altagracia 45', 18.6140, -68.7490, 'owner', null),
+  ('00000000-0000-0000-0000-00000000aa03', 'Súper La Esquina', 'supermercado', 'Calle Duarte 80, San José', 18.6050, -68.7220, 'rider', null)
 on conflict do nothing;
 
 insert into catalog_items(id, merchant_id, sku, name, description, price_minor, tags) values
@@ -25,7 +25,7 @@ insert into catalog_items(id, merchant_id, sku, name, description, price_minor, 
 on conflict do nothing;
 
 insert into riders(id, wa_id, full_name, skills, last_lat, last_lng, last_location_at) values
-  ('00000000-0000-0000-0000-00000000bb01', '18095550001', 'Ana Pérez',   '{comida,farmacia,supermercado,mandados,paqueteria}', 18.4720, -69.8860, now()),
-  ('00000000-0000-0000-0000-00000000bb02', '18095550002', 'Beto Gómez',  '{comida,supermercado}', 18.4800, -69.9100, now()),
-  ('00000000-0000-0000-0000-00000000bb03', '18095550003', 'Carlos Díaz', '{comida,farmacia}', 18.4500, -69.9500, now())
+  ('00000000-0000-0000-0000-00000000bb01', '18095550001', 'Ana Pérez',   '{comida,farmacia,supermercado,mandados,paqueteria}', 18.6120, -68.7060, now()),
+  ('00000000-0000-0000-0000-00000000bb02', '18095550002', 'Beto Gómez',  '{comida,supermercado}', 18.6200, -68.7300, now()),
+  ('00000000-0000-0000-0000-00000000bb03', '18095550003', 'Carlos Díaz', '{comida,farmacia}', 18.5900, -68.7700, now())
 on conflict do nothing;

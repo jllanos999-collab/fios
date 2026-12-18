@@ -36,6 +36,7 @@ async function botonPedido(ctx, conv, accion, orderId) {
   switch (accion) {
     case 'conf':
       if (o.status !== 'awaiting_customer_confirmation') return enviar(ctx, conv, { texto: `El pedido ${o.code} ya no está esperando confirmación.` }, o.id);
+      if (o.shipping_mode === 'intercity' && o.owner_approval?.status !== 'approved') return enviar(ctx, conv, { texto: 'Tu envío todavía está con el encargado; te aviso apenas lo apruebe 🙏' }, o.id);
       await ctx.db.rpc('fn_transition_order', { p_order: o.id, p_to: 'confirmed', p_actor: 'customer', p_actor_id: conv.wa_id, p_reason: 'botón' });
       await guardarEstado(ctx, conv, { draft_order_id: null, vistos: null });
       await ctx.db.update('conversations', { id: conv.id }, { active_order_id: o.id });

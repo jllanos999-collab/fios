@@ -3,53 +3,273 @@
   "title": "Salida del agente de clientes (un turno)",
   "type": "object",
   "additionalProperties": false,
-  "required": ["action", "intent", "reply", "need_human", "need_human_reason", "confidence"],
+  "required": [
+    "action",
+    "intent",
+    "reply",
+    "need_human",
+    "need_human_reason",
+    "confidence"
+  ],
   "properties": {
-    "action": { "type": "string", "enum": ["tools", "reply", "escalate"],
-      "description": "tools = necesito datos de la base antes de responder; reply = ya puedo responder; escalate = un humano debe atender" },
-    "tool_requests": { "type": "array", "maxItems": 4, "items": {
-      "type": "object", "additionalProperties": false, "required": ["tool"],
-      "properties": {
-        "tool": { "type": "string", "enum": ["list_merchants", "search_catalog", "get_merchant", "get_saved_addresses", "get_order_status", "quote_delivery"] },
-        "query": { "type": "string", "maxLength": 120 },
-        "category": { "type": "string", "enum": ["comida", "farmacia", "supermercado", "mandados", "paqueteria"] },
-        "merchant_id": { "type": "string", "maxLength": 40 },
-        "order_code": { "type": "string", "maxLength": 20 }
-      } } },
-    "intent": { "type": "string", "enum": ["greeting", "browse", "build_order", "modify_order", "ready_for_summary", "order_status", "cancel_request", "complaint", "human_request", "out_of_scope", "other"] },
-    "reply": { "type": "string", "maxLength": 700,
-      "description": "Texto para el cliente. Sin precios ni totales: los pone el sistema." },
-    "cart_ops": { "type": "array", "maxItems": 10, "items": {
-      "type": "object", "additionalProperties": false, "required": ["op", "evidence"],
-      "properties": {
-        "op": { "type": "string", "enum": ["add", "remove", "set_qty", "clear"] },
-        "catalog_item_id": { "type": "string", "maxLength": 40 },
-        "free_text": { "type": "string", "maxLength": 160, "description": "Solo para súper/farmacia/mandados sin ítem de catálogo" },
-        "qty": { "type": "number", "minimum": 0, "maximum": 99 },
-        "evidence": { "type": "string", "maxLength": 200, "description": "Cita textual del cliente que justifica la operación" }
-      } } },
-    "order_fields": { "type": "object", "additionalProperties": false, "properties": {
-      "category": { "type": "string", "enum": ["comida", "farmacia", "supermercado", "mandados", "paqueteria"] },
-      "merchant_id": { "type": "string", "maxLength": 40 },
-      "pickup_text": { "type": "string", "maxLength": 200 },
-      "dropoff_address_id": { "type": "string", "maxLength": 40 },
-      "dropoff_text": { "type": "string", "maxLength": 200 },
-      "dropoff_reference": { "type": "string", "maxLength": 200 },
-      "recipient_name": { "type": "string", "maxLength": 80 },
-      "notes": { "type": "string", "maxLength": 300 },
-      "payment_method": { "type": "string", "enum": ["cash", "transfer", "unknown"] },
-      "payment_currency": { "type": "string", "enum": ["DOP", "USD", "unknown"] },
-      "money_mentions": { "type": "array", "maxItems": 4, "items": {
-        "type": "object", "additionalProperties": false, "required": ["kind", "evidence"],
+    "action": {
+      "type": "string",
+      "enum": [
+        "tools",
+        "reply",
+        "escalate"
+      ],
+      "description": "tools = necesito datos de la base antes de responder; reply = ya puedo responder; escalate = un humano debe atender"
+    },
+    "tool_requests": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tool"
+        ],
         "properties": {
-          "kind": { "type": "string", "enum": ["budget", "tender", "tip"], "description": "budget = tope para compras; tender = con cuánto paga; tip = propina" },
-          "evidence": { "type": "string", "maxLength": 120, "description": "Cita textual EXACTA del monto, p.ej. 'pago con 20 dólares'. El sistema la convierte a número." }
-        } } }
-    } },
-    "missing": { "type": "array", "items": { "type": "string",
-      "enum": ["merchant", "items", "dropoff_location", "dropoff_reference", "payment_method", "payment_currency", "budget", "recipient_name"] } },
-    "need_human": { "type": "boolean" },
-    "need_human_reason": { "type": "string", "enum": ["none", "missing_data", "complaint", "prescription", "not_in_catalog", "unverified_price", "ambiguous", "policy", "other"] },
-    "confidence": { "type": "number", "minimum": 0, "maximum": 1 }
+          "tool": {
+            "type": "string",
+            "enum": [
+              "list_merchants",
+              "search_catalog",
+              "get_merchant",
+              "get_saved_addresses",
+              "get_order_status",
+              "quote_delivery"
+            ]
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "comida",
+              "farmacia",
+              "supermercado",
+              "mandados",
+              "paqueteria"
+            ]
+          },
+          "merchant_id": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "order_code": {
+            "type": "string",
+            "maxLength": 20
+          }
+        }
+      }
+    },
+    "intent": {
+      "type": "string",
+      "enum": [
+        "greeting",
+        "browse",
+        "build_order",
+        "modify_order",
+        "ready_for_summary",
+        "order_status",
+        "cancel_request",
+        "complaint",
+        "human_request",
+        "out_of_zone",
+        "out_of_scope",
+        "other"
+      ]
+    },
+    "reply": {
+      "type": "string",
+      "maxLength": 700,
+      "description": "Texto para el cliente. Sin precios ni totales: los pone el sistema."
+    },
+    "cart_ops": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "op",
+          "evidence"
+        ],
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "add",
+              "remove",
+              "set_qty",
+              "clear"
+            ]
+          },
+          "catalog_item_id": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "free_text": {
+            "type": "string",
+            "maxLength": 160,
+            "description": "Solo para súper/farmacia/mandados sin ítem de catálogo"
+          },
+          "qty": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 99
+          },
+          "evidence": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Cita textual del cliente que justifica la operación"
+          }
+        }
+      }
+    },
+    "order_fields": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "type": "string",
+          "enum": [
+            "comida",
+            "farmacia",
+            "supermercado",
+            "mandados",
+            "paqueteria"
+          ]
+        },
+        "merchant_id": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "pickup_text": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "dropoff_address_id": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "dropoff_text": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "dropoff_reference": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "recipient_name": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "payment_method": {
+          "type": "string",
+          "enum": [
+            "cash",
+            "transfer",
+            "unknown"
+          ]
+        },
+        "payment_currency": {
+          "type": "string",
+          "enum": [
+            "DOP",
+            "USD",
+            "unknown"
+          ]
+        },
+        "money_mentions": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "evidence"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "budget",
+                  "tender",
+                  "tip"
+                ],
+                "description": "budget = tope para compras; tender = con cuánto paga; tip = propina"
+              },
+              "evidence": {
+                "type": "string",
+                "maxLength": 120,
+                "description": "Cita textual EXACTA del monto, p.ej. 'pago con 20 dólares'. El sistema la convierte a número."
+              }
+            }
+          }
+        },
+        "shipping_mode": {
+          "type": "string",
+          "enum": [
+            "local",
+            "intercity"
+          ],
+          "description": "intercity = enviar un paquete o producto FUERA de la zona por guagua o mensajería (lo aprueba el encargado)"
+        },
+        "out_of_zone_place": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Lugar fuera de la zona tal como lo dijo el cliente, p.ej. 'Santo Domingo'"
+        }
+      }
+    },
+    "missing": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "merchant",
+          "items",
+          "dropoff_location",
+          "dropoff_reference",
+          "payment_method",
+          "payment_currency",
+          "budget",
+          "recipient_name",
+          "destination_place"
+        ]
+      }
+    },
+    "need_human": {
+      "type": "boolean"
+    },
+    "need_human_reason": {
+      "type": "string",
+      "enum": [
+        "none",
+        "missing_data",
+        "complaint",
+        "prescription",
+        "not_in_catalog",
+        "unverified_price",
+        "ambiguous",
+        "policy",
+        "other"
+      ]
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    }
   }
 }

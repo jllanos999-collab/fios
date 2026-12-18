@@ -5,6 +5,7 @@ import { procesarEntrada } from './orquestador.js';
 import { cargarPedido, transicionar } from './pedido.js';
 import { enviar, ahoraIso } from './base.js';
 import { iniciarDespacho } from './despacho.js';
+import { enviarResumenAprobado } from './cliente.js';
 
 const json = (data, status = 200, cors = {}) => new Response(JSON.stringify(data), {
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors } });
@@ -70,7 +71,9 @@ async function ruta(ctx, admin, metodo, p, q, b) {
     case 'GET sim/telefonos': {
       const riders = await db.select('riders', { where: { is_active: true }, columns: 'wa_id,full_name,status' });
       const clientes = await db.select('customers', { order: 'created_at.desc', limit: 10, columns: 'wa_id,name' });
-      return { riders, clientes };
+      const socios = await db.select('partner_contacts', { limit: 20, columns: 'wa_id,contact_name,partner_id' });
+      const ps = socios.length ? await db.select('partners', { where: { id: ['in', [...new Set(socios.map((x) => x.partner_id))]] }, columns: 'id,name' }) : [];
+      return { riders, clientes, socios: socios.map((x) => ({ wa_id: x.wa_id, name: ps.find((p) => p.id === x.partner_id)?.name ?? x.contact_name })) };
     }
 
     // ---------------- tablero y pedidos
@@ -99,6 +102,27 @@ async function ruta(ctx, admin, metodo, p, q, b) {
       return { ok: true };
     }
     case 'POST api/pedidos/:id/redespachar': return iniciarDespacho(ctx, uuid(id));
+    case 'GET api/envios': {   // envíos fuera de la zona esperando al dueño
+      const ps = await db.select('orders', { where: { shipping_mode: 'intercity', status: 'draft' }, order: 'created_at.desc', limit: 50,
+        columns: 'id,code,status,destination_place,owner_approval,customer_name_snapshot,notes,created_at' });
+      return ps.filter((o) => o.owner_approval?.status === 'pending');
+    }
+    case 'POST api/pedidos/:id/aprobar-envio': {   // el dueño fija el costo y a dónde se lleva; el cliente recibe el resumen
+      await db.rpc('fn_approve_shipment', { p_actor: admin.user_id, p_order: uuid(id), p_fee: entero(b.costo_minor, 'costo'),
+        p_drop_text: String(b.llevar_a ?? ''), p_note: b.nota ?? null });
+      await enviarResumenAprobado(ctx, id);
+      return { ok: true };
+    }
+    case 'POST api/pedidos/:id/rechazar-envio': {
+      const o = await db.rpc('fn_reject_shipment', { p_actor: admin.user_id, p_order: uuid(id), p_reason: String(b.motivo ?? '') });
+      const [c] = await db.select('customers', { where: { id: o.customer_id }, limit: 1 });
+      const [conv] = await db.select('conversations', { where: { wa_id: c.wa_id, line: 'principal' }, limit: 1 });
+      if (conv) {
+        await db.update('conversations', { id: conv.id }, { state: { ...(conv.state ?? {}), draft_order_id: null } });
+        await enviar(ctx, conv, { texto: `Lo sentimos 🙏 El encargado no pudo aprobar tu envío a ${o.destination_place ?? 'ese destino'}: ${b.motivo}` }, o.id);
+      }
+      return { ok: true };
+    }
     case 'POST api/pedidos/:id/ticket': {   // el dueño fija el monto final (p.ej. tras hablar con el cliente)
       await db.update('orders', { id: uuid(id) }, { product_amount_final_minor: entero(b.monto_minor, 'monto') });
       return { ok: true };
@@ -178,6 +202,16 @@ async function ruta(ctx, admin, metodo, p, q, b) {
       return b.id ? (await db.update('catalog_items', { id: uuid(b.id) }, fila))[0] : (await db.insert('catalog_items', fila))[0];
     }
 
+    // ---------------- socios (comercios, cadenas, proveedores, mensajerías): sus números no son clientes
+    case 'GET api/socios': {
+      const ps = await db.select('partners', { order: 'name.asc' });
+      const cs = await db.select('partner_contacts', { order: 'created_at.asc' });
+      return ps.map((p) => ({ ...p, numeros: cs.filter((c) => c.partner_id === p.id).map((c) => ({ wa_id: c.wa_id, contact_name: c.contact_name })) }));
+    }
+    case 'POST api/socios':
+      return { id: await db.rpc('fn_save_partner', { p_id: b.id ? uuid(b.id) : null, p_name: b.name, p_kind: b.kind ?? 'comercio',
+        p_merchant: b.merchant_id ? uuid(b.merchant_id) : null, p_active: b.is_active ?? true, p_notes: b.notes ?? null, p_numbers: b.numeros ?? [] }) };
+
     // ---------------- ajustes (solo dueño; lo revalida SQL)
     case 'GET api/ajustes': {
       const d = await db.rpc('fn_dashboard');
@@ -193,6 +227,14 @@ async function ruta(ctx, admin, metodo, p, q, b) {
     case 'POST api/ajustes/cotizar':   // probar la tarifa: de un comercio a un punto
       return db.rpc('fn_quote_delivery', { p_category: b.category_id ?? 'comida', p_from_lat: Number(b.from_lat), p_from_lng: Number(b.from_lng),
         p_to_lat: Number(b.to_lat), p_to_lng: Number(b.to_lng) });
+    case 'POST api/ajustes/zona': {
+      const lista = (x) => (Array.isArray(x) ? x : String(x ?? '').split(',')).map((t) => String(t).trim()).filter(Boolean);
+      return db.rpc('fn_set_service_area', { p_actor: admin.user_id, p_area: { nombre: String(b.nombre ?? '').trim(),
+        centro: { lat: Number(b.lat), lng: Number(b.lng) }, radio_km: Number(b.radio_km), dentro: lista(b.dentro), fuera: lista(b.fuera),
+        envios_fuera: b.envios_fuera ?? 'Paquetes o productos se pueden enviar fuera de la zona por guagua o mensajería, con aprobación del encargado.' } });
+    }
+    case 'POST api/ajustes/zona/probar':
+      return db.rpc('fn_zone_check', { p_lat: Number(b.lat), p_lng: Number(b.lng) });
     case 'POST api/ajustes/tasa':
       return { id: await db.rpc('fn_set_fx_rate', { p_actor: admin.user_id, p_rate: Number(b.tasa), p_note: b.note ?? null }) };
     case 'POST api/ajustes/comision':

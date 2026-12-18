@@ -52,11 +52,13 @@ export function textoResumen(o) {
     l.push(`Productos: ${formatear(producto(o), o.currency)}${est ? ' (tope; se confirma en caja)' : ''}${referencial ? ' *' : ''}`);
   }
   const km = o.delivery_quote?.km;
-  l.push(`Delivery${km ? ` (${Number(km).toFixed(1)} km)` : ''}: ${formatear(Number(o.delivery_fee_minor), o.currency)}`);
+  if (o.shipping_mode === 'intercity') l.push(`Envío a ${o.destination_place ?? 'fuera de la zona'} (guagua/mensajería): ${formatear(Number(o.delivery_fee_minor), o.currency)}`);
+  else l.push(`Delivery${km ? ` (${Number(km).toFixed(1)} km)` : ''}: ${formatear(Number(o.delivery_fee_minor), o.currency)}`);
   if (Number(o.tip_minor)) l.push(`Propina: ${formatear(Number(o.tip_minor), o.currency)}`);
   l.push(`*Total: ${formatear(total(o), o.currency)}*`);
   l.push(`Pago: ${textoPago(o)}`);
   if (o.dropoff_reference) l.push(`📍 ${o.dropoff_reference}`);
+  if (o.shipping_mode === 'intercity' && o.notes) l.push(`📦 ${o.notes}`);
   if (referencial) l.push('* Precio referencial: el repartidor lo confirma en caja.');
   return l.join('\n');
 }
@@ -105,6 +107,7 @@ async function avisar(ctx, o, a) {
     case 'assigned':
       await enviarA(ctx, cliente(o), { texto: `🛵 ${r} tomó tu pedido ${o.code} y va a retirarlo.` }, o.id);
       await enviarA(ctx, o.rider.wa_id, detalleRepartidor(o), o.id);
+      if (o.shipping_mode === 'intercity' && o.pickup_lat != null) await enviarA(ctx, o.rider.wa_id, { ubicacion: { lat: o.pickup_lat, lng: o.pickup_lng, nombre: `Retiro ${o.code}` } }, o.id);
       if (o.dropoff_lat != null) await enviarA(ctx, o.rider.wa_id, { ubicacion: { lat: o.dropoff_lat, lng: o.dropoff_lng, nombre: `Entrega ${o.code}` } }, o.id);
       break;
     case 'at_pickup': await enviarA(ctx, o.rider.wa_id, botonesRetiro(o), o.id); break;
@@ -133,6 +136,10 @@ export function detalleRepartidor(o) {
   for (const it of o.items) l.push(`• ${Number(it.qty)} × ${it.description}`);
   l.push(`Cliente: ${o.customer_name_snapshot || o.customer?.name || 'cliente'}`);
   if (o.dropoff_reference) l.push(`Referencia: ${o.dropoff_reference}`);
+  if (o.shipping_mode === 'intercity') {
+    l.push(`🚌 Llevar a: ${o.dropoff_text ?? 'ver con el encargado'} (envío a ${o.destination_place ?? 'fuera de la zona'})`);
+  }
+  if (o.notes) l.push(`Notas: ${o.notes}`);
   l.push(`Cobrar: ${textoPago(o)}`);
   if (o.merchant?.notes_for_rider) l.push(`Nota: ${o.merchant.notes_for_rider}`);
   return { texto: l.join('\n'), botones: [{ id: `rp:llegue:${o.id}`, titulo: 'Llegué al comercio' }, { id: `rp:problema:${o.id}`, titulo: 'Tengo un problema' }] };

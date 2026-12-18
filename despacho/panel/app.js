@@ -33,6 +33,9 @@ const ERRORES = {
   TARIFF_ONLY_OWNER: 'Solo el dueño puede cambiar la tarifa.', FX_RATE_OUT_OF_RANGE: 'Esa tasa no parece real (30–150).',
   MERCHANT_OVERPAY: 'Ese pago supera lo que se le debe al comercio.', ORDER_BAD_TRANSITION: 'Ese cambio de estado no está permitido.',
   RIDER_HAS_ACTIVE_ORDERS: 'El repartidor tiene pedidos activos.', SETTLE_NEEDS_ACTOR: 'Falta el responsable.', no_autorizado: 'Sesión vencida.',
+  ZONE_ONLY_OWNER: 'Solo el dueño puede cambiar la zona.', ZONE_BAD_CENTER: 'El centro no parece estar en RD.', ZONE_BAD_RADIUS: 'Radio entre 0.5 y 80 km.',
+  APPROVAL_ONLY_OWNER: 'Solo el dueño aprueba envíos.', APPROVAL_NOT_PENDING: 'Ese envío ya no espera aprobación.', APPROVAL_NEEDS_DESTINATION: 'Falta a dónde lleva el paquete el repartidor.',
+  BAD_WA_ID: 'Ese número no es válido (ej. 18095551234).', WA_ID_IS_RIDER: 'Ese número es de un repartidor.', BAD_PARTNER: 'Falta el nombre del socio.',
 };
 
 // ---------------------------------------------------------------- sesión y API
@@ -200,7 +203,7 @@ ACC.resolver = ({ id, conv }) => dialogo(h`<form class="form"><h2 class="ancho">
 ACC.conversacion = async ({ id }) => {
   const c = await intentar(() => GET(`/api/conversaciones/${id}`));
   if (!c) return;
-  dialogo(h`<h2>${c.wa_id} · ${c.role === 'rider' ? 'repartidor' : 'cliente'} ${crudo(c.mode === 'human' ? '<span class="chip aviso">Atiende una persona</span>' : '<span class="chip ok">Bot</span>')}</h2>
+  dialogo(h`<h2>${c.wa_id} · ${{ rider: 'repartidor', partner: 'socio' }[c.role] ?? 'cliente'} ${crudo(c.mode === 'human' ? '<span class="chip aviso">Atiende una persona</span>' : '<span class="chip ok">Bot</span>')}</h2>
     <div class="chat" style="background:#ece5dd;border-radius:10px;max-height:45vh">${c.mensajes.map((m) => crudo(h`<div class="burbuja ${m.direction === 'in' ? 'entra' : 'sale'}">${m.body ?? '[' + m.type + ']'}<span class="hora">${hora(m.created_at)}</span></div>`))}</div>
     <form class="form"><label class="ancho">Responder como el negocio <input name="texto" required></label>
       <div class="acciones ancho"><button type="button" data-acc="devolver" data-id="${c.id}">Devolver al bot</button><button type="button" data-cerrar>Cerrar</button><button class="primario">Enviar</button></div></form>`,
@@ -229,7 +232,14 @@ ACC.pedido = async ({ id }) => {
   if (!o) return;
   const plan = o.payment_plan ?? {};
   dialogo(h`<h2>${o.code} ${crudo(chipEstadoPedido(o.status))}</h2>
-    <div class="sutil">${o.merchant?.name ?? o.pickup_text ?? ''} → ${o.dropoff_reference ?? 'sin referencia'} · ${o.customer?.wa_id ?? ''}</div>
+    <div class="sutil">${o.merchant?.name ?? o.pickup_text ?? ''} → ${o.shipping_mode === 'intercity' ? '🚌 ' + (o.destination_place ?? 'fuera de la zona') : o.dropoff_reference ?? 'sin referencia'} · ${o.customer?.wa_id ?? ''}</div>
+    ${o.shipping_mode === 'intercity' ? crudo(h`<div class="tarjeta" style="margin:.75rem 0;border-color:var(--aviso,#d97706)">
+      <strong>Envío fuera de la zona</strong> · ${{ pending: 'esperando tu aprobación', approved: 'aprobado', rejected: 'rechazado' }[o.owner_approval?.status] ?? 'el cliente aún no termina'}
+      ${o.notes ? crudo(h`<div class="sutil">📦 ${o.notes}</div>`) : ''}
+      ${o.pickup_lat != null ? crudo(h`<div class="sutil">Recoger en: <a target="_blank" rel="noopener" href="https://maps.google.com/?q=${o.pickup_lat},${o.pickup_lng}">ver mapa</a></div>`) : ''}
+      ${o.dropoff_text ? crudo(h`<div class="sutil">Llevar a: ${o.dropoff_text}</div>`) : ''}
+      ${o.owner_approval?.status === 'pending' && o.status === 'draft' ? crudo(h`<div class="acciones"><button class="peligro" data-acc="rechazar-envio" data-id="${o.id}">Rechazar</button>
+        <button class="primario" data-acc="aprobar-envio" data-id="${o.id}" data-lugar="${o.destination_place ?? ''}">Aprobar y poner costo</button></div>`) : ''}</div>`) : ''}
     <table><tbody>${o.items.map((i) => crudo(h`<tr><td>${Number(i.qty)} × ${i.description}</td><td class="num">${dinero(i.line_total_minor, o.currency)}</td></tr>`))}
       <tr><td>Productos ${o.product_amount_final_minor != null ? '(ticket)' : '(estimado)'}</td><td class="num">${dinero(o.product_amount_final_minor ?? o.product_amount_estimated_minor, o.currency)}</td></tr>
       <tr><td>Delivery ${o.delivery_quote?.km ? `(${Number(o.delivery_quote.km).toFixed(1)} km)` : ''}</td><td class="num">${dinero(o.delivery_fee_minor, o.currency)}</td></tr>
@@ -246,6 +256,16 @@ ACC.pedido = async ({ id }) => {
       ${!['delivered', 'closed', 'cancelled', 'failed_delivery'].includes(o.status) ? crudo(h`<button class="peligro" data-acc="cancelar" data-id="${o.id}" data-st="${o.status}">${['picked_up', 'at_dropoff'].includes(o.status) ? 'Entrega fallida' : 'Cancelar'}</button>`) : ''}
       <button data-cerrar>Cerrar</button></div>`);
 };
+ACC['aprobar-envio'] = ({ id, lugar }) => dialogo(h`<form class="form"><h2 class="ancho">Aprobar envío a ${lugar}</h2>
+  <p class="ancho sutil" style="margin:0">Revisa el chat: si el bot respondió bien, pon lo que se le cobra al cliente y a dónde lleva el repartidor el paquete. El cliente recibe el resumen y confirma con botones.</p>
+  <label>Costo total del envío (RD$) <input name="costo" inputmode="decimal" required></label>
+  <label class="ancho">El repartidor lo lleva a <input name="llevar_a" required placeholder="Parada de guagua / oficina de mensajería"></label>
+  <label class="ancho">Nota (opcional) <input name="nota"></label>${crudo(botonesDialogo('Aprobar'))}</form>`,
+  async (v) => { const r = await intentar(() => POST(`/api/pedidos/${id}/aprobar-envio`, { costo_minor: aMinor(v.costo), llevar_a: v.llevar_a, nota: v.nota || null }), 'Aprobado: el cliente recibió el resumen');
+    if (r) recargar(); return !!r; });
+ACC['rechazar-envio'] = ({ id }) => dialogo(h`<form class="form"><h2 class="ancho">Rechazar envío</h2>
+  <label class="ancho">Motivo (se le envía al cliente) <input name="motivo" required></label>${crudo(botonesDialogo('Rechazar'))}</form>`,
+  async (v) => { const r = await intentar(() => POST(`/api/pedidos/${id}/rechazar-envio`, { motivo: v.motivo }), 'Envío rechazado'); if (r) recargar(); return !!r; });
 ACC.redespachar = async ({ id }) => { await intentar(() => POST(`/api/pedidos/${id}/redespachar`), 'Ofrecido de nuevo'); $('#dialogo').close(); recargar(); };
 ACC.cancelar = ({ id, st }) => dialogo(h`<form class="form"><h2 class="ancho">${['picked_up', 'at_dropoff'].includes(st) ? 'Marcar entrega fallida' : 'Cancelar pedido'}</h2>
   <label class="ancho">Motivo <input name="motivo" required></label>${crudo(botonesDialogo('Confirmar'))}</form>`,
@@ -256,7 +276,8 @@ ACC['fijar-ticket'] = ({ id }) => dialogo(h`<form class="form"><h2 class="ancho"
 
 // ---------------------------------------------------------------- SIMULADOR
 const sim = { activo: null, historial: null, firma: '', extra: JSON.parse(localStorage.getItem('despacho.simtel') || '[]'), poll: null, telefonos: null };
-const LUGARES = [['Naco', 18.4740, -69.9290], ['Piantini', 18.4710, -69.9390], ['Zona Colonial', 18.4735, -69.8840], ['Boca Chica (fuera)', 18.4505, -69.6060]];
+const LUGARES = [['Higüey centro', 18.6160, -68.7080], ['Higüey norte', 18.6300, -68.7080], ['Higüey oeste', 18.6160, -68.7300], ['La Otra Banda', 18.6502, -68.6628],
+  ['Bávaro (fuera)', 18.6880, -68.4510], ['Santo Domingo (fuera)', 18.4861, -69.9312]];
 async function leerHistorial() {
   if (!sim.activo) return false;
   const r = await GET('/sim/historial?wa_id=' + encodeURIComponent(sim.activo));
@@ -268,8 +289,9 @@ async function leerHistorial() {
 VISTAS.simulador = async () => {
   sim.telefonos = await GET('/sim/telefonos');
   const tels = [...sim.telefonos.riders.map((r) => ({ wa: r.wa_id, nombre: r.full_name, tipo: 'Repartidor', estado: r.status })),
-    ...sim.telefonos.clientes.map((c) => ({ wa: c.wa_id, nombre: c.name ?? 'Cliente', tipo: 'Cliente' })),
-    ...sim.extra.filter((w) => !sim.telefonos.clientes.some((c) => c.wa_id === w)).map((w) => ({ wa: w, nombre: 'Cliente nuevo', tipo: 'Cliente' }))];
+    ...(sim.telefonos.socios ?? []).map((x) => ({ wa: x.wa_id, nombre: x.name, tipo: 'Socio' })),
+    ...sim.telefonos.clientes.filter((c) => !(sim.telefonos.socios ?? []).some((x) => x.wa_id === c.wa_id)).map((c) => ({ wa: c.wa_id, nombre: c.name ?? 'Cliente', tipo: 'Cliente' })),
+    ...sim.extra.filter((w) => !sim.telefonos.clientes.some((c) => c.wa_id === w) && !(sim.telefonos.socios ?? []).some((x) => x.wa_id === w)).map((w) => ({ wa: w, nombre: 'Cliente nuevo', tipo: 'Cliente' }))];
   sim.activo ??= tels.find((x) => x.tipo === 'Cliente')?.wa ?? tels[0]?.wa;
   sim.firma = ''; await leerHistorial();
   return h`<div class="sim">
@@ -277,7 +299,7 @@ VISTAS.simulador = async () => {
       ${tels.map((x) => crudo(h`<div class="item ${x.wa === sim.activo ? 'activo' : ''}" data-acc="tel" data-wa="${x.wa}"><div class="principal"><div>${x.nombre}</div>
         <div class="sutil">${x.tipo} · ${x.wa}</div></div>${x.estado ? crudo(chipRider(x.estado)) : ''}</div>`))}
       <form id="nuevo-tel" class="fila"><input name="wa" placeholder="Nuevo número (ej. 18097771234)" inputmode="numeric"><button class="chico">Agregar</button></form>
-      <p class="sutil" style="font-size:.82rem">Escribe como si fueras el cliente o el repartidor. Lo que el sistema responde aparece en su teléfono, con botones. En un solo número de prueba: <b>/cliente</b> y <b>/repartidor</b> cambian el papel.</p>
+      <p class="sutil" style="font-size:.82rem">Escribe como si fueras el cliente, el repartidor o un socio. Lo que el sistema responde aparece en su teléfono, con botones. En un solo número de prueba: <b>/cliente</b> y <b>/repartidor</b> cambian el papel.</p>
     </div></div>
     <div class="telefono"><header><strong>${tels.find((x) => x.wa === sim.activo)?.nombre ?? ''}</strong><span style="color:#cfe">${sim.activo ?? ''}</span><span class="espacio"></span><span id="modo"></span></header>
       <div class="chat" id="chat"></div>
@@ -426,8 +448,8 @@ ACC.comercio = ({ c }) => {
     <label>Rubro <select name="category_id">${RUBROS.map((k) => crudo(h`<option ${k === x.category_id ? 'selected' : ''}>${k}</option>`))}</select></label>
     <label>Teléfono <input name="phone" value="${x.phone ?? ''}"></label>
     <label class="ancho">Dirección <input name="address_text" value="${x.address_text ?? ''}"></label>
-    <label>Latitud <input name="lat" value="${x.lat ?? ''}" inputmode="decimal" placeholder="18.47…"></label>
-    <label>Longitud <input name="lng" value="${x.lng ?? ''}" inputmode="decimal" placeholder="-69.9…"></label>
+    <label>Latitud <input name="lat" value="${x.lat ?? ''}" inputmode="decimal" placeholder="18.61…"></label>
+    <label>Longitud <input name="lng" value="${x.lng ?? ''}" inputmode="decimal" placeholder="-68.70…"></label>
     <label>¿Quién le paga? <select name="default_payer"><option value="rider" ${x.default_payer === 'rider' ? 'selected' : ''}>El repartidor</option><option value="owner" ${x.default_payer === 'owner' ? 'selected' : ''}>El dueño (transferencia)</option></select></label>
     <label style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" name="is_active" style="width:auto" ${x.is_active ? 'checked' : ''}> Activo</label>
     <label class="ancho">Nota para el repartidor <input name="notes_for_rider" value="${x.notes_for_rider ?? ''}"></label>
@@ -450,6 +472,39 @@ ACC.item = ({ i }) => {
   async (v) => { const r = await intentar(() => POST('/api/catalogo', { id: x.id, merchant_id: comercioSel, name: v.name, description: v.description || null,
     price_minor: aMinor(v.precio), currency: v.currency, tags: v.tags.split(',').map((t) => t.trim()).filter(Boolean),
     is_available: !!v.is_available, requires_prescription: !!v.requires_prescription }), 'Guardado'); if (r) recargar(); return !!r; });
+};
+
+// ---------------------------------------------------------------- SOCIOS
+const TIPOS_SOCIO = { comercio: 'Comercio', cadena: 'Cadena', proveedor: 'Proveedor', mensajeria: 'Mensajería / guagua', otro: 'Otro' };
+VISTAS.socios = async () => {
+  const [ss, cs] = await Promise.all([GET('/api/socios'), GET('/api/comercios')]);
+  window.__comercios = cs;
+  return h`<div class="tarjeta"><div class="fila" style="margin-bottom:.5rem"><h2 style="margin:0">Socios</h2><span class="espacio"></span>
+    <button class="chico primario" data-acc="socio">+ Nuevo socio</button></div>
+    <p class="sutil" style="margin-top:0">Los números de un socio NO se atienden como clientes: el bot los reconoce, les da su menú (pedido listo, pedir repartidor, hablar con el encargado) y te pasa sus mensajes. El teléfono de un comercio del catálogo también se reconoce solo.</p>
+    <div class="tabla-scroll"><table><thead><tr><th>Socio</th><th>Tipo</th><th>Comercio</th><th>Números</th><th></th></tr></thead><tbody>
+    ${ss.length ? ss.map((x) => crudo(h`<tr><td><strong>${x.name}</strong>${x.is_active ? '' : crudo(' <span class="chip">Inactivo</span>')}<div class="sutil">${x.notes ?? ''}</div></td>
+      <td>${TIPOS_SOCIO[x.kind] ?? x.kind}</td><td>${cs.find((c) => c.id === x.merchant_id)?.name ?? '—'}</td>
+      <td class="sutil">${x.numeros.map((n) => n.wa_id + (n.contact_name ? ` (${n.contact_name})` : '')).join(', ')}</td>
+      <td><button class="chico" data-acc="socio" data-s="${encodeURIComponent(JSON.stringify(x))}">Editar</button></td></tr>`)) : crudo('<tr><td colspan="5" class="vacio">Sin socios todavía</td></tr>')}
+    </tbody></table></div></div>`;
+};
+ACC.socio = ({ s: sx }) => {
+  const x = sx ? JSON.parse(decodeURIComponent(sx)) : { kind: 'comercio', is_active: true, numeros: [] };
+  const cs = window.__comercios ?? [];
+  dialogo(h`<form class="form"><h2 class="ancho">${x.id ? 'Editar' : 'Nuevo'} socio</h2>
+    <label class="ancho">Nombre <input name="name" value="${x.name ?? ''}" required placeholder="Pollos Don Beto, Expreso Higüey…"></label>
+    <label>Tipo <select name="kind">${Object.entries(TIPOS_SOCIO).map(([k, n]) => crudo(h`<option value="${k}" ${k === x.kind ? 'selected' : ''}>${n}</option>`))}</select></label>
+    <label>Comercio del catálogo <select name="merchant_id"><option value="">— ninguno —</option>${cs.map((c) => crudo(h`<option value="${c.id}" ${c.id === x.merchant_id ? 'selected' : ''}>${c.name}</option>`))}</select></label>
+    <label class="ancho">Números de WhatsApp (uno por línea: número, nombre de la persona) <textarea name="numeros" rows="4" placeholder="18095551234, María (caja)">${x.numeros.map((n) => n.wa_id + (n.contact_name ? ', ' + n.contact_name : '')).join('\n')}</textarea></label>
+    <label class="ancho">Notas <input name="notes" value="${x.notes ?? ''}"></label>
+    <label style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" name="is_active" style="width:auto" ${x.is_active ? 'checked' : ''}> Activo</label>
+    ${crudo(botonesDialogo())}</form>`,
+  async (v) => {
+    const numeros = v.numeros.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [w, ...n] = l.split(','); return { wa_id: w.trim(), contact_name: n.join(',').trim() || null }; });
+    const r = await intentar(() => POST('/api/socios', { id: x.id, name: v.name, kind: v.kind, merchant_id: v.merchant_id || null, notes: v.notes || null, is_active: !!v.is_active, numeros }), 'Socio guardado');
+    if (r) recargar(); return !!r;
+  });
 };
 
 // ---------------------------------------------------------------- CUENTAS
@@ -480,6 +535,7 @@ ACC['pagar-comercio'] = ({ id, n, cur, m }) => dialogo(h`<form class="form"><h2 
 VISTAS.ajustes = async () => {
   const [a, cs] = await Promise.all([GET('/api/ajustes'), GET('/api/comercios')]);
   const t = a.tarifa ?? {};
+  const z = (a.ajustes ?? []).find((x) => x.key === 'service_area')?.value ?? {};
   const rd = (x) => (x == null ? '' : (Number(x) / 100).toFixed(2));
   return h`<section class="rejilla">
     <form class="tarjeta form" id="f-tarifa"><h2 class="ancho">Delivery por distancia</h2>
@@ -497,6 +553,19 @@ VISTAS.ajustes = async () => {
         <select id="q-desde" style="width:auto">${cs.filter((c) => c.lat != null).map((c) => crudo(h`<option value="${c.lat},${c.lng}">${c.name}</option>`))}</select> →
         <select id="q-hasta" style="width:auto">${LUGARES.map(([n, la, ln]) => crudo(h`<option value="${la},${ln}">${n}</option>`))}</select>
         <button type="button" class="chico" data-acc="cotizar">Cotizar</button><span id="q-res" class="num"></span></div>
+    </form>
+    <form class="tarjeta form" id="f-zona"><h2 class="ancho">Zona de reparto</h2>
+      <p class="ancho sutil" style="margin:0">Con el pin del cliente decide la distancia al centro. Las listas orientan al bot cuando el cliente escribe un lugar sin pin. Fuera de la zona: el bot lo explica, te llega una alarma y los envíos por guagua/mensajería esperan tu aprobación.</p>
+      <label class="ancho">Nombre <input name="nombre" value="${z.nombre ?? ''}" required></label>
+      <label>Centro: latitud <input name="lat" inputmode="decimal" value="${z.centro?.lat ?? ''}" required></label>
+      <label>Centro: longitud <input name="lng" inputmode="decimal" value="${z.centro?.lng ?? ''}" required></label>
+      <label>Radio (km en línea recta) <input name="radio_km" inputmode="decimal" value="${z.radio_km ?? ''}" required></label>
+      <label class="ancho">Lugares dentro (separados por coma) <input name="dentro" value="${(z.dentro ?? []).join(', ')}"></label>
+      <label class="ancho">Lugares fuera (ejemplos, separados por coma) <textarea name="fuera" rows="2">${(z.fuera ?? []).join(', ')}</textarea></label>
+      <div class="acciones ancho"><button class="primario">Guardar zona</button></div>
+      <div class="ancho fila" style="border-top:1px solid var(--borde);padding-top:.75rem"><strong>Probar:</strong>
+        <select id="z-lugar" style="width:auto">${LUGARES.map(([n, la, ln]) => crudo(h`<option value="${la},${ln}">${n}</option>`))}</select>
+        <button type="button" class="chico" data-acc="probar-zona">Probar</button><span id="z-res"></span></div>
     </form>
     <div class="lista" style="align-content:start">
       <form class="tarjeta form" id="f-tasa"><h2 class="ancho">Tasa del día</h2>
@@ -517,8 +586,15 @@ VISTAS.ajustes.despues = () => {
   $('#f-tarifa').onsubmit = async (e) => { e.preventDefault(); const v = Object.fromEntries(new FormData(e.target));
     await intentar(() => POST('/api/ajustes/tarifa', { base_minor: aMinor(v.base), included_km: Number(v.included_km), per_km_minor: aMinor(v.per_km),
       min_minor: v.min ? aMinor(v.min) : 0, max_km: Number(v.max_km), road_factor: Number(v.road_factor), round_to_minor: aMinor(v.round_to) }), 'Tarifa guardada'); recargar(); };
+  $('#f-zona').onsubmit = async (e) => { e.preventDefault(); const v = Object.fromEntries(new FormData(e.target));
+    await intentar(() => POST('/api/ajustes/zona', { nombre: v.nombre, lat: Number(v.lat), lng: Number(v.lng), radio_km: Number(v.radio_km), dentro: v.dentro, fuera: v.fuera }), 'Zona guardada'); recargar(); };
   $('#f-tasa').onsubmit = async (e) => { e.preventDefault(); await intentar(() => POST('/api/ajustes/tasa', { tasa: Number(e.target.tasa.value) }), 'Tasa guardada'); recargar(); };
   $('#f-comision').onsubmit = async (e) => { e.preventDefault(); await intentar(() => POST('/api/ajustes/comision', { bps: Math.round(Number(e.target.pct.value) * 100) }), 'Comisión guardada'); recargar(); };
+};
+ACC['probar-zona'] = async () => {
+  const [la, ln] = $('#z-lugar').value.split(',').map(Number);
+  const r = await intentar(() => POST('/api/ajustes/zona/probar', { lat: la, lng: ln }));
+  if (r) $('#z-res').textContent = `${Number(r.km).toFixed(1)} km del centro → ${r.ok ? 'dentro ✅' : 'fuera ⛔'}`;
 };
 ACC.cotizar = async () => {
   const [fl, fg] = $('#q-desde').value.split(',').map(Number), [tl, tg] = $('#q-hasta').value.split(',').map(Number);

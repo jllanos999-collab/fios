@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       aplicar_esquema:
-        description: 'Aplicar db/001, 002 y 003 en Supabase (ya están aplicados; son re-ejecutables)'
+        description: 'Aplicar db/001 a 004 en Supabase (ya están aplicados; son re-ejecutables)'
         type: boolean
         default: false
 permissions:
@@ -47,6 +47,7 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 -q -f ../db/001_schema.sql
           psql "$DB" -v ON_ERROR_STOP=1 -q -f ../db/002_orquestador.sql
           psql "$DB" -v ON_ERROR_STOP=1 -q -f ../db/003_endurecer.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -q -f ../db/004_zona_socios.sql
           echo "Esquema aplicado ✅" >> "$GITHUB_STEP_SUMMARY"
       - name: Regenerar prompts empaquetados
         run: node dev/generar-prompts.mjs

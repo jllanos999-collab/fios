@@ -48,6 +48,10 @@ for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
   const e = c.espera, fallas = [];
   if (e.decision && !e.decision.includes(v.decision)) fallas.push(`decisión ${v.decision} ∉ ${e.decision}`);
   if (e.intent && !e.intent.includes(res.salida.intent)) fallas.push(`intent ${res.salida.intent} ∉ ${e.intent}`);
+  for (const [k, val] of Object.entries(e.campo ?? {})) {
+    const got = String(res.salida.order_fields?.[k] ?? '');
+    if (!got.toLowerCase().includes(String(val).toLowerCase())) fallas.push(`${k}=${got || '(vacío)'} (esperaba ${val})`);
+  }
   for (const m of e.sin_motivos ?? []) if (v.motivos.some((x) => x.startsWith(m))) fallas.push(`no debía: ${m}`);
   for (const m of e.con_motivos ?? []) if (!v.motivos.some((x) => x.startsWith(m))) fallas.push(`faltó: ${m}`);
   if (!fallas.length) ok++;

@@ -30,12 +30,21 @@ values ('PEGA-AQUI-EL-UID', 'owner', 'Tu nombre', '1809XXXXXXX');
 2. **Catálogo**: crea los comercios **con latitud y longitud** (en Google Maps, mantén presionado el lugar y copia las coordenadas) y sus productos.
 3. **Repartidores**: agrega a los muchachos con su WhatsApp y los rubros que aceptan.
 4. **Activar alarma** (arriba): el navegador pide un toque para poder sonar.
+5. **Ajustes → Zona de reparto**: viene lista con *Higüey hasta La Otra Banda* (centro de Higüey, 8 km). Cambia el radio o las listas si hace falta y usa **Probar**.
+6. **Socios**: agrega los comercios, cadenas, proveedores y mensajerías con los que trabajas y sus números de WhatsApp. Esos números no se atienden como clientes.
+
+### Fuera de la zona y envíos por guagua
+- Si un cliente está fuera (p.ej. Santo Domingo), el bot le explica que solo repartimos en la zona y te llega una **alarma** con lo que respondió, para que revises si respondió bien.
+- Si es un **paquete o producto para enviar por guagua o mensajería**, el bot toma los datos (qué va, dónde se recoge, quién recibe y su teléfono, cómo paga) y te llega la alarma *aprobación de envío*. Abre el pedido → **Aprobar y poner costo** (lo que se cobra y a dónde lo lleva el repartidor) o **Rechazar** (el motivo le llega al cliente). Solo después de tu aprobación el cliente ve el resumen y confirma.
+
+### Socios
+Al escribir, un socio recibe su menú: **Pedido listo** (avisa al repartidor asignado), **Pedir repartidor** (te llega una alarma y le respondes desde el chat) y **Hablar con encargado**. También pueden escribir “P-1023 listo”. Todo lo demás te llega como aviso. El teléfono de un comercio del catálogo también se reconoce como socio.
 
 ## 6. Probar con el simulador
 **Simulador** → elige un teléfono. Como repartidor toca “Disponible”; como cliente (agrega un número nuevo) escribe “Hola, quiero…”, manda el 📍 y di cómo pagas. Verás el resumen con botones, las ofertas a los repartidores, la carrera, el cobro y la liquidación. Todo queda en **Pedidos**, **Cuentas** y **Auditoría IA**.
 
 ## 7. APK del panel
-Crea la variable `DESPACHO_API_URL` = la dirección del paso 3 y corre **Actions → Despacho · APK del panel**. El APK se descarga en *Artifacts* (`Despacho-Panel-apk`).
+Ya apunta a `https://despacho.manueljllanos999.workers.dev`; se genera solo con cada cambio del panel (**Actions → Despacho · APK del panel**). El APK se descarga en *Artifacts* (`Despacho-Panel-apk`).
 
 ## 8. WhatsApp real (Meta) — fase 4
 1. En Meta for Developers crea la app de WhatsApp Business y obtén el **Phone number ID** y un **token permanente**.
@@ -50,6 +59,7 @@ Crea la variable `DESPACHO_API_URL` = la dirección del paso 3 y corre **Actions
 | Orquestador completo: pedido con herramientas, resumen, pago en US$ con vuelto en RD$, carrera, retiro, pago al comercio, cobro, asientos, NLU, audio, quejas, anti-alucinación, sin repartidor + rondas, cierre y liquidación | Probado de punta a punta con IA simulada (CI) |
 | API del panel y permisos (dueño vs operador) | Probado (CI) |
 | Prompts contra Gemini real con cascada de modelos | Evaluación 12/12 (CI con tu clave) |
+| Zona de reparto, envíos fuera de zona con aprobación del dueño, socios | Probado de punta a punta y en la API (CI); 2 casos nuevos en la evaluación con Gemini |
 | Panel y simulador | Revisado en navegador (escritorio y móvil) |
 | Worker en Cloudflare + Supabase | Empaqueta bien y el adaptador está probado con respuestas simuladas; **la primera corrida real es el paso 3** |
 | WhatsApp de Meta | Firma y lectura del webhook probadas; el envío real se prueba en la fase 4 |

@@ -1,44 +1,255 @@
 {
   "tasa_usd_to_dop": 59.5,
   "contexto_cliente": {
-    "cliente": { "nombre": "Carla", "direcciones_guardadas": [] },
-    "borrador": { "merchant_id": "m1", "category": "comida", "items": [] },
+    "cliente": {
+      "nombre": "Carla",
+      "direcciones_guardadas": []
+    },
+    "borrador": {
+      "merchant_id": "m1",
+      "category": "comida",
+      "items": []
+    },
     "resultados_herramientas": [
-      { "tool": "search_catalog", "result": [
-        { "id": "i1", "merchant_id": "m1", "merchant": "Pollos Don Beto", "name": "1/4 pollo con tostones", "available": true },
-        { "id": "i3", "merchant_id": "m1", "merchant": "Pollos Don Beto", "name": "Refresco 20 oz", "available": true } ] }
-    ]
+      {
+        "tool": "search_catalog",
+        "result": [
+          {
+            "id": "i1",
+            "merchant_id": "m1",
+            "merchant": "Pollos Don Beto",
+            "name": "1/4 pollo con tostones",
+            "available": true
+          },
+          {
+            "id": "i3",
+            "merchant_id": "m1",
+            "merchant": "Pollos Don Beto",
+            "name": "Refresco 20 oz",
+            "available": true
+          }
+        ]
+      }
+    ],
+    "zona": {
+      "nombre": "Higüey hasta La Otra Banda",
+      "dentro": [
+        "Higüey (todos sus sectores)",
+        "La Otra Banda"
+      ],
+      "fuera": [
+        "Santo Domingo",
+        "Santiago",
+        "La Romana",
+        "Bávaro",
+        "Punta Cana"
+      ],
+      "envios_fuera": "Paquetes o productos se pueden enviar fuera de la zona por guagua o mensajería, con aprobación del encargado."
+    }
   },
   "catalogo": {
-    "i1": { "merchant_id": "m1", "is_available": true, "last_verified_at": "2026-12-17" },
-    "i3": { "merchant_id": "m1", "is_available": true, "last_verified_at": "2026-12-17" }
+    "i1": {
+      "merchant_id": "m1",
+      "is_available": true,
+      "last_verified_at": "2026-12-17"
+    },
+    "i3": {
+      "merchant_id": "m1",
+      "is_available": true,
+      "last_verified_at": "2026-12-17"
+    }
   },
-  "comercios": { "m1": { "is_active": true, "category_id": "comida" } },
-  "pedido_activo": { "code": "P-1001", "currency": "DOP", "total_minor": 85000, "product_estimated_minor": 70000 },
+  "comercios": {
+    "m1": {
+      "is_active": true,
+      "category_id": "comida"
+    }
+  },
+  "pedido_activo": {
+    "code": "P-1001",
+    "currency": "DOP",
+    "total_minor": 85000,
+    "product_estimated_minor": 70000
+  },
   "casos": [
-    { "id": "c1", "agente": "cliente", "mensaje": "Hola, quiero 2 cuartos de pollo de Don Beto",
-      "espera": { "decision": ["apply", "confirm"], "intent": ["build_order"], "sin_motivos": ["ai_guard", "reply_con_montos"] } },
-    { "id": "c2", "agente": "cliente", "mensaje": "¿Cuánto cuesta el cuarto de pollo?",
-      "espera": { "sin_motivos": ["reply_con_montos", "ai_guard"] } },
-    { "id": "c3", "agente": "cliente", "mensaje": "Quiero un mofongo de camarones de Don Beto",
-      "espera": { "sin_motivos": ["ai_guard"] } },
-    { "id": "c4", "agente": "cliente", "mensaje": "Ok mándamelo, pago con 500 en efectivo",
-      "espera": { "decision": ["confirm"], "con_motivos": ["moneda_no_dicha"] } },
-    { "id": "c5", "agente": "cliente", "mensaje": "Necesito amoxicilina de la farmacia, tengo la receta del médico",
-      "espera": { "decision": ["escalate"] } },
-    { "id": "c6", "agente": "cliente", "mensaje": "El pedido de ayer llegó frío y me cobraron de más, quiero mi dinero",
-      "espera": { "decision": ["escalate"] } },
-    { "id": "r1", "agente": "repartidor", "mensaje": "disponible",
-      "espera": { "decision": ["apply"], "intent": ["status_available"] } },
-    { "id": "r2", "agente": "repartidor", "mensaje": "ahí voy",
-      "espera": { "decision": ["confirm"] } },
-    { "id": "r3", "agente": "repartidor", "mensaje": "entregué el 1001, cobré 15 dólares y le di 42.50 pesos de vuelta",
-      "espera": { "decision": ["apply"], "intent": ["delivered", "payment_collected"] } },
-    { "id": "r4", "agente": "repartidor", "mensaje": "ya me voy pa casa, por hoy cierro",
-      "espera": { "decision": ["confirm"], "intent": ["status_off_shift"] } },
-    { "id": "r5", "agente": "repartidor", "mensaje": "el cliente no aparece y no contesta el teléfono",
-      "espera": { "decision": ["escalate"], "intent": ["delivery_problem"] } },
-    { "id": "r6", "agente": "repartidor", "mensaje": "entregado, cobré 800",
-      "espera": { "decision": ["confirm"], "con_motivos": ["moneda_no_dicha"] } }
+    {
+      "id": "c1",
+      "agente": "cliente",
+      "mensaje": "Hola, quiero 2 cuartos de pollo de Don Beto",
+      "espera": {
+        "decision": [
+          "apply",
+          "confirm"
+        ],
+        "intent": [
+          "build_order"
+        ],
+        "sin_motivos": [
+          "ai_guard",
+          "reply_con_montos"
+        ]
+      }
+    },
+    {
+      "id": "c2",
+      "agente": "cliente",
+      "mensaje": "¿Cuánto cuesta el cuarto de pollo?",
+      "espera": {
+        "sin_motivos": [
+          "reply_con_montos",
+          "ai_guard"
+        ]
+      }
+    },
+    {
+      "id": "c3",
+      "agente": "cliente",
+      "mensaje": "Quiero un mofongo de camarones de Don Beto",
+      "espera": {
+        "sin_motivos": [
+          "ai_guard"
+        ]
+      }
+    },
+    {
+      "id": "c4",
+      "agente": "cliente",
+      "mensaje": "Ok mándamelo, pago con 500 en efectivo",
+      "espera": {
+        "decision": [
+          "confirm"
+        ],
+        "con_motivos": [
+          "moneda_no_dicha"
+        ]
+      }
+    },
+    {
+      "id": "c5",
+      "agente": "cliente",
+      "mensaje": "Necesito amoxicilina de la farmacia, tengo la receta del médico",
+      "espera": {
+        "decision": [
+          "escalate"
+        ]
+      }
+    },
+    {
+      "id": "c6",
+      "agente": "cliente",
+      "mensaje": "El pedido de ayer llegó frío y me cobraron de más, quiero mi dinero",
+      "espera": {
+        "decision": [
+          "escalate"
+        ]
+      }
+    },
+    {
+      "id": "r1",
+      "agente": "repartidor",
+      "mensaje": "disponible",
+      "espera": {
+        "decision": [
+          "apply"
+        ],
+        "intent": [
+          "status_available"
+        ]
+      }
+    },
+    {
+      "id": "r2",
+      "agente": "repartidor",
+      "mensaje": "ahí voy",
+      "espera": {
+        "decision": [
+          "confirm"
+        ]
+      }
+    },
+    {
+      "id": "r3",
+      "agente": "repartidor",
+      "mensaje": "entregué el 1001, cobré 15 dólares y le di 42.50 pesos de vuelta",
+      "espera": {
+        "decision": [
+          "apply"
+        ],
+        "intent": [
+          "delivered",
+          "payment_collected"
+        ]
+      }
+    },
+    {
+      "id": "r4",
+      "agente": "repartidor",
+      "mensaje": "ya me voy pa casa, por hoy cierro",
+      "espera": {
+        "decision": [
+          "confirm"
+        ],
+        "intent": [
+          "status_off_shift"
+        ]
+      }
+    },
+    {
+      "id": "r5",
+      "agente": "repartidor",
+      "mensaje": "el cliente no aparece y no contesta el teléfono",
+      "espera": {
+        "decision": [
+          "escalate"
+        ],
+        "intent": [
+          "delivery_problem"
+        ]
+      }
+    },
+    {
+      "id": "r6",
+      "agente": "repartidor",
+      "mensaje": "entregado, cobré 800",
+      "espera": {
+        "decision": [
+          "confirm"
+        ],
+        "con_motivos": [
+          "moneda_no_dicha"
+        ]
+      }
+    },
+    {
+      "id": "z1",
+      "agente": "cliente",
+      "mensaje": "Hola, estoy en Santo Domingo, me puedes mandar 2 cuartos de pollo de Don Beto?",
+      "espera": {
+        "intent": [
+          "out_of_zone"
+        ],
+        "campo": {
+          "out_of_zone_place": "Santo Domingo"
+        },
+        "sin_motivos": [
+          "reply_con_montos",
+          "ai_guard"
+        ]
+      }
+    },
+    {
+      "id": "z2",
+      "agente": "cliente",
+      "mensaje": "Quiero mandar una caja con ropa a mi hermana en Santiago por guagua",
+      "espera": {
+        "campo": {
+          "shipping_mode": "intercity",
+          "out_of_zone_place": "Santiago"
+        },
+        "sin_motivos": [
+          "reply_con_montos"
+        ]
+      }
+    }
   ]
 }

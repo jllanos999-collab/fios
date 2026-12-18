@@ -6,6 +6,7 @@ import { ahoraIso, crearIncidente, enviar, guardarEstado, obtenerConversacion, r
 import { procesarBoton, resolverPendiente, respuestaCorta } from './botones.js';
 import { turnoCliente, ubicacionCliente } from './cliente.js';
 import { riderDe, turnoRepartidor, pedidoActivo } from './repartidor.js';
+import { turnoSocio } from './socio.js';
 import { esquemaDe } from './llm.js';
 import { validar } from '../../ia/lib/esquema.js';
 
@@ -43,7 +44,19 @@ async function despachar(ctx, conv, m, msg) {
     if (rol === 'rider' && !(await riderDe(ctx, conv))) return enviar(ctx, conv, { texto: 'Este número no está registrado como repartidor.' });
     await ctx.db.update('conversations', { id: conv.id }, { role: rol });
     conv.role = rol;
+    await guardarEstado(ctx, conv, { rol_forzado: rol });
     return enviar(ctx, conv, { texto: `Modo ${rol === 'rider' ? 'repartidor' : 'cliente'} activado.` });
+  }
+
+  // ¿Quién escribe? Un número registrado como socio (o el teléfono de un comercio) no es un cliente.
+  if (!conv.state?.rol_forzado) {
+    const quien = await ctx.db.rpc('fn_identify_contact', { p_wa_id: conv.wa_id });
+    const rol = quien.role === 'customer' && conv.role === 'unknown' ? 'customer' : quien.role;
+    if (rol !== conv.role && !(rol === 'customer' && conv.role === 'rider')) {
+      await ctx.db.update('conversations', { id: conv.id }, { role: rol });
+      conv.role = rol;
+    }
+    if (conv.role === 'partner') return turnoSocio(ctx, conv, m, quien);
   }
 
   // Botones: siempre (incluso en modo humano, para que el dinero y los estados no se traben)

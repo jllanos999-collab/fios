@@ -70,7 +70,7 @@ t('ajustes del dueño: tasa, tarifa, comisión y cotización', async () => {
   assert.equal((await api('POST', '/api/ajustes/tasa', { tasa: 6010 })).cuerpo.error, 'FX_RATE_OUT_OF_RANGE');
   const tar = await api('POST', '/api/ajustes/tarifa', { base_minor: 12000, included_km: 2, per_km_minor: 3500, min_minor: 12000, max_km: 15 });
   assert.equal(tar.status, 200);
-  const q = await api('POST', '/api/ajustes/cotizar', { from_lat: 18.4735, from_lng: -69.8840, to_lat: 18.4740, to_lng: -69.9290 });
+  const q = await api('POST', '/api/ajustes/cotizar', { from_lat: 18.6135, from_lng: -68.7040, to_lat: 18.6140, to_lng: -68.7490 });
   assert.equal(q.cuerpo.ok, true);
   assert.equal(q.cuerpo.fee_minor, 27500, 'RD$120 + 4.41 km × RD$35 = RD$274.35 → redondeo a RD$275');
   assert.equal((await api('POST', '/api/ajustes/comision', { bps: 6500 })).status, 200);
@@ -90,6 +90,50 @@ t('catálogo: el dueño crea un plato y la búsqueda lo encuentra', async () => 
   assert.equal(it.status, 200);
   const busc = await db.rpc('fn_search_catalog', { p_query: 'mofongo' });
   assert.equal(busc[0].id, it.cuerpo.id);
+});
+
+t('zona de reparto: el dueño la cambia y la prueba; un operador no puede', async () => {
+  const otra = await api('POST', '/api/ajustes/zona/probar', { lat: 18.6502, lng: -68.6628 });
+  assert.equal(otra.cuerpo.ok, true, 'La Otra Banda dentro');
+  assert.equal((await api('POST', '/api/ajustes/zona/probar', { lat: 18.4861, lng: -69.9312 })).cuerpo.ok, false, 'Santo Domingo fuera');
+  const r = await api('POST', '/api/ajustes/zona', { nombre: 'Higüey', lat: 18.616, lng: -68.708, radio_km: 4, dentro: 'Higüey', fuera: 'Santo Domingo, Bávaro' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.cuerpo.fuera, ['Santo Domingo', 'Bávaro']);
+  assert.equal((await api('POST', '/api/ajustes/zona/probar', { lat: 18.6502, lng: -68.6628 })).cuerpo.ok, false, 'con radio 4 km queda fuera');
+  assert.equal((await api('POST', '/api/ajustes/zona', { nombre: 'x', lat: 18.6, lng: -68.7, radio_km: 8 }, { a: authOperador })).cuerpo.error, 'ZONE_ONLY_OWNER');
+  assert.equal((await api('POST', '/api/ajustes/zona', { nombre: 'x', lat: 40, lng: -3, radio_km: 8 })).cuerpo.error, 'ZONE_BAD_CENTER');
+  await api('POST', '/api/ajustes/zona', { nombre: 'Higüey hasta La Otra Banda', lat: 18.616, lng: -68.708, radio_km: 8, dentro: 'Higüey, La Otra Banda', fuera: 'Santo Domingo' });
+});
+
+t('socios: se guardan con sus números normalizados; un número de repartidor se rechaza', async () => {
+  const r = await api('POST', '/api/socios', { name: 'Expreso Higüey', kind: 'mensajeria', numeros: [{ wa_id: '809-555-7777', contact_name: 'Taquilla' }] });
+  assert.equal(r.status, 200);
+  const ls = (await api('GET', '/api/socios')).cuerpo;
+  assert.deepEqual(ls.find((x) => x.id === r.cuerpo.id).numeros, [{ wa_id: '18095557777', contact_name: 'Taquilla' }]);
+  assert.equal((await db.rpc('fn_identify_contact', { p_wa_id: '18095557777' })).role, 'partner');
+  assert.equal((await api('POST', '/api/socios', { name: 'X', numeros: [{ wa_id: '18095550001' }] })).cuerpo.error, 'WA_ID_IS_RIDER');
+  assert.equal((await api('GET', '/sim/telefonos')).cuerpo.socios[0].name, 'Expreso Higüey');
+});
+
+t('envío fuera de zona: solo el dueño aprueba; sin aprobación pendiente → error claro', async () => {
+  const [c] = await db.insert('customers', { wa_id: '18097778888', name: 'Prueba' });
+  const [o] = await db.insert('orders', { kind: 'parcel', category_id: 'paqueteria', customer_id: c.id, shipping_mode: 'intercity',
+    destination_place: 'Santiago', owner_approval: { status: 'pending' }, notes: 'Recibe: Juan 809-000-0000', payment_plan: { method: 'cash' } });
+  const op = await api('POST', `/api/pedidos/${o.id}/aprobar-envio`, { costo_minor: 60000, llevar_a: 'Parada' }, { a: authOperador });
+  assert.equal(op.cuerpo.error, 'APPROVAL_ONLY_OWNER');
+  assert.equal((await api('POST', `/api/pedidos/${o.id}/aprobar-envio`, { costo_minor: 60000, llevar_a: '' })).cuerpo.error, 'APPROVAL_NEEDS_DESTINATION');
+  const ok = await api('POST', `/api/pedidos/${o.id}/aprobar-envio`, { costo_minor: 60000, llevar_a: 'Parada de Caribe Tours' });
+  assert.equal(ok.status, 200);
+  const d = await api('GET', `/api/pedidos/${o.id}`);
+  assert.equal(d.cuerpo.status, 'awaiting_customer_confirmation');
+  assert.equal(Number(d.cuerpo.delivery_fee_minor), 60000);
+  assert.equal((await api('POST', `/api/pedidos/${o.id}/aprobar-envio`, { costo_minor: 1, llevar_a: 'x' })).cuerpo.error, 'APPROVAL_NOT_PENDING');
+  const rej = await api('POST', `/api/pedidos/${o.id}/rechazar-envio`, { motivo: 'no sale guagua hoy' });
+  assert.equal(rej.status, 200);
+  assert.equal((await api('GET', `/api/pedidos/${o.id}`)).cuerpo.status, 'cancelled');
+  const out = (await db.select('sim_outbox', { where: { wa_id: '18097778888' }, order: 'id.asc' })).map((x) => x.payload.texto).join('\n');
+  assert.match(out, /aprobó tu envío a \*Santiago\*/);
+  assert.match(out, /no pudo aprobar tu envío a Santiago: no sale guagua hoy/);
 });
 
 t('rutas desconocidas → 404; ids inválidos → 422', async () => {

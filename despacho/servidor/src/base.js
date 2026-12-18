@@ -68,7 +68,7 @@ export async function escalar(ctx, conv, { motivo, severidad = 'critical', order
   conv.mode = 'human';
   const ultimos = await ctx.db.select('messages', { where: { conversation_id: conv.id }, order: 'created_at.desc', limit: 8,
     columns: 'direction,type,body,created_at' });
-  await crearIncidente(ctx, { severidad, tipo: 'escalamiento', resumen: `${conv.role === 'rider' ? 'Repartidor' : 'Cliente'} ${conv.wa_id}: ${motivo}`,
+  await crearIncidente(ctx, { severidad, tipo: 'escalamiento', resumen: `${{ rider: 'Repartidor', partner: 'Socio' }[conv.role] ?? 'Cliente'} ${conv.wa_id}: ${motivo}`,
     orderId, riderId, conv, contexto: { ...contexto, motivo, ultimos_mensajes: ultimos.reverse() } });
   await enviar(ctx, conv, { texto: aviso ?? (conv.role === 'rider'
     ? 'Entendido, ya lo veo con el equipo. Te escriben en un momento.'
@@ -78,6 +78,6 @@ export async function escalar(ctx, conv, { motivo, severidad = 'critical', order
 export async function historial(ctx, conv, n = 8) {
   const m = await ctx.db.select('messages', { where: { conversation_id: conv.id }, order: 'created_at.desc', limit: n,
     columns: 'direction,type,body' });
-  return m.reverse().map((x) => ({ autor: x.direction === 'in' ? (conv.role === 'rider' ? 'repartidor' : 'cliente') : 'sistema', texto: x.body }))
+  return m.reverse().map((x) => ({ autor: x.direction === 'in' ? ({ rider: 'repartidor', partner: 'socio' }[conv.role] ?? 'cliente') : 'sistema', texto: x.body }))
     .filter((x) => x.texto);
 }
