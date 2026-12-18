@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const aqui = (p) => fileURLToPath(new URL(p, import.meta.url));
-export const ARCHIVOS = ['../../db/tests/00_supabase_stub.sql', '../../db/001_schema.sql', '../../db/002_orquestador.sql', './semilla.sql'];
+export const ARCHIVOS = ['../../db/tests/00_supabase_stub.sql', '../../db/001_schema.sql', '../../db/002_orquestador.sql', '../../db/003_endurecer.sql', './semilla.sql'];
 
 export function configPg(database) {
   return { host: process.env.PGHOST ?? '/var/tmp/pgdesp', port: Number(process.env.PGPORT ?? 5499),

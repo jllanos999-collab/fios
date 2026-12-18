@@ -15,8 +15,8 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ConversationActor", "OrderDispatcher"] }],
   "vars": {
     // URL del proyecto Supabase y su clave pública (anon). Ninguna de las dos es secreta.
-    "SUPABASE_URL": "https://TU-PROYECTO.supabase.co",
-    "SUPABASE_ANON_KEY": "",
+    "SUPABASE_URL": "https://etjlxjtifsghdfhxznii.supabase.co",
+    "SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV0amx4anRpZnNnaGRmaHh6bmlpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc1NzIzMTksImV4cCI6MjExMzE0ODMxOX0.0_N4gvEjTCWBsB-2f9DICFp_Hz5eFUUnFqNzxZQglK8",
     // 'sim' = simulador del panel; 'whatsapp' = Meta Cloud API
     "CANAL": "sim",
     "WA_PHONE_ID": "",

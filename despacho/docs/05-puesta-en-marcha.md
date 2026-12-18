@@ -3,13 +3,9 @@
 Todo se hace desde el navegador (también desde el teléfono). **Las claves nunca se pegan en el chat ni en archivos**: van solo en *GitHub → Settings → Secrets and variables → Actions*.
 
 ## 1. Supabase (base de datos y acceso del dueño)
-1. Crea un proyecto gratis en supabase.com (región **East US** es la más cercana a RD).
-2. En **Project Settings → API** copia:
-   - *Project URL* → variable `DESPACHO_SUPABASE_URL`
-   - *anon public* → variable `DESPACHO_SUPABASE_ANON_KEY` (es pública por diseño)
-   - *service_role* → **secreto** `DESPACHO_SUPABASE_SERVICE_KEY` (¡nunca en el panel ni en el APK!)
-3. En **Project Settings → Database → Connection string (URI)** copia la cadena con tu contraseña → **secreto** `DESPACHO_DB_URL`.
-   (Opcional: si no lo pones, pega `db/001_schema.sql` y luego `db/002_orquestador.sql` en el **SQL Editor** y dale Run.)
+✅ **Ya preparado** en el proyecto *Despacho* (`etjlxjtifsghdfhxznii`, us-east-2): esquema `001`, `002` y `003_endurecer` aplicados y verificados (33 tablas, todas con RLS; la clave pública no puede leer ni cambiar nada). La URL y la clave *anon* (públicas por diseño) ya están en `servidor/wrangler.jsonc`.
+
+Solo falta **un secreto**: en Supabase → **Project Settings → API Keys → service_role** (o *secret key*) cópiala y guárdala en GitHub como **secreto** `DESPACHO_SUPABASE_SERVICE_KEY` (¡nunca en el panel, en el APK ni en el chat!). `DESPACHO_DB_URL` ya no hace falta.
 
 ## 2. Cloudflare (servidor)
 Los secretos `CLOUDFLARE_API_TOKEN` y `CLOUDFLARE_ACCOUNT_ID` del Fi.OS sirven si el token tiene permiso de **Workers Scripts: Edit**. Los Durable Objects que usa el despacho funcionan en el plan gratuito.
@@ -17,7 +13,7 @@ Los secretos `CLOUDFLARE_API_TOKEN` y `CLOUDFLARE_ACCOUNT_ID` del Fi.OS sirven s
 `GEMINI_API_KEY` ya está como secreto (es el mismo de la evaluación).
 
 ## 3. Publicar
-**Actions → Despacho · publicar → Run workflow** (deja marcado “Aplicar db/001 y 002”). Al terminar, el panel queda en
+**Actions → Despacho · publicar → Run workflow** (deja **desmarcado** “Aplicar esquema”: ya está aplicado). Al terminar, el panel queda en
 `https://despacho.<tu-subdominio>.workers.dev`.
 
 ## 4. Crear tu usuario de dueño
