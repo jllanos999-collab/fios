@@ -27,7 +27,16 @@ export function crearDbPg(config) {
     });
     return c.length ? ' where ' + c.join(' and ') : '';
   }
-  const norm = (v) => (v !== null && typeof v === 'object' && !(v instanceof Date) ? JSON.stringify(v) : v);
+  // Arreglos: a columnas text[]/uuid[] van nativos; a jsonb van como JSON (igual que hace PostgREST)
+  const tiposArreglo = new Map();
+  async function columnasArreglo(tabla) {
+    if (!tiposArreglo.has(tabla)) {
+      const r = await pool.query(`select column_name from information_schema.columns where table_name = $1 and data_type = 'ARRAY'`, [tabla]);
+      tiposArreglo.set(tabla, new Set(r.rows.map((x) => x.column_name)));
+    }
+    return tiposArreglo.get(tabla);
+  }
+  const norm = (v, nativo = false) => (v !== null && typeof v === 'object' && !(v instanceof Date) && !(nativo && Array.isArray(v)) ? JSON.stringify(v) : v);
   const fail = (e) => { throw new Error(e.message); };
   return {
     pool,
@@ -49,17 +58,19 @@ export function crearDbPg(config) {
     },
     async insert(tabla, filas, { ignorarDuplicados } = {}) {
       const lista = Array.isArray(filas) ? filas : [filas];
+      const arr = await columnasArreglo(tabla);
       const out = [];
       for (const f of lista) {
         const ks = Object.keys(f);
         const sql = `insert into ${ident(tabla)} (${ks.map(ident).join(',')}) values (${ks.map((_, i) => '$' + (i + 1)).join(',')})` +
           (ignorarDuplicados ? ' on conflict do nothing' : '') + ' returning *';
-        out.push(...(await pool.query(sql, ks.map((k) => norm(f[k]))).catch(fail)).rows);
+        out.push(...(await pool.query(sql, ks.map((k) => norm(f[k], arr.has(k)))).catch(fail)).rows);
       }
       return out;
     },
     async update(tabla, w, cambios) {
-      const ks = Object.keys(cambios), vals = ks.map((k) => norm(cambios[k]));
+      const arr = await columnasArreglo(tabla);
+      const ks = Object.keys(cambios), vals = ks.map((k) => norm(cambios[k], arr.has(k)));
       const sql = `update ${ident(tabla)} set ${ks.map((k, i) => `${ident(k)} = $${i + 1}`).join(', ')}${where(w, vals)} returning *`;
       return (await pool.query(sql, vals).catch(fail)).rows;
     },

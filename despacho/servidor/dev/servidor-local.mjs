@@ -1,0 +1,75 @@
+// Servidor local: Postgres local + panel + simulador, sin Cloudflare ni Supabase.
+//   npm run dev                       → http://127.0.0.1:8787  (token del panel: el que imprime al arrancar)
+//   GEMINI_API_KEY=... npm run dev    → con IA real (la clave solo como variable de entorno, nunca en archivos)
+// Sin clave, la IA responde "no disponible" y todo lo que no sea botón se escala a humano (útil para probar alarmas).
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { prepararDb } from './preparar-db.mjs';
+import { crearDbPg } from './pg-db.mjs';
+import { crearCanalSim } from '../src/canal/sim.js';
+import { crearLlmGemini } from '../src/llm.js';
+import { procesarEntrada } from '../src/orquestador.js';
+import { alTemporizador } from '../src/despacho.js';
+import { manejarApi } from '../src/api.js';
+import { crearAuthDev } from '../src/auth.js';
+import { barrido, crearAlertador } from '../src/barrido.js';
+
+const PUERTO = Number(process.env.PORT ?? 8787);
+const PANEL = fileURLToPath(new URL('../../panel/', import.meta.url));
+const TOKEN = process.env.DEV_TOKEN ?? randomBytes(12).toString('hex');
+
+const cfg = await prepararDb(process.env.DB_NOMBRE ?? 'despacho_local', { recrear: process.env.RECREAR === '1' });
+const db = crearDbPg(cfg);
+const canal = crearCanalSim(db);
+const llm = process.env.GEMINI_API_KEY ? crearLlmGemini({ key: process.env.GEMINI_API_KEY })
+  : { json: async () => ({ error: 'sin_clave_gemini', version: '-' }) };
+
+const colas = new Map();   // igual que ConversationActor: un mensaje a la vez por número
+const timers = new Map();
+const ctx = {
+  db, canal, llm, alAlertar: crearAlertador(db, canal),
+  programar: async (orderId, ms) => {
+    clearTimeout(timers.get(orderId));
+    timers.set(orderId, setTimeout(() => alTemporizador(ctx, orderId).catch((e) => console.error('temporizador', e)), Math.max(0, ms - Date.now())));
+  },
+  entrada: (m) => {
+    const r = (colas.get(m.wa_id) ?? Promise.resolve()).then(() => procesarEntrada(ctx, m));
+    colas.set(m.wa_id, r.catch(() => {}));
+    return r;
+  },
+};
+setInterval(() => barrido(ctx).catch((e) => console.error('barrido', e)), 30_000);
+
+const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.mp3': 'audio/mpeg', '.wav': 'audio/wav' };
+const auth = crearAuthDev({ token: TOKEN, user_id: '00000000-0000-0000-0000-00000000f001' });
+
+http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, `http://127.0.0.1:${PUERTO}`);
+    if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/sim/')) {
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const r = await manejarApi(ctx, new Request(url, { method: req.method, headers: req.headers,
+        body: ['GET', 'HEAD', 'OPTIONS'].includes(req.method) ? undefined : Buffer.concat(chunks) }), { auth, origenes: [`http://127.0.0.1:${PUERTO}`, 'https://localhost'] });
+      res.writeHead(r.status, Object.fromEntries(r.headers));
+      return res.end(Buffer.from(await r.arrayBuffer()));
+    }
+    let ruta = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, '');
+    if (ruta.endsWith('/')) ruta += 'index.html';
+    const archivo = join(PANEL, ruta);
+    if (!archivo.startsWith(PANEL)) { res.writeHead(403); return res.end(); }
+    const datos = await readFile(archivo).catch(() => null);
+    if (!datos) { res.writeHead(404); return res.end('no encontrado'); }
+    res.writeHead(200, { 'Content-Type': TIPOS[extname(archivo)] ?? 'application/octet-stream', 'Cache-Control': 'no-store' });
+    res.end(datos);
+  } catch (e) {
+    console.error(e);
+    res.writeHead(500); res.end('error');
+  }
+}).listen(PUERTO, '127.0.0.1', () => {
+  console.log(`Panel local: http://127.0.0.1:${PUERTO}/  ·  token: ${TOKEN}  ·  base: ${cfg.database}  ·  IA: ${process.env.GEMINI_API_KEY ? 'Gemini' : 'apagada'}`);
+});

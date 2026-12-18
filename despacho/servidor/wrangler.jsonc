@@ -1,0 +1,27 @@
+// Despliegue en Cloudflare Workers. Los secretos NO van aquí: `npx wrangler secret put NOMBRE`.
+{
+  "name": "despacho",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "../panel", "binding": "ASSETS" },
+  "triggers": { "crons": ["* * * * *"] },
+  "durable_objects": {
+    "bindings": [
+      { "name": "CONVERSACION", "class_name": "ConversationActor" },
+      { "name": "DESPACHO", "class_name": "OrderDispatcher" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ConversationActor", "OrderDispatcher"] }],
+  "vars": {
+    // URL del proyecto Supabase y su clave pública (anon). Ninguna de las dos es secreta.
+    "SUPABASE_URL": "https://TU-PROYECTO.supabase.co",
+    "SUPABASE_ANON_KEY": "",
+    // 'sim' = simulador del panel; 'whatsapp' = Meta Cloud API
+    "CANAL": "sim",
+    "WA_PHONE_ID": "",
+    "SIMULADOR": "si",
+    // Orígenes que pueden llamar la API (panel web y APK de Capacitor)
+    "PANEL_ORIGENES": "https://localhost,capacitor://localhost"
+  }
+}
