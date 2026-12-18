@@ -91,6 +91,20 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
       await registrarIA(ctx, { conv, orderId: draft?.id, agente: 'cliente', r, motivos: ['tools'] });
       continue;
     }
+    // Red: "déjame ver…" sin pedir herramientas, o escalar por una simple pregunta de precios/menú → que lo vuelva a hacer
+    if (!reintento && paso < 3) {
+      const yaBusco = resultados.some((x) => ['search_catalog', 'get_merchant', 'list_merchants'].includes(x.tool));
+      const promete = salida?.action !== 'tools' && !yaBusco && PROMETE_BUSCAR.test(salida?.reply ?? '');
+      const escalaPorPrecio = (salida?.action === 'escalate' || salida?.need_human) && salida?.need_human_reason === 'unverified_price';
+      if (promete || escalaPorPrecio) {
+        reintento = true;
+        nota = promete
+          ? 'Dijiste que ibas a buscar pero no pediste herramientas. Pide search_catalog o list_merchants ahora (action "tools").'
+          : 'No escales por precios ni por el menú: pide search_catalog y pon los ids en show_items; el sistema muestra los precios reales.';
+        await registrarIA(ctx, { conv, orderId: draft?.id, agente: 'cliente', r, motivos: [promete ? 'promete_buscar_sin_herramienta' : 'escala_por_precio'], valida: false });
+        continue;
+      }
+    }
     v = await verificar(ctx, salida, texto, draft, vistos);
     await registrarIA(ctx, { conv, orderId: draft?.id, agente: 'cliente', r, motivos: v.motivos,
       valida: v.decision !== 'retry', escalada: v.decision === 'escalate' });
@@ -118,7 +132,37 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
       return enviar(ctx, conv, { texto: q.texto, botones: [{ id: `pa:${p.id}:si`, titulo: 'Sí' }, { id: `pa:${p.id}:no`, titulo: 'No' }] }, draft?.id);
     }
   }
+  if (!(salida.show_items?.length) && PIDE_MENU.test(texto)) {
+    const encontrados = resultados.filter((x) => ['search_catalog', 'get_merchant'].includes(x.tool)).flatMap((x) => (Array.isArray(x.result) ? x.result : []));
+    salida.show_items = [...new Set(encontrados.map((i) => i.id))].slice(0, 10);
+  }
+  salida.show_items = (salida.show_items ?? []).filter((id) => vistos.items.has(id));
   return aplicarCliente(ctx, conv, cliente, salida, v);
+}
+
+const PROMETE_BUSCAR = /d[ée]jame (ver|buscar|revisar|chequear)|(un|dame un) (momento|momentito|segundo)|ya te (busco|digo|reviso)|voy a (buscar|revisar|ver)/i;
+const PIDE_MENU = /precio|cu[aá]nto (cuesta|vale|sale|es|son|cobran)|men[uú]|la carta|qu[ée] (tienen|tienes|hay|venden|ofrecen)|opciones/i;
+
+// Lista con precios REALES del catálogo (la IA solo elige qué mostrar; las cifras salen de la base)
+async function textoMenu(ctx, ids) {
+  if (!ids?.length) return '';
+  const items = (await ctx.db.select('catalog_items', { where: { id: ['in', ids] } })).filter((i) => i.is_available);
+  if (!items.length) return '';
+  const mids = [...new Set(items.map((i) => i.merchant_id))];
+  const comercios = new Map((await ctx.db.select('merchants', { where: { id: ['in', mids] } })).map((m) => [m.id, m.name]));
+  const dias = Number(await ajuste(ctx, 'price_stale_days', 7));
+  const viejo = (i) => Date.parse(ahoraIso(ctx)) - Date.parse(i.last_verified_at) > dias * 864e5;
+  const orden = new Map(ids.map((id, n) => [id, n]));
+  items.sort((a, b) => orden.get(a.id) - orden.get(b.id));
+  let hayViejo = false;
+  const bloques = mids.map((mid) => {
+    const filas = items.filter((i) => i.merchant_id === mid).map((i) => {
+      const v = viejo(i); hayViejo ||= v;
+      return `• ${i.name} — ${formatear(Number(i.price_minor), i.currency)}${v ? ' *' : ''}`;
+    });
+    return (mids.length > 1 || comercios.get(mid) ? `*${comercios.get(mid) ?? ''}*\n` : '') + filas.join('\n');
+  });
+  return '\n\n' + bloques.join('\n\n') + (hayViejo ? '\n\n* precio de referencia, se confirma en el resumen' : '') + '\n\n_El delivery se calcula con tu ubicación._';
 }
 
 async function verificar(ctx, salida, texto, draft, vistos) {
@@ -221,7 +265,7 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
   }
 
   if (salida.intent === 'ready_for_summary' && d) return intentarResumen(ctx, conv, d, salida.reply);
-  return enviar(ctx, conv, { texto: salida.reply }, d?.id);
+  return enviar(ctx, conv, { texto: salida.reply + await textoMenu(ctx, salida.show_items) }, d?.id);
 }
 
 async function recalcularEstimado(ctx, orderId) {

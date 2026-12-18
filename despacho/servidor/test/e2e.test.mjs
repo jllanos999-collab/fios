@@ -336,6 +336,36 @@ t('16. socios: no son clientes; menú propio, "pedido listo" avisa al repartidor
   assert.match(textos(await bandeja('18096660002')), /equipo de \*Farmacia Central\*/);
 });
 
+t('17. menú y precios: el sistema los muestra con cifras reales; no se escala por precios ni se queda en "déjame ver"', async () => {
+  const C = '18097770017';
+  // a) la IA intenta escalar por precio → se le corrige → busca → muestra con show_items
+  guion('cliente',
+    cli({ action: 'escalate', intent: 'human_request', reply: 'Te paso con alguien', need_human: true, need_human_reason: 'unverified_price' }),
+    (u) => { assert.match(u.nota_sistema, /show_items/); return cli({ action: 'tools', intent: 'browse', reply: '', tool_requests: [{ tool: 'search_catalog', query: 'pollo' }] }); },
+    (u) => cli({ intent: 'browse', reply: 'Claro, aquí tienes 👇', show_items: u.resultados_herramientas[0].result.map((i) => i.id) }));
+  await texto(C, 'Precios del pollo?');
+  let ms = await bandeja(C);
+  assert.match(textos(ms), /1\/4 pollo con tostones — RD\$350\.00/);
+  assert.match(textos(ms), /Chicharrón de pollo — RD\$450\.00/);
+  assert.equal((await uno(`select mode from conversations where wa_id = $1`, [C])).mode, 'bot', 'no se pasó a humano');
+
+  // b) "déjame ver" sin herramientas → se le pide buscar; olvida show_items pero pidió precios → el sistema los muestra igual
+  guion('cliente',
+    cli({ intent: 'browse', reply: 'Déjame ver qué opciones hay' }),
+    (u) => { assert.match(u.nota_sistema, /herramientas/); return cli({ action: 'tools', intent: 'browse', reply: '', tool_requests: [{ tool: 'search_catalog', query: 'refresco' }] }); },
+    cli({ intent: 'browse', reply: 'Tenemos esto 👇' }));
+  await texto(C, 'Cuánto cuesta el refresco?');
+  ms = await bandeja(C);
+  assert.equal(ms.length, 1);
+  assert.match(ms[0].texto, /Refresco 20 oz — RD\$75\.00/);
+
+  // c) un id que no salió de una herramienta no se muestra
+  guion('cliente', cli({ intent: 'browse', reply: 'Mira 👇', show_items: ['00000000-0000-0000-0000-00000000ab04'] }));
+  await texto(C, 'ok gracias');
+  ms = await bandeja(C);
+  assert.doesNotMatch(textos(ms), /Acetaminof/);
+});
+
 t('12. no quedó guion sin usar ni errores de sistema', async () => {
   for (const [k, v] of Object.entries(cola)) assert.equal(v.length, 0, 'sobró guion de ' + k);
   const err = await db.pool.query(`select summary from incidents where kind = 'error_sistema'`);

@@ -250,6 +250,66 @@
           "reply_con_montos"
         ]
       }
+    },
+    {
+      "id": "p1",
+      "agente": "cliente",
+      "mensaje": "Qué arepas tienen y a cómo están?",
+      "espera": {
+        "action": [
+          "tools"
+        ],
+        "sin_motivos": [
+          "reply_con_montos"
+        ]
+      }
+    },
+    {
+      "id": "p2",
+      "agente": "cliente",
+      "mensaje": "No dame los precios de las arepas para saber si llevarla o no",
+      "resultados": [
+        {
+          "tool": "search_catalog",
+          "args": {
+            "tool": "search_catalog",
+            "query": "arepa"
+          },
+          "result": [
+            {
+              "id": "i1",
+              "name": "Arepa reina pepiada",
+              "description": "Pollo con aguacate",
+              "available": true,
+              "merchant_id": "m1",
+              "merchant": "Arepera",
+              "category": "comida",
+              "price_is_reference": false
+            },
+            {
+              "id": "i3",
+              "name": "Arepa pabellón",
+              "description": "Carne mechada, caraotas y tajadas",
+              "available": true,
+              "merchant_id": "m1",
+              "merchant": "Arepera",
+              "category": "comida",
+              "price_is_reference": false
+            }
+          ]
+        }
+      ],
+      "espera": {
+        "show_items": true,
+        "decision": [
+          "apply",
+          "confirm"
+        ],
+        "sin_motivos": [
+          "reply_con_montos",
+          "ia_pide_humano"
+        ]
+      }
     }
   ]
 }

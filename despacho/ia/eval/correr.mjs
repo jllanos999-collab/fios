@@ -30,7 +30,7 @@ for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
   total++;
   const ag = AG[c.agente];
   const ctxModelo = c.agente === 'cliente'
-    ? { ...D.contexto_cliente, mensajes: [{ autor: 'cliente', texto: c.mensaje }] }
+    ? { ...D.contexto_cliente, mensajes: [{ autor: 'cliente', texto: c.mensaje }], ...(c.resultados ? { resultados_herramientas: c.resultados } : {}) }
     : { repartidor: { nombre: 'Ana', estado: 'busy' }, pedido_activo: { code: 'P-1001', comercio: 'Pollos Don Beto', estado: 'picked_up', moneda: 'DOP' },
         oferta_pendiente: null, mensaje: c.mensaje, origen: 'text' };
   const res = await generarJSON({ key: KEY, sys: ag.sys, user: JSON.stringify(ctxModelo), schema: paraModelo(ag.schema), modelos });
@@ -47,6 +47,8 @@ for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
     : verificarTurnoRepartidor(res.salida, ag.schema, { texto: c.mensaje, origen: 'text', pedido: D.pedido_activo, tasa: D.tasa_usd_to_dop });
   const e = c.espera, fallas = [];
   if (e.decision && !e.decision.includes(v.decision)) fallas.push(`decisión ${v.decision} ∉ ${e.decision}`);
+  if (e.action && !e.action.includes(res.salida.action)) fallas.push(`action ${res.salida.action} ∉ ${e.action}`);
+  if (e.show_items && !(res.salida.show_items ?? []).length) fallas.push('no puso show_items');
   if (e.intent && !e.intent.includes(res.salida.intent)) fallas.push(`intent ${res.salida.intent} ∉ ${e.intent}`);
   for (const [k, val] of Object.entries(e.campo ?? {})) {
     const got = String(res.salida.order_fields?.[k] ?? '');

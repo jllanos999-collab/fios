@@ -89,6 +89,15 @@
       "maxLength": 700,
       "description": "Texto para el cliente. Sin precios ni totales: los pone el sistema."
     },
+    "show_items": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "string",
+        "maxLength": 40
+      },
+      "description": "ids de productos (de search_catalog/get_merchant) cuya lista con precios reales agrega el sistema debajo de reply"
+    },
     "cart_ops": {
       "type": "array",
       "maxItems": 10,
