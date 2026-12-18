@@ -186,8 +186,12 @@ begin
     'fn_identify_contact(text)', 'fn_zone_check(double precision,double precision)'] loop
     execute format('revoke all on function %s from public', f);
     execute format('revoke all on function %s from anon, authenticated', f);
+    execute format('grant execute on function %s to service_role', f);   -- el Worker las usa
   end loop;
 end $$;
+
+-- Tablas nuevas: el Worker (service_role) necesita acceso explícito, igual que en 002
+grant all on partners, partner_contacts to service_role;
 
 -- Mismo endurecimiento que 003 (search_path fijo) para las funciones nuevas o recreadas
 do $$ declare f record; begin
