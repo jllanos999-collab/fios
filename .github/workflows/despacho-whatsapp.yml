@@ -1,0 +1,33 @@
+name: Despacho · revisar WhatsApp
+# Revisa la conexión con Meta sin mostrar claves: el número, el token y que la app esté
+# suscrita a la cuenta de WhatsApp (sin eso Meta no manda los mensajes al webhook).
+# Se corre al cambiar despacho/REVISAR_WHATSAPP (o a mano desde main).
+on:
+  push:
+    paths: ['despacho/REVISAR_WHATSAPP']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    env:
+      TOKEN: ${{ secrets.DESPACHO_WA_TOKEN }}
+      PHONE: ${{ vars.DESPACHO_WA_PHONE_ID }}
+      WABA: '1023338266988778'
+      G: https://graph.facebook.com/v25.0
+    steps:
+      - name: Revisar y suscribir
+        run: |
+          r() { echo "### $1" >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"; cat >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"; }
+          [ -z "$TOKEN" ] && { echo "Falta DESPACHO_WA_TOKEN" | r "Token"; exit 1; }
+          [ -z "$PHONE" ] && { echo "Falta la variable DESPACHO_WA_PHONE_ID" | r "Número"; exit 1; }
+          curl -s "$G/$PHONE?fields=display_phone_number,verified_name,code_verification_status,quality_rating,platform_type,status" \
+            -H "Authorization: Bearer $TOKEN" | jq '{display_phone_number,verified_name,status,platform_type,quality_rating,error:(.error.message // null)}' | tee /dev/stderr | r "1. Número (con el token permanente)"
+          curl -s "$G/$WABA/subscribed_apps" -H "Authorization: Bearer $TOKEN" \
+            | jq '{apps:[.data[]?.whatsapp_business_api_data | {name, id}], error:(.error.message // null)}' | tee /dev/stderr | r "2. Apps suscritas ANTES"
+          curl -s -X POST "$G/$WABA/subscribed_apps" -H "Authorization: Bearer $TOKEN" \
+            | jq '{success, error:(.error.message // null)}' | tee /dev/stderr | r "3. Suscribir la app a la cuenta de WhatsApp"
+          curl -s "$G/$WABA/subscribed_apps" -H "Authorization: Bearer $TOKEN" \
+            | jq '{apps:[.data[]?.whatsapp_business_api_data | {name, id}], error:(.error.message // null)}' | tee /dev/stderr | r "4. Apps suscritas DESPUÉS"
+          curl -s -o /dev/null -w '%{http_code}\n' "https://despacho.manueljllanos999.workers.dev/salud" | r "5. Servidor (/salud)"
