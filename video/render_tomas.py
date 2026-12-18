@@ -28,29 +28,30 @@ def pose(arm, spec):
         arm.pose.bones[bname].rotation_quaternion = (B.inverted() @ R @ B).to_quaternion()
 
 
-SEATED = {
-    "thigh.L": [("X", -88), ("Z", 6)], "thigh.R": [("X", -88), ("Z", -6)],
-    "shin.L": [("X", 82)], "shin.R": [("X", 82)], "spine": [("X", 6)],
+SEATED = {  # sentado con piernas abiertas y algo inclinado hacia adelante
+    "thigh.L": [("X", -88), ("Z", 16)], "thigh.R": [("X", -88), ("Z", -16)],
+    "shin.L": [("X", 84), ("Z", -8)], "shin.R": [("X", 84), ("Z", 8)], "spine": [("X", 12)],
 }
-ARMS_TABLE = {"upper_arm.L": [("X", -28)], "upper_arm.R": [("X", -28)],
-              "forearm.L": [("X", -62)], "forearm.R": [("X", -62)]}
+# antebrazos apoyados sobre los muslos
+ARMS_KNEES = {"upper_arm.L": [("X", -22), ("Y", -6)], "upper_arm.R": [("X", -22), ("Y", 6)],
+              "forearm.L": [("X", -70), ("Z", 12)], "forearm.R": [("X", -70), ("Z", -12)]}
 CROSS = {"upper_arm.L": [("X", -25)], "upper_arm.R": [("X", -25)],
          "forearm.L": [("Y", 95), ("Z", 25)], "forearm.R": [("Y", -88), ("Z", -25)]}
 POSES = {
-    "habla": {**SEATED, **ARMS_TABLE, "head": [("Z", 8)]},
-    "habla2": {**SEATED, **ARMS_TABLE, "head": [("Z", 14), ("Y", -6)], "neck": [("X", 4)]},
-    "gesto": {**SEATED, "upper_arm.L": [("X", -28)], "forearm.L": [("X", -62)],
-              "upper_arm.R": [("X", -40), ("Y", 25)], "forearm.R": [("X", -85), ("Z", -20)],
-              "hand.R": [("Y", -40)], "head": [("Z", 10), ("Y", 5)]},
-    "pecho": {**SEATED, "upper_arm.L": [("X", -28)], "forearm.L": [("X", -62)],
-              "upper_arm.R": [("X", -30)], "forearm.R": [("Y", -115), ("Z", -25)],
-              "head": [("X", 8)]},
-    "brazos": {**SEATED, **CROSS, "head": [("Z", 6)], "spine": [("X", 2)]},
-    "abajo": {**SEATED, **ARMS_TABLE, "head": [("X", 16), ("Z", 4)], "neck": [("X", 6)]},
-    "camara": {**SEATED, **ARMS_TABLE, "head": [("Z", -22)], "neck": [("Z", -10)]},
-    "de_pie": {"upper_arm.L": [("Y", -4)], "upper_arm.R": [("Y", 4)],
-               "forearm.L": [("X", -12)], "forearm.R": [("X", -12)]},
-    "de_pie_brazos": {**CROSS, "head": [("Z", -8)]},
+    "habla": {**SEATED, **ARMS_KNEES, "head": [("X", -12)]},
+    "habla2": {**SEATED, **ARMS_KNEES, "head": [("X", -12), ("Z", 10)]},
+    # explica con la mano abierta y firme hacia adelante
+    "gesto": {**SEATED, "upper_arm.L": [("X", -22), ("Y", -6)], "forearm.L": [("X", -70), ("Z", 12)],
+              "upper_arm.R": [("X", -38), ("Y", 10)], "forearm.R": [("X", -55)], "head": [("X", -12)]},
+    # codos en las rodillas, manos juntas (pensativo/serio)
+    "pecho": {**SEATED, "spine": [("X", 20)], "upper_arm.L": [("X", -12), ("Y", -4)], "upper_arm.R": [("X", -12), ("Y", 4)],
+              "forearm.L": [("X", -75), ("Z", 32)], "forearm.R": [("X", -75), ("Z", -32)], "head": [("X", -8)]},
+    "brazos": {**SEATED, **CROSS, "spine": [("X", 2)], "head": [("X", -3)]},
+    "abajo": {**SEATED, **ARMS_KNEES, "spine": [("X", 16)], "head": [("X", 14)]},
+    "camara": {**SEATED, **ARMS_KNEES, "head": [("X", -12), ("Z", -20)]},
+    "de_pie": {"upper_arm.L": [("Y", -6)], "upper_arm.R": [("Y", 6)],
+               "forearm.L": [("X", -8)], "forearm.R": [("X", -8)]},
+    "de_pie_brazos": {**CROSS},
 }
 
 

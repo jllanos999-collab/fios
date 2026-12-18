@@ -271,7 +271,11 @@ def frame_at(fi, segs, cards_cache):
     ox += random.uniform(-shake, shake)
     oy += random.uniform(-shake, shake)
     cw, ch_ = sw / z, sh / z
-    cx, cy = sw / 2 + ox, sh / 2 + oy
+    focus = 0.40 if name.startswith("p_") and name not in ("p_amplio", "p_lateral") else 0.5
+    cy_c = min(max(sh * focus, ch_ / 2), sh - ch_ / 2)
+    cx, cy = sw / 2 + ox, cy_c + oy
+    cx = min(max(cx, cw / 2), sw - cw / 2)
+    cy = min(max(cy, ch_ / 2), sh - ch_ / 2)
     box = (cx - cw / 2, cy - ch_ / 2, cx + cw / 2, cy + ch_ / 2)
     im = src.resize((W, H), Image.BILINEAR, box=box)
     # gradación
@@ -332,13 +336,13 @@ def frame_at(fi, segs, cards_cache):
             k_in = ease((tt - a0) * 5)
             k_out = ease((a0 + dur - tt) * 6)
             al = min(k_in, k_out)
-            y = int(300 + 60 * (1 - k_in))
+            y = int(60 + 50 * (1 - k_in))
             if kind == "gift":
                 ang = math.sin(tt * 6) * 6
                 card = card.rotate(ang, resample=Image.BICUBIC, expand=True)
-                y = 260
+                y = 70
             if kind == "system":
-                y = 420
+                y = 600
             c = card.copy()
             c.putalpha(c.getchannel("A").point(lambda v: int(v * al)))
             im.alpha_composite(c, (W // 2 - c.width // 2, y))
