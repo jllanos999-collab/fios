@@ -3,7 +3,10 @@ name: Despacho · publicar
 # Secretos (Settings → Secrets → Actions): CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, DESPACHO_DB_URL,
 #   DESPACHO_SUPABASE_SERVICE_KEY, GEMINI_API_KEY y, cuando llegue Meta: DESPACHO_WA_TOKEN, DESPACHO_WA_VERIFY_TOKEN, DESPACHO_WA_APP_SECRET.
 # Variables opcionales (Settings → Variables → Actions): DESPACHO_CANAL (sim|whatsapp), DESPACHO_WA_PHONE_ID. La URL y la clave pública de Supabase están en servidor/wrangler.jsonc.
+# También se publica al cambiar despacho/PUBLICAR en una rama (el botón manual solo aparece cuando el archivo está en main).
 on:
+  push:
+    paths: ['despacho/PUBLICAR']
   workflow_dispatch:
     inputs:
       aplicar_esquema:
@@ -57,12 +60,15 @@ jobs:
           PHONE: ${{ vars.DESPACHO_WA_PHONE_ID }}
         run: |
           # Lo que no esté como variable de GitHub se toma de wrangler.jsonc (ahí ya están la URL y la clave pública de Supabase)
+          set -o pipefail
           args=()
           [ -n "$SB_URL" ] && args+=(--var "SUPABASE_URL:$SB_URL")
           [ -n "$SB_ANON" ] && args+=(--var "SUPABASE_ANON_KEY:$SB_ANON")
           [ -n "$CANAL" ] && args+=(--var "CANAL:$CANAL")
           [ -n "$PHONE" ] && args+=(--var "WA_PHONE_ID:$PHONE")
-          npx --yes wrangler@4 deploy "${args[@]}"
+          npx --yes wrangler@4 deploy "${args[@]}" 2>&1 | tee /tmp/deploy.log
+          url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' /tmp/deploy.log | head -1)
+          echo "### Panel publicado: $url" >> "$GITHUB_STEP_SUMMARY"
       - name: Cargar secretos al Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
