@@ -51,6 +51,7 @@ function aBase64(buf) {
 
 // X-Hub-Signature-256: sha256=HMAC(app_secret, cuerpo crudo)
 export async function firmaValida(cuerpoCrudo, cabecera, appSecret) {
+  appSecret = appSecret?.trim();
   if (!cabecera?.startsWith('sha256=') || !appSecret) return false;
   const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(appSecret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const mac = new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(cuerpoCrudo)));
