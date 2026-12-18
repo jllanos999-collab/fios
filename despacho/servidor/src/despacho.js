@@ -29,7 +29,7 @@ async function lanzarOla(ctx, orderId, nuevaRonda = false) {
     const vence = new Date(Date.parse(ahoraIso(ctx)) + ttl * 1000).toISOString();
     for (const c of candidatos) {
       const [of] = await ctx.db.insert('dispatch_offers', { order_id: orderId, rider_id: c.rider_id, wave: ola, round: ronda, score: c.score,
-        score_breakdown: c.breakdown, expires_at: vence }, { ignorarDuplicados: true });
+        score_breakdown: c.breakdown, expires_at: vence }, { ignorarDuplicados: 'order_id,rider_id,round' });
       if (of) await enviarA(ctx, c.wa_id, textoOferta(o, of.id, c), orderId);
     }
     await ctx.programar(orderId, Date.parse(vence) + 500);

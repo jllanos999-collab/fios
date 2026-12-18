@@ -20,7 +20,7 @@ export async function obtenerConversacion(ctx, wa_id) {
   const [c] = await ctx.db.select('conversations', { where: { wa_id, line: 'principal' }, limit: 1 });
   if (c) return c;
   const [rider] = await ctx.db.select('riders', { where: { wa_id, is_active: true }, limit: 1 });
-  const ins = await ctx.db.insert('conversations', { wa_id, line: 'principal', role: rider ? 'rider' : 'customer' }, { ignorarDuplicados: true });
+  const ins = await ctx.db.insert('conversations', { wa_id, line: 'principal', role: rider ? 'rider' : 'customer' }, { ignorarDuplicados: 'wa_id,line' });
   if (ins.length) return ins[0];
   return (await ctx.db.select('conversations', { where: { wa_id, line: 'principal' }, limit: 1 }))[0];
 }

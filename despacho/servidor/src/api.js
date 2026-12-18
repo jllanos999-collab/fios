@@ -60,6 +60,13 @@ async function ruta(ctx, admin, metodo, p, q, b) {
     }
     case 'GET sim/bandeja':
       return db.select('sim_outbox', { where: { id: ['gt', entero(q.get('desde') ?? 0, 'desde')] }, order: 'id.asc', limit: 200 });
+    case 'GET sim/historial': {   // la conversación completa de un número (entrantes y salientes), como en el teléfono
+      const [c] = await db.select('conversations', { where: { wa_id: String(q.get('wa_id') ?? ''), line: 'principal' }, limit: 1 });
+      if (!c) return { mensajes: [] };
+      const ms = await db.select('messages', { where: { conversation_id: c.id }, order: 'created_at.desc', limit: 80,
+        columns: 'id,direction,type,body,payload,created_at' });
+      return { rol: c.role, modo: c.mode, mensajes: ms.reverse() };
+    }
     case 'GET sim/telefonos': {
       const riders = await db.select('riders', { where: { is_active: true }, columns: 'wa_id,full_name,status' });
       const clientes = await db.select('customers', { order: 'created_at.desc', limit: 10, columns: 'wa_id,name' });
@@ -78,6 +85,9 @@ async function ruta(ctx, admin, metodo, p, q, b) {
       if (!o) throw new Error('NOT_FOUND');
       o.eventos = await db.select('order_status_events', { where: { order_id: o.id }, order: 'created_at.asc' });
       o.ofertas = await db.select('dispatch_offers', { where: { order_id: o.id }, order: 'sent_at.asc' });
+      const ids = [...new Set(o.ofertas.map((x) => x.rider_id))];
+      const nombres = ids.length ? await db.select('riders', { where: { id: ['in', ids] }, columns: 'id,full_name' }) : [];
+      for (const x of o.ofertas) x.rider_name = nombres.find((r) => r.id === x.rider_id)?.full_name ?? null;
       o.pagos = await db.select('order_payments', { where: { order_id: o.id } });
       o.pagos_comercio = await db.select('merchant_payments', { where: { order_id: o.id } });
       o.ia = await db.select('ai_decisions', { where: { order_id: o.id }, order: 'created_at.desc', limit: 20 });

@@ -10,7 +10,7 @@ const SCHEMA = () => esquemaDe('cliente');
 export async function asegurarCliente(ctx, conv, nombre) {
   const [c] = await ctx.db.select('customers', { where: { wa_id: conv.wa_id }, limit: 1 });
   if (c) return c;
-  return (await ctx.db.insert('customers', { wa_id: conv.wa_id, name: nombre ?? null }, { ignorarDuplicados: true }))[0]
+  return (await ctx.db.insert('customers', { wa_id: conv.wa_id, name: nombre ?? null }, { ignorarDuplicados: 'wa_id' }))[0]
     ?? (await ctx.db.select('customers', { where: { wa_id: conv.wa_id }, limit: 1 }))[0];
 }
 

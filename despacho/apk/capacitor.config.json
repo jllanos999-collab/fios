@@ -1,0 +1,15 @@
+{
+  "appId": "app.despacho.panel",
+  "appName": "Despacho",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "backgroundColor": "#0f3d3e",
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "css",
+      "style": "DARK"
+    }
+  }
+}

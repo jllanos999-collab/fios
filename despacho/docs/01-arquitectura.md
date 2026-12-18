@@ -151,3 +151,17 @@ flowchart TD
 - El panel solo lee (RLS: dueño y operadores). Toda escritura pasa por el Worker con auditoría. Las funciones que mueven dinero están revocadas para el navegador.
 - Audios y teléfonos son datos personales: los audios se borran a los 90 días, salvo los de pedidos con incidente.
 - El simulador solo funciona con sesión de administrador y escribe con `channel = 'sim'`, para no mezclar pruebas con la operación real (Fase 3).
+
+## Código (fase 3)
+| Archivo | Qué hace |
+|---|---|
+| `servidor/src/orquestador.js` | Entrada única: idempotencia por id externo, rol por número (`/cliente`, `/repartidor`), botones siempre, modo humano, audio con doble escucha |
+| `servidor/src/cliente.js` | Agente de clientes: herramientas de solo lectura (≤3 rondas), guardas, borrador, resumen armado por el sistema con tarifa por distancia y tasa congelada |
+| `servidor/src/repartidor.js` | Botones y lenguaje natural terminan en los mismos **comandos**; cada comando revalida el dinero |
+| `servidor/src/botones.js` | Ids de botón (`ped:`, `of:`, `est:`, `rp:`, `pa:`) y respuestas cortas (“sí”, “pesos”) |
+| `servidor/src/despacho.js` | Oleadas (top 2 → todos), rondas cuando un pedido quedó sin repartidor, temporizador |
+| `servidor/src/barrido.js` | Cada minuto: temporizadores perdidos, preguntas vencidas, alarmas críticas sin atender (se repiten) |
+| `servidor/src/api.js` | API privada del panel (dueño/operador) y simulador |
+| `servidor/src/worker.js` | Cloudflare: webhook de Meta con firma, `ConversationActor` (un mensaje a la vez por número), `OrderDispatcher` (alarma por pedido), cron |
+| `servidor/dev/servidor-local.mjs` | Lo mismo sin nube: Postgres local + panel |
+| `panel/` | Panel del dueño (PWA/APK) con simulador de WhatsApp |

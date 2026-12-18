@@ -82,6 +82,10 @@ export default {
       return manejarApi(ctx, req, { auth, origenes: (env.PANEL_ORIGENES ?? '').split(',').map((s) => s.trim()).filter(Boolean) });
     }
     if (url.pathname === '/salud') return new Response('ok');
+    if (url.pathname === '/config.js') {   // el panel servido por el Worker entra con Supabase Auth (valores públicos)
+      const cfg = { api: '', supabaseUrl: env.SUPABASE_URL ?? '', supabaseAnonKey: env.SUPABASE_ANON_KEY ?? '' };
+      return new Response(`window.DESPACHO_CONFIG = ${JSON.stringify(cfg)};\n`, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' } });
+    }
     return env.ASSETS ? env.ASSETS.fetch(req) : new Response('not found', { status: 404 });
   },
 

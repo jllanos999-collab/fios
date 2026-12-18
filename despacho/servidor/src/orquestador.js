@@ -12,7 +12,7 @@ import { validar } from '../../ia/lib/esquema.js';
 export async function procesarEntrada(ctx, m) {
   // 1. Idempotencia: el mismo id externo se procesa una sola vez (Meta reintenta webhooks)
   const nuevo = await ctx.db.insert('webhook_events', { source: m.canal ?? 'sim', external_id: String(m.id_externo), kind: 'message', payload: sinMedia(m) },
-    { ignorarDuplicados: true });
+    { ignorarDuplicados: 'source,external_id,kind' });
   if (!nuevo.length) return { duplicado: true };
 
   const conv = await obtenerConversacion(ctx, m.wa_id);

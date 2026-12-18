@@ -2,7 +2,7 @@
 // Interfaz común (la misma implementa dev/pg-db.mjs para pruebas locales):
 //   rpc(fn, args)                                   → resultado de la función
 //   select(tabla, {where, order, limit, columns})   → filas
-//   insert(tabla, fila|filas, {ignorarDuplicados})  → filas insertadas
+//   insert(tabla, fila|filas, {ignorarDuplicados})  → filas insertadas (ignorarDuplicados = 'col1,col2' de la restricción única)
 //   update(tabla, where, cambios)                   → filas actualizadas
 //   borrar(tabla, where)                            → filas borradas (exige filtro)
 // where: {col: valor} | {col: ['in', [..]]} | {col: ['is', null]} | {col: ['lt'|'gt'|'neq'|'lte'|'gte', v]}
@@ -43,8 +43,9 @@ export function crearDbPostgrest({ url, key, fetchImpl = fetch }) {
       if (limit) q.push('limit=' + limit);
       return pedir(`${tabla}?${q.join('&')}`);
     },
-    insert: (tabla, filas, { ignorarDuplicados } = {}) => pedir(tabla, { method: 'POST', body: filas,
-      prefer: 'return=representation' + (ignorarDuplicados ? ',resolution=ignore-duplicates' : '') }),
+    // PostgREST solo ignora duplicados de la restricción que se nombra en on_conflict (si no, usa la clave primaria)
+    insert: (tabla, filas, { ignorarDuplicados } = {}) => pedir(tabla + (typeof ignorarDuplicados === 'string' ? '?on_conflict=' + enc(ignorarDuplicados) : ''),
+      { method: 'POST', body: filas, prefer: 'return=representation' + (ignorarDuplicados ? ',resolution=ignore-duplicates' : '') }),
     update: (tabla, where, cambios) => pedir(`${tabla}?${filtros(where).join('&')}`, { method: 'PATCH', body: cambios,
       prefer: 'return=representation' }),
     borrar: (tabla, where) => {
