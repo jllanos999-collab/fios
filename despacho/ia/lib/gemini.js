@@ -53,8 +53,11 @@ function extraer(texto) {
  * - Si todos fallan, se espera un poco y se da otra vuelta completa (rondas).
  */
 export async function generarJSON({ key, sys, user, schema, modelos, rondas = 2, esperaMs = 3000,
-                                    timeoutMs = 25000, temperatura = 0, fetchImpl = fetch }) {
-  const lista = modelos ?? await resolverModelos(key, MODELOS_GRATIS, fetchImpl);
+                                    timeoutMs = 25000, temperatura = 0, fetchImpl = fetch, adjuntos = [] }) {
+  let lista = modelos ?? await resolverModelos(key, MODELOS_GRATIS, fetchImpl);
+  // Audio/imagen: solo modelos Gemini (Gemma no garantiza entrada de audio)
+  if (adjuntos.length) lista = lista.filter((m) => !/^gemma/.test(m.id));
+  const media = adjuntos.map((a) => ({ inline_data: { mime_type: a.mime, data: a.base64 } }));
   const intentos = [];
   for (let ronda = 0; ronda < rondas; ronda++) {
     if (ronda > 0) await new Promise((r) => setTimeout(r, esperaMs));
@@ -62,7 +65,7 @@ export async function generarJSON({ key, sys, user, schema, modelos, rondas = 2,
       const gemma = /^gemma/.test(m.id);
       for (const conEsquema of gemma || !schema ? [false] : [true, false]) {
         const body = {
-          contents: [{ role: 'user', parts: [{ text: gemma ? sys + '\n\n---\n\n' + user : user }] }],
+          contents: [{ role: 'user', parts: [{ text: gemma ? sys + '\n\n---\n\n' + user : user }, ...media] }],
           generationConfig: { temperature: temperatura },
         };
         if (!gemma) {

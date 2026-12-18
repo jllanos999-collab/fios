@@ -1,0 +1,83 @@
+// Utilidades compartidas por el orquestador: conversaciones, envío, escalamiento, ajustes.
+import { formatear } from '../../ia/lib/numeros.js';
+
+export { formatear };
+export const ahoraIso = (ctx) => new Date(ctx.reloj ? ctx.reloj() : Date.now()).toISOString();
+export const ACTIVOS = ['assigned', 'at_pickup', 'picked_up', 'at_dropoff'];
+export const primerNombre = (n) => String(n || '').trim().split(/\s+/)[0] || '';
+
+export async function ajuste(ctx, clave, porDefecto) {
+  const [r] = await ctx.db.select('settings', { where: { key: clave }, limit: 1 });
+  return r ? r.value : porDefecto;
+}
+
+export async function tasaActual(ctx) {
+  const [r] = await ctx.db.select('fx_rates', { where: { effective_from: ['lte', ahoraIso(ctx)] }, order: 'effective_from.desc', limit: 1 });
+  return r ? Number(r.usd_to_dop) : null;
+}
+
+export async function obtenerConversacion(ctx, wa_id) {
+  const [c] = await ctx.db.select('conversations', { where: { wa_id, line: 'principal' }, limit: 1 });
+  if (c) return c;
+  const [rider] = await ctx.db.select('riders', { where: { wa_id, is_active: true }, limit: 1 });
+  const ins = await ctx.db.insert('conversations', { wa_id, line: 'principal', role: rider ? 'rider' : 'customer' }, { ignorarDuplicados: true });
+  if (ins.length) return ins[0];
+  return (await ctx.db.select('conversations', { where: { wa_id, line: 'principal' }, limit: 1 }))[0];
+}
+
+export async function guardarEstado(ctx, conv, cambios) {
+  conv.state = { ...(conv.state || {}), ...cambios };
+  await ctx.db.update('conversations', { id: conv.id }, { state: conv.state, updated_at: ahoraIso(ctx) });
+}
+
+// salida: { texto, botones?: [{id, titulo}], ubicacion?: {lat, lng, nombre} }
+export async function enviar(ctx, conv, salida, orderId = null) {
+  await ctx.canal.enviar(conv.wa_id, salida);
+  await ctx.db.insert('messages', {
+    conversation_id: conv.id, direction: 'out',
+    type: salida.botones?.length ? 'interactive' : salida.ubicacion ? 'location' : 'text',
+    body: salida.texto ?? null, payload: salida, order_id: orderId,
+  });
+}
+
+export async function enviarA(ctx, wa_id, salida, orderId = null) {
+  return enviar(ctx, await obtenerConversacion(ctx, wa_id), salida, orderId);
+}
+
+export async function registrarIA(ctx, { conv, orderId, agente, r, motivos = [], valida = true, escalada = false }) {
+  await ctx.db.insert('ai_decisions', {
+    conversation_id: conv?.id ?? null, order_id: orderId ?? null, agent: agente, prompt_version: r?.version ?? '-',
+    model: r?.modelo ?? 'ninguno', output: r?.salida ?? { error: r?.error, intentos: r?.intentos }, schema_valid: valida,
+    validation_errors: motivos, escalated: escalada, latency_ms: r?.ms ?? null,
+  });
+}
+
+export async function crearIncidente(ctx, { severidad = 'critical', tipo, resumen, orderId = null, riderId = null, conv = null,
+                                            contexto = {}, bloqueante = false }) {
+  const [i] = await ctx.db.insert('incidents', {
+    severity: severidad, kind: tipo, summary: resumen, order_id: orderId, rider_id: riderId,
+    conversation_id: conv?.id ?? null, context: contexto, blocking: bloqueante,
+  });
+  if (ctx.alAlertar) await ctx.alAlertar(i);   // gancho para push/WhatsApp al dueño
+  return i;
+}
+
+// Pasa la conversación a una persona: la IA se calla aquí hasta que el operador la devuelva.
+export async function escalar(ctx, conv, { motivo, severidad = 'critical', orderId = null, riderId = null, contexto = {}, aviso }) {
+  await ctx.db.update('conversations', { id: conv.id }, { mode: 'human', updated_at: ahoraIso(ctx) });
+  conv.mode = 'human';
+  const ultimos = await ctx.db.select('messages', { where: { conversation_id: conv.id }, order: 'created_at.desc', limit: 8,
+    columns: 'direction,type,body,created_at' });
+  await crearIncidente(ctx, { severidad, tipo: 'escalamiento', resumen: `${conv.role === 'rider' ? 'Repartidor' : 'Cliente'} ${conv.wa_id}: ${motivo}`,
+    orderId, riderId, conv, contexto: { ...contexto, motivo, ultimos_mensajes: ultimos.reverse() } });
+  await enviar(ctx, conv, { texto: aviso ?? (conv.role === 'rider'
+    ? 'Entendido, ya lo veo con el equipo. Te escriben en un momento.'
+    : 'Te comunico con una persona del equipo, ya te responde 🙏') }, orderId);
+}
+
+export async function historial(ctx, conv, n = 8) {
+  const m = await ctx.db.select('messages', { where: { conversation_id: conv.id }, order: 'created_at.desc', limit: n,
+    columns: 'direction,type,body' });
+  return m.reverse().map((x) => ({ autor: x.direction === 'in' ? (conv.role === 'rider' ? 'repartidor' : 'cliente') : 'sistema', texto: x.body }))
+    .filter((x) => x.texto);
+}

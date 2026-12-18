@@ -1,0 +1,116 @@
+// Punto de entrada de TODO mensaje entrante (simulador hoy, WhatsApp Cloud API después).
+// m = { canal, id_externo, wa_id, nombre?, tipo: 'text'|'audio'|'location'|'button'|'image',
+//       texto?, boton_id?, boton_titulo?, lat?, lng?, media?: {mime, base64} }
+// ctx = { db, llm, canal, programar(orderId, ms), reloj?, alAlertar? }
+import { ahoraIso, crearIncidente, enviar, guardarEstado, obtenerConversacion, registrarIA } from './base.js';
+import { procesarBoton, resolverPendiente, respuestaCorta } from './botones.js';
+import { turnoCliente, ubicacionCliente } from './cliente.js';
+import { riderDe, turnoRepartidor, pedidoActivo } from './repartidor.js';
+import { esquemaDe } from './llm.js';
+import { validar } from '../../ia/lib/esquema.js';
+
+export async function procesarEntrada(ctx, m) {
+  // 1. Idempotencia: el mismo id externo se procesa una sola vez (Meta reintenta webhooks)
+  const nuevo = await ctx.db.insert('webhook_events', { source: m.canal ?? 'sim', external_id: String(m.id_externo), kind: 'message', payload: sinMedia(m) },
+    { ignorarDuplicados: true });
+  if (!nuevo.length) return { duplicado: true };
+
+  const conv = await obtenerConversacion(ctx, m.wa_id);
+  await ctx.db.update('conversations', { id: conv.id }, { last_inbound_at: ahoraIso(ctx) });
+  const [msg] = await ctx.db.insert('messages', { conversation_id: conv.id, wamid: m.canal === 'whatsapp' ? String(m.id_externo) : null,
+    direction: 'in', type: m.tipo === 'button' ? 'interactive' : m.tipo, body: m.texto ?? m.boton_titulo ?? null, payload: sinMedia(m) });
+
+  try {
+    await despachar(ctx, conv, m, msg);
+    await ctx.db.update('webhook_events', { source: m.canal ?? 'sim', external_id: String(m.id_externo), kind: 'message' }, { processed_at: ahoraIso(ctx) });
+    return { ok: true };
+  } catch (e) {
+    await ctx.db.update('webhook_events', { source: m.canal ?? 'sim', external_id: String(m.id_externo), kind: 'message' }, { error: String(e.message).slice(0, 500) });
+    await crearIncidente(ctx, { severidad: 'critical', tipo: 'error_sistema', conv, resumen: `Error procesando mensaje de ${m.wa_id}: ${String(e.message).slice(0, 160)}`,
+      contexto: { mensaje: sinMedia(m), stack: String(e.stack).slice(0, 1500) } });
+    await enviar(ctx, conv, { texto: 'Tuvimos un problema procesando tu mensaje. Ya avisé al equipo 🙏' }).catch(() => {});
+    return { ok: false, error: e.message };
+  }
+}
+
+const sinMedia = (m) => ({ ...m, media: m.media ? { mime: m.media.mime, bytes: Math.round((m.media.base64?.length ?? 0) * 0.75) } : undefined });
+
+async function despachar(ctx, conv, m, msg) {
+  // Comandos de prueba (un solo número): /cliente y /repartidor cambian el rol de esta conversación
+  const t = (m.texto ?? '').trim().toLowerCase();
+  if (t === '/cliente' || t === '/repartidor') {
+    const rol = t === '/cliente' ? 'customer' : 'rider';
+    if (rol === 'rider' && !(await riderDe(ctx, conv))) return enviar(ctx, conv, { texto: 'Este número no está registrado como repartidor.' });
+    await ctx.db.update('conversations', { id: conv.id }, { role: rol });
+    conv.role = rol;
+    return enviar(ctx, conv, { texto: `Modo ${rol === 'rider' ? 'repartidor' : 'cliente'} activado.` });
+  }
+
+  // Botones: siempre (incluso en modo humano, para que el dinero y los estados no se traben)
+  if (m.tipo === 'button') return procesarBoton(ctx, conv, m.boton_id);
+  if (conv.mode === 'human') return;   // un operador atiende: la IA no habla
+
+  // Respuesta escrita a una pregunta abierta del sistema
+  if (m.tipo === 'text') {
+    const corta = respuestaCorta(m.texto);
+    if (corta) {
+      const [p] = await ctx.db.select('pending_actions', { where: { conversation_id: conv.id, status: 'open', kind: ['neq', 'ticket_approval'] },
+        order: 'created_at.desc', limit: 1 });
+      if (p && Date.parse(p.expires_at) > Date.parse(ahoraIso(ctx))) return resolverPendiente(ctx, conv, p.id, corta);
+    }
+  }
+  // Cualquier mensaje nuevo deja sin efecto las preguntas viejas (no se confirman cosas fuera de contexto)
+  await ctx.db.update('pending_actions', { conversation_id: conv.id, status: 'open', kind: ['neq', 'ticket_approval'] },
+    { status: 'expired', resolved_at: ahoraIso(ctx) });
+
+  const rider = conv.role === 'rider';
+  switch (m.tipo) {
+    case 'location':
+      if (rider) {
+        const r = await riderDe(ctx, conv);
+        await ctx.db.update('riders', { id: r.id }, { last_lat: m.lat, last_lng: m.lng, last_location_at: ahoraIso(ctx), last_signal_at: ahoraIso(ctx) });
+        return enviar(ctx, conv, { texto: '📍 Ubicación actualizada.' });
+      }
+      return ubicacionCliente(ctx, conv, m.lat, m.lng);
+    case 'image':
+      if (rider) {
+        const r = await riderDe(ctx, conv);
+        const o = await pedidoActivo(ctx, r);
+        if (o) {
+          await ctx.db.update('messages', { id: msg.id }, { order_id: o.id });
+          return enviar(ctx, conv, { texto: `📸 Foto guardada en el ${o.code}. Confirma el monto con los botones.` }, o.id);
+        }
+      }
+      return enviar(ctx, conv, { texto: 'Recibí tu imagen 👍. Por ahora escríbeme el pedido en texto o por audio.' });
+    case 'audio': return audio(ctx, conv, m, msg);
+    case 'text':
+      return rider ? turnoRepartidor(ctx, conv, m.texto) : turnoCliente(ctx, conv, m.texto, { nombre: m.nombre });
+    default:
+      return enviar(ctx, conv, { texto: 'Ese tipo de mensaje no lo puedo leer todavía.' });
+  }
+}
+
+// Doble escucha independiente: transcripción literal + verificación SOLO de lo crítico
+async function audio(ctx, conv, m, msg) {
+  if (!m.media?.base64) return enviar(ctx, conv, { texto: 'No pude descargar el audio. ¿Me lo envías de nuevo?' });
+  const adj = [{ mime: m.media.mime || 'audio/ogg', base64: m.media.base64 }];
+  const [tr, ve] = await Promise.all([
+    ctx.llm.json({ agente: 'audio_transcripcion', user: 'Transcribe el audio adjunto.', adjuntos: adj }),
+    ctx.llm.json({ agente: 'audio_verificacion', user: 'Extrae solo los datos críticos del audio adjunto.', adjuntos: adj }),
+  ]);
+  const okT = !tr.error && !validar(esquemaDe('audio_transcripcion'), tr.salida).length;
+  const okV = !ve.error && !validar(esquemaDe('audio_verificacion'), ve.salida).length;
+  await registrarIA(ctx, { conv, agente: 'audio_transcripcion', r: tr, valida: okT });
+  await registrarIA(ctx, { conv, agente: 'audio_verificacion', r: ve, valida: okV });
+  const transcripcion = okT ? tr.salida : null;
+  const verificacion = okV ? ve.salida : { amounts: [], status_command: 'none', heard_clearly: false };   // sin 2.ª escucha → a revisión
+  const claro = transcripcion && transcripcion.audio_quality !== 'unintelligible' && transcripcion.transcript?.trim();
+  await ctx.db.insert('audio_transcriptions', { message_id: msg.id, provider: 'gemini', model: tr.modelo ?? 'ninguno', language: 'es',
+    transcript: transcripcion?.transcript ?? null, extraction: { transcripcion, verificacion },
+    decision: claro ? 'confirmation_requested' : 'escalated' });
+  if (!claro) return enviar(ctx, conv, { texto: 'No te escuché bien 🙏 ¿Me lo escribes o me mandas otro audio?' });
+  await ctx.db.update('messages', { id: msg.id }, { body: transcripcion.transcript });
+  return conv.role === 'rider'
+    ? turnoRepartidor(ctx, conv, transcripcion.transcript, { origen: 'audio', verificacion, transcripcion })
+    : turnoCliente(ctx, conv, transcripcion.transcript, { origen: 'audio', nombre: m.nombre });
+}

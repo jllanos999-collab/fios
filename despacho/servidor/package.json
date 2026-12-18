@@ -1,0 +1,12 @@
+{
+  "name": "despacho-servidor",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 test/*.test.mjs",
+    "dev": "node dev/servidor-local.mjs"
+  },
+  "devDependencies": {
+    "pg": "^8.13.0"
+  }
+}

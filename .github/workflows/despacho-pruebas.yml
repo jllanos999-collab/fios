@@ -27,6 +27,16 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
         run: cd despacho/db/tests && ./run.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Orquestador de punta a punta (Postgres real + IA simulada)
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+        run: cd despacho/servidor && npm ci && npm test
 
   ia:
     runs-on: ubuntu-latest

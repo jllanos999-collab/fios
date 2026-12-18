@@ -1,0 +1,273 @@
+// Turno de un CLIENTE: herramientas de solo lectura → salida JSON → guardas → aplicar/confirmar/escalar.
+import { verificarTurnoCliente } from '../../ia/lib/guardas.js';
+import { equivalente } from '../../ia/lib/numeros.js';
+import { esquemaDe } from './llm.js';
+import { ajuste, ahoraIso, enviar, escalar, guardarEstado, historial, registrarIA, tasaActual, formatear } from './base.js';
+import { cargarPedido, textoResumen, total, producto } from './pedido.js';
+
+const SCHEMA = () => esquemaDe('cliente');
+
+export async function asegurarCliente(ctx, conv, nombre) {
+  const [c] = await ctx.db.select('customers', { where: { wa_id: conv.wa_id }, limit: 1 });
+  if (c) return c;
+  return (await ctx.db.insert('customers', { wa_id: conv.wa_id, name: nombre ?? null }, { ignorarDuplicados: true }))[0]
+    ?? (await ctx.db.select('customers', { where: { wa_id: conv.wa_id }, limit: 1 }))[0];
+}
+
+export async function borrador(ctx, conv) {
+  const id = conv.state?.draft_order_id;
+  if (!id) return null;
+  const o = await cargarPedido(ctx, id);
+  return o && ['draft', 'awaiting_customer_confirmation'].includes(o.status) ? o : null;
+}
+
+async function pedidoEnCurso(ctx, cliente) {
+  const [o] = await ctx.db.select('orders', { where: { customer_id: cliente.id, status: ['in',
+    ['confirmed', 'dispatching', 'no_rider', 'assigned', 'at_pickup', 'picked_up', 'at_dropoff']] }, order: 'created_at.desc', limit: 1 });
+  return o ?? null;
+}
+
+// ---------------------------------------------------------------- herramientas (solo lectura)
+async function herramienta(ctx, conv, cliente, t, vistos) {
+  switch (t.tool) {
+    case 'list_merchants': {
+      const r = await ctx.db.rpc('fn_list_merchants', { p_category: t.category ?? null });
+      r.forEach((m) => vistos.merchants.add(m.id));
+      return r;
+    }
+    case 'search_catalog': case 'get_merchant': {
+      const r = await ctx.db.rpc('fn_search_catalog', { p_query: t.query ?? '', p_merchant: uuidONull(t.merchant_id), p_category: t.category ?? null });
+      r.forEach((i) => { vistos.items.add(i.id); vistos.merchants.add(i.merchant_id); });
+      return r;
+    }
+    case 'get_saved_addresses':
+      return (await ctx.db.select('customer_addresses', { where: { customer_id: cliente.id }, order: 'last_used_at.desc', limit: 5 }))
+        .map((a) => ({ id: a.id, label: a.label, reference: a.reference }));
+    case 'get_order_status': {
+      const o = await pedidoEnCurso(ctx, cliente);
+      return o ? { code: o.code, status: o.status } : { status: 'sin_pedido_en_curso' };
+    }
+    case 'quote_delivery': {
+      const d = await borrador(ctx, conv);
+      if (!d?.merchant || d.dropoff_lat == null) return { ok: false, falta: 'ubicacion_o_comercio' };
+      try {
+        const q = await ctx.db.rpc('fn_quote_delivery', { p_category: d.category_id, p_from_lat: d.merchant.lat, p_from_lng: d.merchant.lng,
+          p_to_lat: d.dropoff_lat, p_to_lng: d.dropoff_lng });
+        return { ok: q.ok, cobertura: q.ok ? 'si' : 'no' };   // sin precio: lo da el resumen
+      } catch (e) { return { ok: false, error: String(e.message).split(':')[0] }; }
+    }
+    default: return { error: 'herramienta_desconocida' };
+  }
+}
+const uuidONull = (x) => (/^[0-9a-f-]{36}$/i.test(String(x ?? '')) ? x : null);
+
+// ---------------------------------------------------------------- turno
+export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre } = {}) {
+  const cliente = await asegurarCliente(ctx, conv, nombre);
+  const vistos = { items: new Set(conv.state?.vistos?.items ?? []), merchants: new Set(conv.state?.vistos?.merchants ?? []) };
+  const resultados = [];
+  let draft = await borrador(ctx, conv);
+  let r, salida, v, nota = null, reintento = false;
+
+  for (let paso = 0; paso < 5; paso++) {
+    const ctxModelo = {
+      cliente: { nombre: cliente.name },
+      borrador: draft ? resumenParaIA(draft) : null,
+      pedido_en_curso: !draft ? await pedidoEnCurso(ctx, cliente).then((o) => (o ? { code: o.code, status: o.status } : null)) : null,
+      resultados_herramientas: resultados, mensajes: await historial(ctx, conv), origen,
+      ...(nota ? { nota_sistema: nota } : {}),
+    };
+    r = await ctx.llm.json({ agente: 'cliente', user: JSON.stringify(ctxModelo) });
+    if (r.error) {
+      await registrarIA(ctx, { conv, orderId: draft?.id, agente: 'cliente', r, valida: false, escalada: true });
+      return escalar(ctx, conv, { motivo: 'IA no disponible: ' + r.error, orderId: draft?.id });
+    }
+    salida = r.salida;
+    if (salida?.action === 'tools' && salida.tool_requests?.length && paso < 3) {
+      for (const t of salida.tool_requests) resultados.push({ tool: t.tool, args: t, result: await herramienta(ctx, conv, cliente, t, vistos) });
+      await registrarIA(ctx, { conv, orderId: draft?.id, agente: 'cliente', r, motivos: ['tools'] });
+      continue;
+    }
+    v = await verificar(ctx, salida, texto, draft, vistos);
+    await registrarIA(ctx, { conv, orderId: draft?.id, agente: 'cliente', r, motivos: v.motivos,
+      valida: v.decision !== 'retry', escalada: v.decision === 'escalate' });
+    if (v.decision === 'retry' && !reintento) { reintento = true; nota = 'Tu salida anterior fue rechazada: ' + v.motivos.join('; ') + '. Corrígela.'; continue; }
+    break;
+  }
+  const stale = (v?.motivos ?? []).filter((x) => x.startsWith('precio_referencial:')).map((x) => x.split(':')[1]);
+  await guardarEstado(ctx, conv, { stale: [...new Set([...(conv.state?.stale ?? []), ...stale])].slice(-30), vistos: { items: [...vistos.items].slice(-60), merchants: [...vistos.merchants].slice(-30) } });
+
+  if (!v || v.decision === 'retry') return escalar(ctx, conv, { motivo: 'salida de IA inválida dos veces: ' + (v?.motivos ?? []).join('; '), orderId: draft?.id });
+  if (v.decision === 'escalate') return escalar(ctx, conv, { motivo: v.motivos.join('; '), orderId: draft?.id, contexto: { salida } });
+
+  if (v.decision === 'confirm') {
+    const qMoneda = v.preguntas.find((x) => x.botones?.includes('Pesos (RD$)'));
+    if (qMoneda) {
+      const [p] = await ctx.db.insert('pending_actions', { conversation_id: conv.id, kind: 'ask_currency',
+        payload: { salida, texto, motivos: v.motivos, montos: v.montos }, question: qMoneda.texto });
+      return enviar(ctx, conv, { texto: qMoneda.texto,
+        botones: [{ id: `pa:${p.id}:DOP`, titulo: 'Pesos (RD$)' }, { id: `pa:${p.id}:USD`, titulo: 'Dólares (US$)' }] }, draft?.id);
+    }
+    const q = v.preguntas.find((x) => x.botones?.length);
+    if (q) {
+      const [p] = await ctx.db.insert('pending_actions', { conversation_id: conv.id, kind: 'confirm_customer',
+        payload: { salida, texto, motivos: v.motivos, montos: v.montos }, question: q.texto });
+      return enviar(ctx, conv, { texto: q.texto, botones: [{ id: `pa:${p.id}:si`, titulo: 'Sí' }, { id: `pa:${p.id}:no`, titulo: 'No' }] }, draft?.id);
+    }
+  }
+  return aplicarCliente(ctx, conv, cliente, salida, v);
+}
+
+async function verificar(ctx, salida, texto, draft, vistos) {
+  const ids = [...vistos.items];
+  const items = ids.length ? await ctx.db.select('catalog_items', { where: { id: ['in', ids] } }) : [];
+  const mids = [...vistos.merchants, ...(draft?.merchant_id ? [draft.merchant_id] : [])];
+  const comercios = mids.length ? await ctx.db.select('merchants', { where: { id: ['in', mids] } }) : [];
+  return verificarTurnoCliente(salida, SCHEMA(), {
+    texto, ahora: new Date(ahoraIso(ctx)), precioViejoDias: Number(await ajuste(ctx, 'price_stale_days', 7)),
+    categoria: salida?.order_fields?.category ?? draft?.category_id, merchantActual: draft?.merchant_id,
+    catalogo: new Map(items.map((i) => [i.id, i])), comercios: new Map(comercios.map((m) => [m.id, m])),
+  });
+}
+
+function resumenParaIA(d) {
+  return { code: d.code, estado: d.status, comercio: d.merchant ? { id: d.merchant.id, nombre: d.merchant.name } : null, categoria: d.category_id,
+    items: d.items.map((i) => ({ catalog_item_id: i.catalog_item_id, descripcion: i.description, cantidad: Number(i.qty) })),
+    tiene_pin: d.dropoff_lat != null, referencia: d.dropoff_reference, pago: d.payment_plan ?? null };
+}
+
+// ---------------------------------------------------------------- aplicar al borrador
+export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegida = null) {
+  let d = await borrador(ctx, conv);
+  const f = salida.order_fields ?? {};
+  const ops = salida.cart_ops ?? [];
+  const idsItems = ops.map((o) => o.catalog_item_id).filter(Boolean);
+  const catalogo = idsItems.length ? await ctx.db.select('catalog_items', { where: { id: ['in', idsItems] } }) : [];
+  const porId = new Map(catalogo.map((i) => [i.id, i]));
+
+  const merchantId = f.merchant_id ?? d?.merchant_id ?? catalogo[0]?.merchant_id ?? null;
+  let categoria = f.category ?? d?.category_id ?? null;
+  if (!categoria && merchantId) categoria = (await ctx.db.select('merchants', { where: { id: merchantId }, limit: 1 }))[0]?.category_id;
+  const hayAlgo = ops.length || Object.keys(f).length;
+
+  if (!d && hayAlgo && categoria && (merchantId || ['mandados', 'paqueteria'].includes(categoria))) {
+    const [cat] = await ctx.db.select('categories', { where: { id: categoria }, limit: 1 });
+    const pin = conv.state?.pin;
+    const [nuevo] = await ctx.db.insert('orders', { kind: cat.default_order_kind, category_id: categoria, customer_id: cliente.id,
+      customer_name_snapshot: cliente.name, merchant_id: merchantId, dropoff_lat: pin?.lat ?? null, dropoff_lng: pin?.lng ?? null });
+    await guardarEstado(ctx, conv, { draft_order_id: nuevo.id, pin: null });
+    d = await cargarPedido(ctx, nuevo.id);
+  }
+
+  if (d) {
+    if (d.status === 'awaiting_customer_confirmation' && (ops.length || Object.keys(f).length)) {
+      await ctx.db.rpc('fn_transition_order', { p_order: d.id, p_to: 'draft', p_actor: 'ai', p_actor_id: null, p_reason: 'cliente cambia' });
+    }
+    for (const op of ops) {
+      if (op.op === 'clear') { await ctx.db.borrar('order_items', { order_id: d.id }); d.items = []; continue; }
+      const existente = d.items.find((i) => (op.catalog_item_id && i.catalog_item_id === op.catalog_item_id) ||
+        (op.free_text && i.description === op.free_text));
+      if (op.op === 'remove' && existente) { await ctx.db.borrar('order_items', { id: existente.id }); d.items = d.items.filter((i) => i !== existente); continue; }
+      const cant = Math.max(1, Number(op.qty ?? 1));
+      if (existente) { await ctx.db.update('order_items', { id: existente.id }, { qty: op.op === 'set_qty' ? cant : Number(existente.qty) + cant }); continue; }
+      if (op.op !== 'add' && op.op !== 'set_qty') continue;
+      if (op.free_text && !op.catalog_item_id && !['farmacia', 'supermercado', 'mandados', 'paqueteria'].includes(d.category_id)) continue;
+      const ci = op.catalog_item_id ? porId.get(op.catalog_item_id) : null;
+      if (op.catalog_item_id && (!ci || !ci.is_available)) continue;      // las guardas ya escalaron lo inventado
+      await ctx.db.insert('order_items', { order_id: d.id, catalog_item_id: ci?.id ?? null, description: ci?.name ?? op.free_text,
+        qty: cant, unit_price_minor: ci ? ci.price_minor : null, source: ci ? 'catalog' : 'free_text' });
+    }
+    const cambios = {};
+    if (f.dropoff_reference) cambios.dropoff_reference = f.dropoff_reference;
+    if (f.pickup_text) cambios.pickup_text = f.pickup_text;
+    if (f.notes) cambios.notes = f.notes;
+    if (f.recipient_name) cambios.customer_name_snapshot = f.recipient_name;
+    const plan = { ...(d.payment_plan || {}) };
+    if (f.payment_method && f.payment_method !== 'unknown') plan.method = f.payment_method;
+    if (f.payment_currency && f.payment_currency !== 'unknown') plan.currency = f.payment_currency;
+    for (const m of v.montos ?? []) {
+      const moneda = m.currency === 'unspecified' || m.currency === 'mixed' ? monedaElegida : m.currency;
+      if (!moneda) continue;
+      if (m.kind === 'tender') { plan.tender_minor = m.minor; plan.currency = moneda; plan.method = plan.method ?? 'cash'; }
+      if (m.kind === 'budget') cambios.product_amount_estimated_minor = moneda === d.currency ? m.minor
+        : equivalente(m.minor, moneda, d.currency, await tasaActual(ctx));
+      if (m.kind === 'tip') cambios.tip_minor = moneda === d.currency ? m.minor : equivalente(m.minor, moneda, d.currency, await tasaActual(ctx));
+    }
+    if (Object.keys(plan).length) cambios.payment_plan = plan;
+    if (Object.keys(cambios).length) await ctx.db.update('orders', { id: d.id }, cambios);
+    await recalcularEstimado(ctx, d.id);
+    d = await cargarPedido(ctx, d.id);
+  }
+
+  if (salida.intent === 'ready_for_summary' && d) return intentarResumen(ctx, conv, d, salida.reply);
+  return enviar(ctx, conv, { texto: salida.reply }, d?.id);
+}
+
+async function recalcularEstimado(ctx, orderId) {
+  const [o] = await ctx.db.select('orders', { where: { id: orderId }, limit: 1 });
+  const items = (await ctx.db.select('order_items', { where: { order_id: orderId } }));
+  const conPrecio = items.filter((i) => i.unit_price_minor != null);
+  if (conPrecio.length && conPrecio.length === items.length && o.kind === 'catalog') {
+    await ctx.db.update('orders', { id: orderId }, { product_amount_estimated_minor: conPrecio.reduce((s, i) => s + Number(i.line_total_minor), 0) });
+  }
+}
+
+// ---------------------------------------------------------------- resumen (lo arma el sistema)
+export async function intentarResumen(ctx, conv, d, replyIA) {
+  const falta = [];
+  if (['catalog', 'shopping'].includes(d.kind) && !d.merchant) falta.push('el comercio');
+  if (d.kind !== 'parcel' && !d.items.length) falta.push('qué productos quieres');
+  if (['shopping', 'errand'].includes(d.kind) && d.product_amount_estimated_minor == null) falta.push('un tope de gasto para la compra');
+  if (d.dropoff_lat == null) falta.push('tu ubicación (envíame el pin 📍)');
+  if (!d.dropoff_reference) falta.push('una referencia para encontrarte');
+  const plan = d.payment_plan || {};
+  if (!plan.method) falta.push('cómo pagas (efectivo o transferencia)');
+  else if (plan.method === 'cash' && !plan.currency) falta.push('si pagas en pesos o en dólares');
+  if (falta.length) return enviar(ctx, conv, { texto: 'Para preparar tu resumen me falta:\n• ' + falta.join('\n• ') }, d.id);
+
+  const origen = d.merchant ? { lat: d.merchant.lat, lng: d.merchant.lng } : { lat: d.pickup_lat, lng: d.pickup_lng };
+  if (origen.lat == null) return escalar(ctx, conv, { motivo: 'el comercio no tiene ubicación cargada', orderId: d.id });
+  let q;
+  try {
+    q = await ctx.db.rpc('fn_quote_delivery', { p_category: d.category_id, p_from_lat: origen.lat, p_from_lng: origen.lng,
+      p_to_lat: d.dropoff_lat, p_to_lng: d.dropoff_lng });
+  } catch (e) { return escalar(ctx, conv, { motivo: 'no se pudo cotizar: ' + String(e.message).split(':')[0], orderId: d.id }); }
+  if (!q.ok) return escalar(ctx, conv, { motivo: `fuera de cobertura (${q.km} km)`, orderId: d.id,
+    aviso: 'Esa dirección queda fuera de nuestra zona normal. Te comunico con una persona del equipo para ver si podemos ayudarte 🙏' });
+
+  const nuevoPlan = { ...plan };
+  if (plan.currency && plan.currency !== d.currency) {
+    const tasa = await tasaActual(ctx);
+    if (!tasa) return escalar(ctx, conv, { motivo: 'falta la tasa del día', orderId: d.id });
+    nuevoPlan.rate = tasa;                       // se congela la tasa que ve el cliente
+  }
+  const stale = d.items.some((i) => i.catalog_item_id && conv.state?.stale?.includes(i.catalog_item_id));
+  await ctx.db.update('orders', { id: d.id }, { delivery_fee_minor: q.fee_minor, delivery_quote: { ...q, precio_referencial: stale },
+    payment_plan: nuevoPlan });
+  d = await cargarPedido(ctx, d.id);
+
+  // ¿El billete anunciado alcanza?
+  const t = total(d);
+  if (nuevoPlan.tender_minor) {
+    const eq = nuevoPlan.currency && nuevoPlan.currency !== d.currency ? equivalente(nuevoPlan.tender_minor, nuevoPlan.currency, d.currency, nuevoPlan.rate) : nuevoPlan.tender_minor;
+    if (eq < t) return enviar(ctx, conv, { texto: `El total es ${formatear(t, d.currency)} y con ${formatear(nuevoPlan.tender_minor, nuevoPlan.currency ?? d.currency)} ` +
+      `(${formatear(eq, d.currency)}) no alcanza. ¿Con cuánto pagarías?` }, d.id);
+  }
+  if (d.status === 'draft') await ctx.db.rpc('fn_transition_order', { p_order: d.id, p_to: 'awaiting_customer_confirmation', p_actor: 'ai', p_actor_id: null, p_reason: 'resumen' });
+  return enviar(ctx, conv, { texto: textoResumen(d),
+    botones: [{ id: `ped:conf:${d.id}`, titulo: 'Confirmar' }, { id: `ped:camb:${d.id}`, titulo: 'Cambiar algo' }, { id: `ped:canc:${d.id}`, titulo: 'Cancelar' }] }, d.id);
+}
+
+// Pin de ubicación del cliente
+export async function ubicacionCliente(ctx, conv, lat, lng) {
+  const d = await borrador(ctx, conv);
+  if (!d) {
+    await guardarEstado(ctx, conv, { pin: { lat, lng } });
+    return enviar(ctx, conv, { texto: '📍 Ubicación recibida. ¿Qué te gustaría pedir hoy?' });
+  }
+  await ctx.db.update('orders', { id: d.id }, { dropoff_lat: lat, dropoff_lng: lng });
+  if (!d.dropoff_reference) return enviar(ctx, conv, { texto: '📍 Recibido. ¿Alguna referencia para encontrarte? (color de la casa, frente a qué queda…)' }, d.id);
+  return enviar(ctx, conv, { texto: '📍 Ubicación actualizada ✅' }, d.id);
+}
+
+export { producto };

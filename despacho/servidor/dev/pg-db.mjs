@@ -1,0 +1,74 @@
+// Misma interfaz que src/db/postgrest.js pero contra Postgres directo (pruebas y servidor local).
+import pg from 'pg';
+
+const ident = (s) => { if (!/^[a-z_][a-z0-9_]*$/.test(s)) throw new Error('identificador inválido: ' + s); return '"' + s + '"'; };
+
+export function crearDbPg(config) {
+  const pool = new pg.Pool(config);
+  const infoFn = new Map();
+  async function info(fn) {
+    if (!infoFn.has(fn)) {
+      const r = await pool.query('select proretset from pg_proc where proname = $1 limit 1', [fn]);
+      if (!r.rows.length) throw new Error('función no existe: ' + fn);
+      infoFn.set(fn, r.rows[0]);
+    }
+    return infoFn.get(fn);
+  }
+  function where(w = {}, vals) {
+    const c = Object.entries(w).map(([k, v]) => {
+      if (Array.isArray(v)) {
+        const [op, x] = v;
+        if (op === 'in') { vals.push(x.map(String)); return `${ident(k)}::text = any($${vals.length}::text[])`; }
+        if (op === 'is') return `${ident(k)} is ${x === null ? 'null' : x ? 'true' : 'false'}`;
+        const sym = { lt: '<', gt: '>', neq: '<>', lte: '<=', gte: '>=' }[op];
+        vals.push(x); return `${ident(k)} ${sym} $${vals.length}`;
+      }
+      vals.push(v); return `${ident(k)} = $${vals.length}`;
+    });
+    return c.length ? ' where ' + c.join(' and ') : '';
+  }
+  const norm = (v) => (v !== null && typeof v === 'object' && !(v instanceof Date) ? JSON.stringify(v) : v);
+  const fail = (e) => { throw new Error(e.message); };
+  return {
+    pool,
+    async rpc(fn, args = {}) {
+      const { proretset } = await info(fn);
+      const keys = Object.keys(args);
+      const sql = `select * from ${ident(fn)}(${keys.map((k, i) => `${ident(k)} => $${i + 1}`).join(', ')})`;
+      const r = await pool.query(sql, keys.map((k) => norm(args[k]))).catch(fail);
+      if (proretset) return r.rows;
+      if (r.fields.length === 1 && r.fields[0].name === fn) return r.rows[0]?.[fn] ?? null;
+      return r.rows[0] ?? null;
+    },
+    async select(tabla, { where: w, order, limit, columns = '*' } = {}) {
+      const vals = [];
+      let sql = `select ${columns === '*' ? '*' : columns.split(',').map((c) => ident(c.trim())).join(',')} from ${ident(tabla)}${where(w, vals)}`;
+      if (order) sql += ' order by ' + order.split(',').map((o) => { const [c, d] = o.split('.'); return ident(c) + (d === 'desc' ? ' desc' : ' asc'); }).join(',');
+      if (limit) sql += ' limit ' + Number(limit);
+      return (await pool.query(sql, vals).catch(fail)).rows;
+    },
+    async insert(tabla, filas, { ignorarDuplicados } = {}) {
+      const lista = Array.isArray(filas) ? filas : [filas];
+      const out = [];
+      for (const f of lista) {
+        const ks = Object.keys(f);
+        const sql = `insert into ${ident(tabla)} (${ks.map(ident).join(',')}) values (${ks.map((_, i) => '$' + (i + 1)).join(',')})` +
+          (ignorarDuplicados ? ' on conflict do nothing' : '') + ' returning *';
+        out.push(...(await pool.query(sql, ks.map((k) => norm(f[k]))).catch(fail)).rows);
+      }
+      return out;
+    },
+    async update(tabla, w, cambios) {
+      const ks = Object.keys(cambios), vals = ks.map((k) => norm(cambios[k]));
+      const sql = `update ${ident(tabla)} set ${ks.map((k, i) => `${ident(k)} = $${i + 1}`).join(', ')}${where(w, vals)} returning *`;
+      return (await pool.query(sql, vals).catch(fail)).rows;
+    },
+    async borrar(tabla, w) {
+      const vals = [];
+      const wh = where(w, vals);
+      if (!wh) throw new Error('borrar sin filtro');
+      return (await pool.query(`delete from ${ident(tabla)}${wh} returning *`, vals).catch(fail)).rows;
+    },
+    cerrar: () => pool.end(),
+  };
+}

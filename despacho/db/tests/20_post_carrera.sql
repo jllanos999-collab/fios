@@ -107,3 +107,12 @@ select fn_set_delivery_tariff('00000000-0000-0000-0000-00000000f001', null, 'DOP
 -- Zona Colonial → Naco (~4 km en línea recta) y Zona Colonial → Boca Chica (fuera de cobertura)
 select fn_quote_delivery('comida', 18.4735, -69.8840, 18.4740, -69.9290) as cerca;
 select fn_quote_delivery('comida', 18.4735, -69.8840, 18.4505, -69.6060) as lejos;
+
+-- Fase 3: herramientas y panel
+select jsonb_array_length(fn_search_catalog('pollo')) as items_pollo, fn_search_catalog('mofongo') as mofongo;
+select jsonb_array_length(fn_list_merchants('comida')) as comercios_comida;
+select fn_dashboard() ? 'riders' and fn_dashboard() ? 'comercios_pendientes' as dashboard_ok;
+select fn_set_fx_rate('00000000-0000-0000-0000-00000000f001', 60.10) > 0 as tasa_nueva;
+do $$ begin perform fn_set_fx_rate('00000000-0000-0000-0000-00000000f001', 6010);
+  raise exception 'debió fallar'; exception when others then
+  if sqlerrm not like 'FX_RATE_OUT_OF_RANGE%' then raise; end if; raise notice 'OK tasa absurda rechazada'; end $$;
