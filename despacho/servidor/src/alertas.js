@@ -1,0 +1,192 @@
+// Alarmas para el dueño y los encargados por WhatsApp: texto corto y entendible + botones.
+//   al:ok:<incidentId>   "✅ Ya se atendió"  → resuelve las alarmas de esa conversación y la devuelve al bot
+//   al:yo:<incidentId>   "💬 Respondo yo"    → deja de repetirse; lo que el encargado escriba le llega al cliente
+//   al:fin:<convId>      "✅ Terminé"        → cierra la atención y el bot vuelve a atender
+// Quién recibe alarmas: los admin con número de alertas + los números de la lista "encargados" (ajuste alert_extra).
+import { ahoraIso, enviar, guardarEstado, obtenerConversacion } from './base.js';
+
+const MAX_REPETICIONES_DEF = 3;
+
+export async function encargados(db) {
+  const admins = (await db.select('admin_users')).filter((a) => a.alert_wa_id)
+    .map((a) => ({ wa_id: String(a.alert_wa_id), nombre: a.display_name ?? 'Dueño' }));
+  const [s] = await db.select('settings', { where: { key: 'alert_extra' }, limit: 1 });
+  const extra = (Array.isArray(s?.value) ? s.value : []).filter((x) => x?.wa_id).map((x) => ({ wa_id: String(x.wa_id), nombre: x.nombre ?? 'Encargado' }));
+  const vistos = new Set();
+  return [...admins, ...extra].filter((x) => !vistos.has(x.wa_id) && vistos.add(x.wa_id));
+}
+export const esEncargado = async (db, wa_id) => (await encargados(db)).find((x) => x.wa_id === String(wa_id)) ?? null;
+
+// "18293855865" → "829-385-5865"
+export const telefono = (wa) => {
+  const d = String(wa ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+  return d.length === 10 ? `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}` : String(wa ?? '');
+};
+
+// Motivo técnico → frase para el dueño
+export function motivoLegible(motivo = '') {
+  const m = String(motivo);
+  const tabla = [
+    [/complaint|queja/, 'Tiene una queja o reclamo'],
+    [/prescription|receta/, 'Pide un medicamento que puede requerir receta'],
+    [/unverified_price/, 'Pregunta por precios'],
+    [/not_in_catalog|fuera_de_catalogo|no_devuelto_por_herramienta|comercio_no_visto/, 'Pidió algo que no está en el catálogo'],
+    [/cita_inventada|monto_inventado|item_de_otro_comercio/, 'El bot se confundió armando el pedido'],
+    [/ambiguous/, 'El bot no entendió bien lo que pide'],
+    [/policy/, 'Pregunta algo de las políticas del negocio'],
+    [/comercio_inactivo/, 'Pidió de un comercio que está inactivo'],
+    [/IA no disponible/, 'La IA no está disponible en este momento'],
+    [/inválida dos veces/, 'El bot no supo qué responder'],
+    [/customer_absent/, 'El cliente no aparece en la entrega'],
+    [/human_request|missing_data|other|none|ia_pide_humano/, 'Pidió hablar con una persona'],
+  ];
+  return (tabla.find(([re]) => re.test(m)) ?? [null, 'Necesita que lo atienda una persona'])[1];
+}
+
+async function quien(db, i) {
+  if (!i.conversation_id) return null;
+  const [c] = await db.select('conversations', { where: { id: i.conversation_id }, limit: 1 });
+  if (!c) return null;
+  let nombre = null;
+  if (c.role === 'rider') nombre = (await db.select('riders', { where: { wa_id: c.wa_id }, limit: 1 }))[0]?.full_name;
+  else nombre = (await db.select('customers', { where: { wa_id: c.wa_id }, limit: 1 }))[0]?.name;
+  const rol = { rider: 'Repartidor', partner: 'Socio' }[c.role] ?? 'Cliente';
+  return { conv: c, rol, etiqueta: `${nombre ? nombre + ' · ' : ''}${telefono(c.wa_id)}` };
+}
+
+const cita = (t, n = 140) => (t ? `💬 "${String(t).length > n ? String(t).slice(0, n - 1) + '…' : t}"` : null);
+
+export async function textoAlarma(db, i) {
+  const q = await quien(db, i);
+  const ultimoDelCliente = [...(i.context?.ultimos_mensajes ?? [])].reverse().find((x) => x.direction === 'in' && x.body)?.body
+    ?? i.context?.mensaje?.texto ?? null;
+  const rep = i.repetida ? `⏰ *Sigue sin atender* (${i.context?.realertas ?? 1}/${i.context?.max_realertas ?? MAX_REPETICIONES_DEF})\n` : '';
+  const quienL = q ? `👤 ${q.rol}: ${q.etiqueta}` : null;
+  let titulo, porque, nota = null;
+  switch (i.kind) {
+    case 'escalamiento':
+      titulo = `🚨 *${q?.rol ?? 'Cliente'} necesita atención*`;
+      porque = `❓ ${motivoLegible(i.context?.motivo ?? i.summary)}`;
+      nota = 'El bot quedó en pausa con este número.';
+      break;
+    case 'error_sistema':
+      titulo = '⚠️ *Falla del sistema*';
+      porque = '❓ No se pudo procesar el mensaje; al cliente le llegó un aviso de error.';
+      nota = `Detalle: ${String(i.summary).replace(/^Error procesando mensaje de \d+: /, '').slice(0, 90)}`;
+      break;
+    case 'fuera_de_zona':
+      titulo = '📍 *Cliente fuera de la zona*';
+      porque = `❓ ${String(i.summary).replace(/^.*?:\s*/, '')}`;
+      break;
+    case 'aprobacion_envio':
+      titulo = '🚌 *Envío por guagua para aprobar*';
+      porque = `❓ ${i.summary}`;
+      nota = 'Apruébalo y ponle el costo en el panel → Pedidos.';
+      break;
+    default:
+      titulo = '🚨 *Alerta*';
+      porque = i.summary;
+  }
+  return [rep + titulo, quienL, i.kind === 'escalamiento' || i.kind === 'error_sistema' ? cita(ultimoDelCliente) : null, porque, nota]
+    .filter(Boolean).join('\n');
+}
+
+export function botonesAlarma(i) {
+  if (!i.conversation_id) return [{ id: `al:ok:${i.id}`, titulo: '✅ Visto' }];
+  return [{ id: `al:ok:${i.id}`, titulo: '✅ Ya se atendió' }, { id: `al:yo:${i.id}`, titulo: '💬 Respondo yo' }];
+}
+
+// Gancho de alarma (ctx.alAlertar): solo las críticas, a todos los encargados
+export function crearAlertador(db, canal) {
+  return async (i) => {
+    if (i.severity !== 'critical') return;
+    const texto = await textoAlarma(db, i);
+    const botones = botonesAlarma(i);
+    for (const a of await encargados(db)) {
+      await canal.enviar(a.wa_id, { texto, botones }).catch(() => {});
+    }
+  };
+}
+
+// Resuelve las alarmas abiertas de una conversación (por quien atendió) y la devuelve al bot
+export async function cerrarAtencion(ctx, convId, { por, nota = 'atendido' } = {}) {
+  const ahora = ahoraIso(ctx);
+  await ctx.db.update('incidents', { conversation_id: convId, status: ['in', ['open', 'acknowledged']] },
+    { status: 'resolved', resolved_at: ahora, resolution: `${nota}${por ? ' · ' + por : ''}` });
+  const [c] = await ctx.db.select('conversations', { where: { id: convId }, limit: 1 });
+  if (c) {
+    await ctx.db.update('conversations', { id: c.id }, { mode: 'bot', operator_id: null,
+      state: { ...(c.state ?? {}), atendido_por: null }, updated_at: ahora });
+  }
+  return c;
+}
+
+// Reconoce (deja de repetir) sin devolver al bot
+export async function reconocerAtencion(ctx, convId, por) {
+  await ctx.db.update('incidents', { conversation_id: convId, status: 'open' },
+    { status: 'acknowledged', acked_at: ahoraIso(ctx), resolution: por ? `atendiendo: ${por}` : null });
+}
+
+// Mensajes de un encargado: botones de alarma y relevo hacia el cliente que está atendiendo.
+// Devuelve true si lo manejó (si no, el mensaje sigue su camino normal).
+export async function turnoEncargado(ctx, conv, m, enc) {
+  const [pref, accion, arg] = String(m.boton_id ?? '').split(':');
+  if (m.tipo === 'button' && pref === 'al') {
+    if (accion === 'fin') {
+      const c = await cerrarAtencion(ctx, arg, { por: enc.nombre, nota: 'atendido por WhatsApp' });
+      await guardarEstado(ctx, conv, { atendiendo: null });
+      return enviar(ctx, conv, { texto: c ? `Listo ✅ ${telefono(c.wa_id)} vuelve a ser atendido por el bot.` : 'Listo ✅' }).then(() => true);
+    }
+    const [i] = await ctx.db.select('incidents', { where: { id: arg }, limit: 1 });
+    if (!i) return enviar(ctx, conv, { texto: 'Esa alarma ya no existe.' }).then(() => true);
+    if (accion === 'ok') {
+      if (i.conversation_id) await cerrarAtencion(ctx, i.conversation_id, { por: enc.nombre });
+      else await ctx.db.update('incidents', { id: i.id }, { status: 'resolved', resolved_at: ahoraIso(ctx), resolution: 'visto · ' + enc.nombre });
+      if (conv.state?.atendiendo === i.conversation_id) await guardarEstado(ctx, conv, { atendiendo: null });
+      const q = i.conversation_id ? await quien(ctx.db, i) : null;
+      await avisarOtros(ctx, conv.wa_id, `✅ ${enc.nombre} marcó como atendido${q ? ': ' + q.etiqueta : ''}.`);
+      return enviar(ctx, conv, { texto: q ? `Listo ✅ Alarma cerrada. El bot vuelve a atender a ${q.etiqueta}.` : 'Listo ✅ Alarma cerrada.' }).then(() => true);
+    }
+    if (accion === 'yo') {
+      if (!i.conversation_id) return enviar(ctx, conv, { texto: 'Esta alarma no tiene un chat para responder.' }).then(() => true);
+      const q = await quien(ctx.db, i);
+      await reconocerAtencion(ctx, i.conversation_id, enc.nombre);
+      await ctx.db.update('conversations', { id: i.conversation_id }, { mode: 'human', state: { ...(q.conv.state ?? {}), atendido_por: conv.wa_id } });
+      await guardarEstado(ctx, conv, { atendiendo: i.conversation_id });
+      await avisarOtros(ctx, conv.wa_id, `💬 ${enc.nombre} está atendiendo a ${q.etiqueta}.`);
+      return enviar(ctx, conv, { texto: `💬 Atendiendo a *${q.etiqueta}*.\nLo que escribas aquí se lo envío tal cual. Cuando termines toca *Terminé* y el bot vuelve a atenderlo.`,
+        botones: [{ id: `al:fin:${i.conversation_id}`, titulo: '✅ Terminé' }] }).then(() => true);
+    }
+    return false;
+  }
+  // Relevo: mientras atiende, su texto le llega al cliente
+  if (conv.state?.atendiendo && m.tipo === 'text' && m.texto?.trim()) {
+    const [c] = await ctx.db.select('conversations', { where: { id: conv.state.atendiendo }, limit: 1 });
+    if (!c || c.mode !== 'human' || c.state?.atendido_por !== conv.wa_id) {
+      await guardarEstado(ctx, conv, { atendiendo: null });
+      return false;
+    }
+    await enviar(ctx, c, { texto: m.texto.trim() });
+    return true;
+  }
+  return false;
+}
+
+// Mientras un encargado atiende a ese cliente, lo que el cliente escriba le llega al encargado
+export async function reenviarAlEncargado(ctx, conv, m) {
+  const a = conv.state?.atendido_por;
+  if (!a) return false;
+  const contenido = m.tipo === 'text' ? m.texto
+    : m.tipo === 'location' ? `📍 mandó su ubicación: https://maps.google.com/?q=${m.lat},${m.lng}`
+    : m.tipo === 'audio' ? '🎤 mandó un audio (escúchalo en el panel)'
+    : m.tipo === 'image' ? '📷 mandó una foto (mírala en el panel)'
+    : m.tipo === 'button' ? `tocó "${m.boton_titulo ?? m.boton_id}"` : 'mandó un mensaje';
+  const encConv = await obtenerConversacion(ctx, a);
+  await enviar(ctx, encConv, { texto: `💬 *${telefono(conv.wa_id)}:* ${contenido}`,
+    botones: [{ id: `al:fin:${conv.id}`, titulo: '✅ Terminé' }] });
+  return true;
+}
+
+async function avisarOtros(ctx, menos, texto) {
+  for (const a of await encargados(ctx.db)) if (a.wa_id !== String(menos)) await ctx.canal.enviar(a.wa_id, { texto }).catch(() => {});
+}

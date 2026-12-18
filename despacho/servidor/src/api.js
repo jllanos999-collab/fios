@@ -6,6 +6,7 @@ import { cargarPedido, transicionar } from './pedido.js';
 import { enviar, ahoraIso } from './base.js';
 import { iniciarDespacho } from './despacho.js';
 import { enviarResumenAprobado } from './cliente.js';
+import { cerrarAtencion, encargados, reconocerAtencion } from './alertas.js';
 
 const json = (data, status = 200, cors = {}) => new Response(JSON.stringify(data), {
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors } });
@@ -137,7 +138,7 @@ async function ruta(ctx, admin, metodo, p, q, b) {
       if (!b.resolucion) throw new Error('RESOLUTION_REQUIRED');
       const [i] = await db.update('incidents', { id: uuid(id) }, { status: b.descartar ? 'dismissed' : 'resolved', resolved_at: ahoraIso(ctx),
         resolved_by: admin.user_id, resolution: b.resolucion, blocking: false });
-      if (i?.conversation_id && b.devolver_a_bot) await db.update('conversations', { id: i.conversation_id }, { mode: 'bot', operator_id: null });
+      if (i?.conversation_id && b.devolver_a_bot) await cerrarAtencion(ctx, i.conversation_id, { por: admin.display_name ?? 'panel', nota: b.resolucion });
       return i;
     }
     case 'GET api/conversaciones/:id': {
@@ -150,10 +151,28 @@ async function ruta(ctx, admin, metodo, p, q, b) {
       const [c] = await db.select('conversations', { where: { id: uuid(id) } });
       await db.update('conversations', { id: c.id }, { mode: 'human', operator_id: admin.user_id });
       await enviar(ctx, c, { texto: b.texto.trim() });
+      await reconocerAtencion(ctx, c.id, admin.display_name ?? 'panel');   // ya lo están atendiendo: la alarma deja de repetirse
       return { ok: true };
     }
     case 'POST api/conversaciones/:id/devolver':
-      return db.update('conversations', { id: uuid(id) }, { mode: 'bot', operator_id: null });
+      return [await cerrarAtencion(ctx, uuid(id), { por: admin.display_name ?? 'panel', nota: 'devuelto al bot desde el panel' })];
+
+    // ---------------- encargados que reciben alarmas por WhatsApp (además del dueño)
+    case 'GET api/ajustes/encargados':
+      return encargados(db);
+    case 'POST api/ajustes/encargados': {
+      if (admin.role !== 'owner') throw new Error('ONLY_OWNER');
+      const lista = (Array.isArray(b.encargados) ? b.encargados : []).map((x) => {
+        let wa = String(x.wa_id ?? '').replace(/\D/g, '');
+        if (wa.length === 10) wa = '1' + wa;
+        if (wa.length < 11 || wa.length > 15) throw new Error('BAD_PHONE');
+        return { wa_id: wa, nombre: String(x.nombre ?? '').trim().slice(0, 40) || 'Encargado' };
+      }).slice(0, 10);
+      const [ya] = await db.select('settings', { where: { key: 'alert_extra' }, limit: 1 });
+      if (ya) await db.update('settings', { key: 'alert_extra' }, { value: lista, updated_at: ahoraIso(ctx) });
+      else await db.insert('settings', { key: 'alert_extra', value: lista });
+      return lista;
+    }
 
     // ---------------- repartidores
     case 'GET api/repartidores': {

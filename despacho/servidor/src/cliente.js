@@ -138,11 +138,13 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
   }
   salida.show_items = (salida.show_items ?? []).filter((id) => vistos.items.has(id));
   salida._texto = texto;
+  if (PIDE_TASA.test(texto)) salida.show_rate = true;
   return aplicarCliente(ctx, conv, cliente, salida, v);
 }
 
 const sinTilde = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const PROMETE_BUSCAR = /d[ée]jame (ver|buscar|revisar|chequear)|(un|dame un) (momento|momentito|segundo)|ya te (busco|digo|reviso)|voy a (buscar|revisar|ver)/i;
+const PIDE_TASA = /(a c[oó]mo|a cu[aá]nto|cu[aá]nto).{0,25}(d[oó]lar|d[oó]lares|us\$|usd)|tasa (del d[ií]a|de cambio|del d[oó]lar)/i;
 const PIDE_MENU = /precio|cu[aá]nto (cuesta|vale|sale|es|son|cobran)|men[uú]|la carta|qu[ée] (tienen|tienes|hay|venden|ofrecen)|opciones/i;
 
 // Lista con precios REALES del catálogo (la IA solo elige qué mostrar; las cifras salen de la base)
@@ -268,7 +270,9 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
   }
 
   if (salida.intent === 'ready_for_summary' && d) return intentarResumen(ctx, conv, d, salida.reply);
-  return enviar(ctx, conv, { texto: salida.reply + await textoMenu(ctx, salida.show_items) }, d?.id);
+  const tasa = salida.show_rate ? await tasaActual(ctx) : null;
+  const lineaTasa = tasa ? `\n\n💵 Tasa de hoy: US$1 = ${formatear(Math.round(tasa * 100), 'DOP')}. Puedes pagar en pesos o en dólares.` : '';
+  return enviar(ctx, conv, { texto: salida.reply + await textoMenu(ctx, salida.show_items) + lineaTasa }, d?.id);
 }
 
 async function recalcularEstimado(ctx, orderId) {
@@ -297,7 +301,12 @@ export async function intentarResumen(ctx, conv, d, replyIA) {
   const z = await ctx.db.rpc('fn_zone_check', { p_lat: d.dropoff_lat, p_lng: d.dropoff_lng });
   if (!z.ok) return fueraDeZonaPorPin(ctx, conv, z, d.id);
 
-  const origen = d.merchant ? { lat: d.merchant.lat, lng: d.merchant.lng } : { lat: d.pickup_lat, lng: d.pickup_lng };
+  let origen = d.merchant ? { lat: d.merchant.lat, lng: d.merchant.lng } : { lat: d.pickup_lat, lng: d.pickup_lng };
+  let origenAprox = false;
+  if (origen.lat == null && !d.merchant) {   // mandado a un negocio sin pin: se cotiza desde el centro de la zona (aprox.)
+    const zz = await zona(ctx);
+    if (zz?.centro?.lat != null) { origen = { lat: zz.centro.lat, lng: zz.centro.lng }; origenAprox = true; }
+  }
   if (origen.lat == null) return escalar(ctx, conv, { motivo: 'el comercio no tiene ubicación cargada', orderId: d.id });
   let q;
   try {
@@ -314,7 +323,7 @@ export async function intentarResumen(ctx, conv, d, replyIA) {
     nuevoPlan.rate = tasa;                       // se congela la tasa que ve el cliente
   }
   const stale = d.items.some((i) => i.catalog_item_id && conv.state?.stale?.includes(i.catalog_item_id));
-  await ctx.db.update('orders', { id: d.id }, { delivery_fee_minor: q.fee_minor, delivery_quote: { ...q, precio_referencial: stale },
+  await ctx.db.update('orders', { id: d.id }, { delivery_fee_minor: q.fee_minor, delivery_quote: { ...q, precio_referencial: stale, origen_aprox: origenAprox },
     payment_plan: nuevoPlan });
   d = await cargarPedido(ctx, d.id);
 
@@ -397,6 +406,12 @@ export async function ubicacionCliente(ctx, conv, lat, lng) {
     await guardarEstado(ctx, conv, { pin: { lat, lng } });
     if (!z.ok) return fueraDeZonaPorPin(ctx, conv, z);
     return enviar(ctx, conv, { texto: '📍 Ubicación recibida. ¿Qué te gustaría pedir hoy?' });
+  }
+  // Paquete dentro de la zona sin comercio: el primer pin es dónde recogemos, el segundo dónde entregamos
+  if (d.kind === 'parcel' && !d.merchant_id && d.shipping_mode !== 'intercity' && d.pickup_lat == null) {
+    await ctx.db.update('orders', { id: d.id }, { pickup_lat: lat, pickup_lng: lng });
+    if (!z.ok) return fueraDeZonaPorPin(ctx, conv, z, d.id);
+    return enviar(ctx, conv, { texto: '📍 Listo, ahí recogemos el paquete ✅\nAhora mándame el pin 📍 de *dónde lo entregamos* (o escríbeme la dirección y una referencia).' }, d.id);
   }
   if (d.shipping_mode === 'intercity') {   // en un envío, el pin es dónde recogemos
     await ctx.db.update('orders', { id: d.id }, { pickup_lat: lat, pickup_lng: lng });

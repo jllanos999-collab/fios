@@ -33,6 +33,7 @@ const ERRORES = {
   TARIFF_ONLY_OWNER: 'Solo el dueño puede cambiar la tarifa.', FX_RATE_OUT_OF_RANGE: 'Esa tasa no parece real (30–150).',
   MERCHANT_OVERPAY: 'Ese pago supera lo que se le debe al comercio.', ORDER_BAD_TRANSITION: 'Ese cambio de estado no está permitido.',
   RIDER_HAS_ACTIVE_ORDERS: 'El repartidor tiene pedidos activos.', SETTLE_NEEDS_ACTOR: 'Falta el responsable.', no_autorizado: 'Sesión vencida.',
+  ONLY_OWNER: 'Solo el dueño puede cambiar esto.', BAD_PHONE: 'Hay un número que no parece válido (ej.: 809-555-1234).',
   ZONE_ONLY_OWNER: 'Solo el dueño puede cambiar la zona.', ZONE_BAD_CENTER: 'El centro no parece estar en RD.', ZONE_BAD_RADIUS: 'Radio entre 0.5 y 80 km.',
   APPROVAL_ONLY_OWNER: 'Solo el dueño aprueba envíos.', APPROVAL_NOT_PENDING: 'Ese envío ya no espera aprobación.', APPROVAL_NEEDS_DESTINATION: 'Falta a dónde lleva el paquete el repartidor.',
   BAD_WA_ID: 'Ese número no es válido (ej. 18095551234).', WA_ID_IS_RIDER: 'Ese número es de un repartidor.', BAD_PARTNER: 'Falta el nombre del socio.',
@@ -533,7 +534,8 @@ ACC['pagar-comercio'] = ({ id, n, cur, m }) => dialogo(h`<form class="form"><h2 
 
 // ---------------------------------------------------------------- AJUSTES
 VISTAS.ajustes = async () => {
-  const [a, cs] = await Promise.all([GET('/api/ajustes'), GET('/api/comercios')]);
+  const [a, cs, encs] = await Promise.all([GET('/api/ajustes'), GET('/api/comercios'), GET('/api/ajustes/encargados')]);
+  const extra = (a.ajustes ?? []).find((x) => x.key === 'alert_extra')?.value ?? [];
   const t = a.tarifa ?? {};
   const z = (a.ajustes ?? []).find((x) => x.key === 'service_area')?.value ?? {};
   const rd = (x) => (x == null ? '' : (Number(x) / 100).toFixed(2));
@@ -576,6 +578,11 @@ VISTAS.ajustes = async () => {
         <label class="ancho">% del delivery para el repartidor <input name="pct" inputmode="decimal" value="${(a.comision_bps ?? 6000) / 100}" required></label>
         <p class="ancho sutil" style="margin:0">Aplica a pedidos que se confirmen desde ahora; los anteriores conservan la suya.</p>
         <div class="acciones ancho"><button class="primario">Guardar comisión</button></div></form>
+      <form class="tarjeta form" id="f-encargados"><h2 class="ancho">Quién recibe las alarmas</h2>
+        <p class="ancho sutil" style="margin:0">Además del dueño (${encs.filter((x) => !extra.some((e) => e.wa_id === x.wa_id)).map((x) => x.wa_id).join(', ') || 'sin número'}).
+          Pueden marcar una alarma como atendida o responderle al cliente desde su WhatsApp. Un número por línea: <code>número, nombre</code>.</p>
+        <label class="ancho">Encargados <textarea name="lista" rows="3" placeholder="809-555-1234, Pedro">${extra.map((x) => `${x.wa_id}, ${x.nombre}`).join('\n')}</textarea></label>
+        <div class="acciones ancho"><button class="primario">Guardar encargados</button></div></form>
     </div>
     <div class="tarjeta"><h2>Historial de tarifas</h2><div class="tabla-scroll"><table><thead><tr><th>Desde</th><th class="num">Base</th><th class="num">Km incl.</th><th class="num">Por km</th><th class="num">Máx km</th></tr></thead><tbody>
       ${a.historial_tarifas.map((x) => crudo(h`<tr><td>${fechaHora(x.effective_from)}</td><td class="num">${dinero(x.base_minor)}</td><td class="num">${x.included_km}</td><td class="num">${dinero(x.per_km_minor)}</td><td class="num">${x.max_km}</td></tr>`))}
@@ -589,6 +596,9 @@ VISTAS.ajustes.despues = () => {
   $('#f-zona').onsubmit = async (e) => { e.preventDefault(); const v = Object.fromEntries(new FormData(e.target));
     await intentar(() => POST('/api/ajustes/zona', { nombre: v.nombre, lat: Number(v.lat), lng: Number(v.lng), radio_km: Number(v.radio_km), dentro: v.dentro, fuera: v.fuera }), 'Zona guardada'); recargar(); };
   $('#f-tasa').onsubmit = async (e) => { e.preventDefault(); await intentar(() => POST('/api/ajustes/tasa', { tasa: Number(e.target.tasa.value) }), 'Tasa guardada'); recargar(); };
+  $('#f-encargados').onsubmit = async (e) => { e.preventDefault();
+    const encargados = e.target.lista.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [n, ...r] = l.split(','); return { wa_id: n.trim(), nombre: r.join(',').trim() }; });
+    await intentar(() => POST('/api/ajustes/encargados', { encargados }), 'Encargados guardados'); recargar(); };
   $('#f-comision').onsubmit = async (e) => { e.preventDefault(); await intentar(() => POST('/api/ajustes/comision', { bps: Math.round(Number(e.target.pct.value) * 100) }), 'Comisión guardada'); recargar(); };
 };
 ACC['probar-zona'] = async () => {

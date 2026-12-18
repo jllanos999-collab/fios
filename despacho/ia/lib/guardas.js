@@ -57,7 +57,7 @@ export function verificarTurnoCliente(salida, schema, ctx) {
       const dias = (ctx.ahora - new Date(it.last_verified_at)) / 864e5;
       if (dias > ctx.precioViejoDias) r.motivos.push('precio_referencial:' + op.catalog_item_id);
     } else if (op.free_text) {
-      if (!permiteTextoLibre) r.subir('escalate', 'ai_guard:item_fuera_de_catalogo_en_' + categoria);
+      if (!permiteTextoLibre) r.subir('retry', `free_text_en_${categoria}: si el negocio no está registrado es un mandado (category "mandados", el negocio en pickup_text); si está registrado, usa ids de search_catalog`);
     } else if (op.op === 'add') r.subir('retry', 'add_sin_item');
   }
 

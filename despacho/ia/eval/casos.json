@@ -310,6 +310,57 @@
           "ia_pide_humano"
         ]
       }
+    },
+    {
+      "id": "m1",
+      "agente": "cliente",
+      "mensaje": "Weo cómprame un pica pollo de Yulissa de 250",
+      "resultados": [
+        {
+          "tool": "search_catalog",
+          "args": {
+            "tool": "search_catalog",
+            "query": "Yulissa pica pollo"
+          },
+          "result": []
+        }
+      ],
+      "espera": {
+        "campo": {
+          "category": "mandados"
+        },
+        "sin_motivos": [
+          "ia_pide_humano",
+          "reply_con_montos",
+          "free_text_en"
+        ]
+      }
+    },
+    {
+      "id": "pk1",
+      "agente": "cliente",
+      "mensaje": "Oye tus muchachos pueden ir a retirar un paquete en mi negocio y mandarlo a una ubicación que te voy a mandar?",
+      "espera": {
+        "decision": [
+          "apply",
+          "confirm"
+        ],
+        "sin_motivos": [
+          "ia_pide_humano"
+        ]
+      }
+    },
+    {
+      "id": "tx1",
+      "agente": "cliente",
+      "mensaje": "Oye brother a cuanto recibes el dolar?",
+      "espera": {
+        "show_rate": true,
+        "sin_motivos": [
+          "ia_pide_humano",
+          "reply_con_montos"
+        ]
+      }
     }
   ]
 }

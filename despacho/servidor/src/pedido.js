@@ -53,7 +53,7 @@ export function textoResumen(o) {
   }
   const km = o.delivery_quote?.km;
   if (o.shipping_mode === 'intercity') l.push(`Envío a ${o.destination_place ?? 'fuera de la zona'} (guagua/mensajería): ${formatear(Number(o.delivery_fee_minor), o.currency)}`);
-  else l.push(`Delivery${km ? ` (${Number(km).toFixed(1)} km)` : ''}: ${formatear(Number(o.delivery_fee_minor), o.currency)}`);
+  else l.push(`Delivery${km ? ` (${o.delivery_quote?.origen_aprox ? 'aprox. ' : ''}${Number(km).toFixed(1)} km)` : ''}: ${formatear(Number(o.delivery_fee_minor), o.currency)}`);
   if (Number(o.tip_minor)) l.push(`Propina: ${formatear(Number(o.tip_minor), o.currency)}`);
   l.push(`*Total: ${formatear(total(o), o.currency)}*`);
   l.push(`Pago: ${textoPago(o)}`);

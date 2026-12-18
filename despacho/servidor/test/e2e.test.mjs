@@ -8,6 +8,8 @@ import { crearCanalSim } from '../src/canal/sim.js';
 import { procesarEntrada } from '../src/orquestador.js';
 import { alTemporizador } from '../src/despacho.js';
 import { enviarResumenAprobado } from '../src/cliente.js';
+import { crearAlertador } from '../src/alertas.js';
+import { barrido } from '../src/barrido.js';
 
 const ANA = '18095550001', BETO = '18095550002';
 const NOMBRE = { [ANA]: 'Ana', [BETO]: 'Beto' };
@@ -364,6 +366,90 @@ t('17. menú y precios: el sistema los muestra con cifras reales; no se escala p
   await texto(C, 'ok gracias');
   ms = await bandeja(C);
   assert.doesNotMatch(textos(ms), /Acetaminof/);
+});
+
+t('18. alarmas: texto claro con botones; "Respondo yo" pasa mensajes en ambos sentidos; "Terminé" devuelve al bot; repeticiones con tope', async () => {
+  const DUENO = '18490000001', C = '18097770018';
+  await db.pool.query(`update admin_users set alert_wa_id = $1 where user_id = $2`, [DUENO, OWNER]);
+  ctx.alAlertar = crearAlertador(db, ctx.canal);
+  try {
+    guion('cliente', cli({ action: 'escalate', intent: 'complaint', reply: 'Lo siento', need_human: true, need_human_reason: 'complaint' }));
+    await texto(C, 'El pedido de ayer llegó frío y quiero mi dinero');
+    let al = await bandeja(DUENO);
+    assert.equal(al.length, 1);
+    assert.match(al[0].texto, /Cliente necesita atención/);
+    assert.match(al[0].texto, /809-777-0018/);
+    assert.match(al[0].texto, /llegó frío/);
+    assert.match(al[0].texto, /Tiene una queja/);
+    assert.doesNotMatch(al[0].texto, /ia_pide_humano|ai_guard/);
+    const [ok, yo] = al[0].botones.map((b) => b.id);
+    assert.match(ok, /^al:ok:/); assert.match(yo, /^al:yo:/);
+    await bandeja(C);
+
+    // "Respondo yo": deja de repetirse y se vuelve un chat a través del dueño
+    await boton(DUENO, yo);
+    assert.match(textos(await bandeja(DUENO)), /Atendiendo a/);
+    const inc = await uno(`select * from incidents where id = $1`, [yo.split(':')[2]]);
+    assert.equal(inc.status, 'acknowledged');
+    await texto(C, 'hola? alguien?');
+    assert.match(textos(await bandeja(DUENO)), /809-777-0018:\* hola\? alguien\?/);
+    await texto(DUENO, 'Hola, soy el encargado. Ya te hago el reembolso 🙏');
+    assert.equal(textos(await bandeja(C)), 'Hola, soy el encargado. Ya te hago el reembolso 🙏');
+    await db.pool.query(`update incidents set created_at = now() - interval '1 hour' where id = $1`, [inc.id]);
+    await barrido(ctx);
+    assert.equal((await bandeja(DUENO)).length, 0, 'reconocida: no se repite');
+
+    // "Terminé": se resuelve y el bot vuelve a atender
+    await boton(DUENO, `al:fin:${inc.conversation_id}`);
+    assert.match(textos(await bandeja(DUENO)), /vuelve a ser atendido por el bot/);
+    assert.equal((await uno(`select status from incidents where id = $1`, [inc.id])).status, 'resolved');
+    assert.equal((await uno(`select mode from conversations where wa_id = $1`, [C])).mode, 'bot');
+    guion('cliente', cli({ intent: 'greeting', reply: '¡Hola! ¿Qué te gustaría pedir?' }));
+    await texto(C, 'gracias');
+    assert.match(textos(await bandeja(C)), /Qué te gustaría pedir/);
+    assert.equal(textos(await bandeja(DUENO)), '', 'el dueño ya no recibe lo del cliente');
+
+    // Sin atender: se repite como mucho 3 veces y "Ya se atendió" la cierra
+    guion('cliente', cli({ action: 'escalate', intent: 'human_request', reply: 'Te paso', need_human: true, need_human_reason: 'other' }));
+    await texto(C, 'quiero hablar con alguien');
+    al = await bandeja(DUENO);
+    const id2 = al[0].botones[0].id.split(':')[2];
+    for (let k = 0; k < 5; k++) {
+      await db.pool.query(`update incidents set created_at = now() - interval '1 hour',
+        context = context || jsonb_build_object('realertado_at', (now() - interval '1 hour')::text) where id = $1`, [id2]);
+      await barrido(ctx);
+    }
+    const reps = (await bandeja(DUENO)).filter((m) => /Sigue sin atender/.test(m.texto));
+    assert.equal(reps.length, 3);
+    assert.match(reps[2].texto, /\(3\/3\)/);
+    await boton(DUENO, `al:ok:${id2}`);
+    assert.match(textos(await bandeja(DUENO)), /Alarma cerrada/);
+    assert.equal((await uno(`select mode from conversations where wa_id = $1`, [C])).mode, 'bot');
+    await bandeja(C);
+  } finally {
+    ctx.alAlertar = undefined;
+    await db.pool.query(`update admin_users set alert_wa_id = null where user_id = $1`, [OWNER]);
+  }
+});
+
+t('19. mandado de un negocio no registrado, paquete local con dos pines y tasa del dólar', async () => {
+  const C = '18097770019';
+  guion('cliente', cli({ intent: 'other', reply: 'Sí aceptamos dólares 👍', show_rate: true }));
+  await texto(C, 'a cuánto recibes el dólar?');
+  assert.match(textos(await bandeja(C)), /US\$1 = RD\$59\.50/);
+
+  guion('cliente', cli({ intent: 'build_order', reply: 'Claro, ¿dónde lo recogemos y a dónde lo llevamos? 📍',
+    order_fields: { category: 'paqueteria', notes: 'paquete de mi negocio' } }));
+  await texto(C, 'pueden retirar un paquete en mi negocio y llevarlo a otra parte?');
+  await bandeja(C);
+  await llega(C, { tipo: 'location', lat: 18.6135, lng: -68.7040 });
+  assert.match(textos(await bandeja(C)), /ahí recogemos el paquete.*\n.*dónde lo entregamos/s);
+  await llega(C, { tipo: 'location', lat: 18.6200, lng: -68.7300 });
+  const o = await pedidoDe(C);
+  assert.equal(o.kind, 'parcel');
+  assert.ok(o.pickup_lat != null && o.dropoff_lat != null, 'dos puntos distintos');
+  assert.notEqual(Number(o.pickup_lng), Number(o.dropoff_lng));
+  await bandeja(C);
 });
 
 t('12. no quedó guion sin usar ni errores de sistema', async () => {

@@ -7,10 +7,15 @@ import { procesarBoton, resolverPendiente, respuestaCorta } from './botones.js';
 import { turnoCliente, ubicacionCliente } from './cliente.js';
 import { riderDe, turnoRepartidor, pedidoActivo } from './repartidor.js';
 import { turnoSocio } from './socio.js';
+import { esEncargado, reenviarAlEncargado, turnoEncargado } from './alertas.js';
 import { esquemaDe } from './llm.js';
 import { validar } from '../../ia/lib/esquema.js';
 
+// Número de ejemplo que usa Meta en el botón "Probar" del webhook: no es una persona
+const PRUEBA_META = '16315551181';
+
 export async function procesarEntrada(ctx, m) {
+  if (m.canal === 'whatsapp' && String(m.wa_id) === PRUEBA_META) return { ignorado: 'prueba_de_meta' };
   // 1. Idempotencia: el mismo id externo se procesa una sola vez (Meta reintenta webhooks)
   const nuevo = await ctx.db.insert('webhook_events', { source: m.canal ?? 'sim', external_id: String(m.id_externo), kind: 'message', payload: sinMedia(m) },
     { ignorarDuplicados: 'source,external_id,kind' });
@@ -50,6 +55,10 @@ async function despachar(ctx, conv, m, msg) {
     return enviar(ctx, conv, { texto: `Modo ${rol === 'rider' ? 'repartidor' : 'cliente'} activado.` });
   }
 
+  // Encargados (dueño y números de alertas): botones de las alarmas y respuestas a un cliente que están atendiendo
+  const enc = await esEncargado(ctx.db, conv.wa_id);
+  if (enc && await turnoEncargado(ctx, conv, m, enc)) return;
+
   // ¿Quién escribe? Un número registrado como socio (o el teléfono de un comercio) no es un cliente.
   if (!conv.state?.rol_forzado) {
     const quien = await ctx.db.rpc('fn_identify_contact', { p_wa_id: conv.wa_id });
@@ -63,7 +72,7 @@ async function despachar(ctx, conv, m, msg) {
 
   // Botones: siempre (incluso en modo humano, para que el dinero y los estados no se traben)
   if (m.tipo === 'button') return procesarBoton(ctx, conv, m.boton_id);
-  if (conv.mode === 'human') return;   // un operador atiende: la IA no habla
+  if (conv.mode === 'human') { await reenviarAlEncargado(ctx, conv, m); return; }   // una persona atiende: la IA no habla
 
   // Respuesta escrita a una pregunta abierta del sistema
   if (m.tipo === 'text') {

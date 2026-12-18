@@ -36,13 +36,16 @@ test('cliente: ítem que ninguna herramienta devolvió = alucinación → escala
   assert.equal(verificarTurnoCliente(out, CLI, ctxCliente('quiero un mofongo')).decision, 'escalate');
 });
 
-test('cliente: ítem de otro comercio o comida fuera de catálogo → escalar', () => {
+test('cliente: ítem de otro comercio → escalar; comida en texto libre → reintentar como mandado', () => {
   const otro = { ...base, action: 'reply', intent: 'build_order', reply: 'ok', order_fields: { merchant_id: 'm1' },
     cart_ops: [{ op: 'add', catalog_item_id: 'ix', qty: 1, evidence: 'una pizza' }] };
   assert.equal(verificarTurnoCliente(otro, CLI, ctxCliente('una pizza')).decision, 'escalate');
   const libre = { ...base, action: 'reply', intent: 'build_order', reply: 'ok',
     cart_ops: [{ op: 'add', free_text: 'mofongo', qty: 1, evidence: 'un mofongo' }] };
-  assert.equal(verificarTurnoCliente(libre, CLI, ctxCliente('un mofongo')).decision, 'escalate');
+  const l = verificarTurnoCliente(libre, CLI, ctxCliente('un mofongo'));
+  assert.equal(l.decision, 'retry');
+  assert.match(l.motivos.join(), /mandados/);
+  assert.equal(verificarTurnoCliente(libre, CLI, ctxCliente('un mofongo', { categoria: 'mandados' })).decision, 'apply');
   const super_ = verificarTurnoCliente(libre, CLI, ctxCliente('un mofongo', { categoria: 'supermercado' }));
   assert.equal(super_.decision, 'apply');
 });
