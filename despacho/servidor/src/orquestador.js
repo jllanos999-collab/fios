@@ -18,6 +18,8 @@ export async function procesarEntrada(ctx, m) {
 
   const conv = await obtenerConversacion(ctx, m.wa_id);
   await ctx.db.update('conversations', { id: conv.id }, { last_inbound_at: ahoraIso(ctx) });
+  const canal = m.canal === 'sim' ? 'sim' : 'whatsapp';   // por dónde se le responde a este número
+  if (conv.state?.canal !== canal) await guardarEstado(ctx, conv, { canal });
   const [msg] = await ctx.db.insert('messages', { conversation_id: conv.id, wamid: m.canal === 'whatsapp' ? String(m.id_externo) : null,
     direction: 'in', type: m.tipo === 'button' ? 'interactive' : m.tipo, body: m.texto ?? m.boton_titulo ?? null, payload: sinMedia(m) });
 

@@ -6,7 +6,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { crearDbPostgrest } from './db/postgrest.js';
 import { crearLlmGemini } from './llm.js';
-import { crearCanalSim } from './canal/sim.js';
+import { crearCanalSim, crearCanalMixto } from './canal/sim.js';
 import { crearCanalWhatsApp, firmaValida, leerWebhook } from './canal/whatsapp.js';
 import { procesarEntrada } from './orquestador.js';
 import { alTemporizador } from './despacho.js';
@@ -17,7 +17,7 @@ import { barrido, crearAlertador } from './barrido.js';
 function crearCtx(env) {
   const db = crearDbPostgrest({ url: env.SUPABASE_URL, key: env.SUPABASE_SERVICE_KEY });
   const wa = env.CANAL === 'whatsapp' ? crearCanalWhatsApp({ token: env.WA_TOKEN, phoneId: env.WA_PHONE_ID }) : null;
-  const canal = wa ?? crearCanalSim(db);
+  const canal = wa ? crearCanalMixto(db, wa) : crearCanalSim(db);
   return {
     db, canal, wa,
     llm: crearLlmGemini({ key: env.GEMINI_API_KEY }),
