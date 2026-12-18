@@ -11,6 +11,7 @@
 | `supabase/schema.sql` | Base de datos en Supabase (tablas, seguridad y funciones). |
 | `app/` | Configuración de Capacitor e icono del APK de testers. |
 | `docs/` | Guías paso a paso (Supabase y publicación). |
+| `despacho/` | **Proyecto nuevo:** plataforma de despacho multirubro por WhatsApp (arquitectura, SQL probado). Independiente de Fi.OS. |
 
 ## Flujo de la beta
 

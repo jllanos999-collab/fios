@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Corre la suite contra un Postgres local vacío. Uso: PGHOST=... PGPORT=... ./run.sh
+set -euo pipefail
+cd "$(dirname "$0")"
+P="psql -U ${PGUSER:-postgres} -v ON_ERROR_STOP=1 -X -q"
+$P -c "drop database if exists despacho_test" -c "create database despacho_test"
+$P -d despacho_test -f 00_supabase_stub.sql
+$P -d despacho_test -f ../001_schema.sql >/dev/null 2>&1 || $P -d despacho_test -f ../001_schema.sql
+$P -d despacho_test -f ../001_schema.sql >/dev/null 2>&1 && echo "esquema re-ejecutable: OK"
+$P -d despacho_test -f 10_flujo_completo.sql
+PSQL="psql -U ${PGUSER:-postgres} -d despacho_test" ./race.sh
+$P -d despacho_test -f 20_post_carrera.sql
