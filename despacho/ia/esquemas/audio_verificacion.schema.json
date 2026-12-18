@@ -1,0 +1,16 @@
+{
+  "$id": "audio_verificacion.v1",
+  "title": "Segunda escucha independiente: solo datos críticos",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["amounts", "status_command", "heard_clearly"],
+  "properties": {
+    "amounts": { "type": "array", "maxItems": 4, "items": {
+      "type": "object", "additionalProperties": false, "required": ["spoken"],
+      "properties": { "spoken": { "type": "string", "maxLength": 120, "description": "Tal como se pronunció, en palabras" } } } },
+    "address_or_reference": { "type": "string", "maxLength": 300 },
+    "order_code": { "type": "string", "maxLength": 20 },
+    "status_command": { "type": "string", "enum": ["none", "available", "pause", "off_shift", "picked_up", "delivered", "collected", "cancel"] },
+    "heard_clearly": { "type": "boolean" }
+  }
+}

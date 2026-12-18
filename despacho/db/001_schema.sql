@@ -13,6 +13,10 @@
 --      transiciones permitidas + guardas + bitácora).
 --   5. Asignación de repartidor con bloqueo de fila: si dos aceptan a la vez,
 --      gana uno y el otro recibe 'already_taken' (fn_claim_offer).
+--   6. Dos monedas (DOP y USD). Cada asiento cuadra POR MONEDA; los cambios de
+--      moneda pasan por la cuenta fx_position con la tasa congelada del momento.
+--   7. El producto SIEMPRE se le debe al comercio al entregar; el pago al comercio
+--      es un evento aparte (lo paga el repartidor antes/después, o el dueño transfiere).
 -- =====================================================================
 
 create extension if not exists pgcrypto;
@@ -36,11 +40,6 @@ do $$ begin
     'off_shift','available','busy','paused','unconfirmed','suspended'
   );
   create type offer_status as enum ('sent','won','lost','rejected','expired','cancelled');
-  create type merchant_settlement_mode as enum (
-    'rider_pays_at_pickup', -- el repartidor paga en caja con su dinero y lo recupera al cobrar
-    'house_credit',         -- el comercio le fía a la casa; la casa le paga después
-    'prepaid_by_customer'   -- el cliente le pagó directo al comercio (no pasa por nosotros)
-  );
   create type actor_type as enum ('customer','rider','operator','owner','system','ai');
   create type incident_severity as enum ('info','warning','critical');
   create type incident_status as enum ('open','acknowledged','resolved','dismissed');
@@ -51,6 +50,7 @@ do $$ begin
     'house_cash',             -- efectivo físico de la casa
     'house_bank',             -- cuenta bancaria de la casa
     'owner_delivery_revenue', -- GANANCIA del dueño (solo su parte del delivery)
+    'fx_position',            -- puente de cambio de moneda (USD recibidos que valen X DOP)
     'adjustments'             -- ajustes manuales del dueño (siempre con motivo)
   );
 exception when duplicate_object then null; end $$;
@@ -77,9 +77,10 @@ create table if not exists settings (
   updated_at timestamptz not null default now()
 );
 insert into settings(key, value) values
-  ('currency',                 '"USD"'),
-  ('offer_wave_sizes',         '[3,5,999]'),
-  ('offer_ttl_seconds',        '60'),
+  ('base_currency',            '"DOP"'),
+  ('accepted_currencies',      '["DOP","USD"]'),
+  ('offer_wave_sizes',         '[2,999]'),         -- flota pequeña: top 2, luego todos
+  ('offer_ttl_seconds',        '45'),
   ('rider_stale_minutes',      '45'),
   ('price_stale_days',         '7'),
   ('stt_min_word_confidence',  '0.85'),
@@ -112,7 +113,7 @@ create table if not exists merchants (
   lat             double precision,
   lng             double precision,
   is_active       boolean not null default true,  -- "cadena activa"
-  settlement_mode merchant_settlement_mode not null default 'rider_pays_at_pickup',
+  default_payer   text not null default 'rider' check (default_payer in ('rider','owner')), -- quién suele pagarle
   opening_hours   jsonb,                           -- {"mon":[["09:00","22:00"]],...}
   notes_for_rider text,
   created_at      timestamptz not null default now()
@@ -129,6 +130,7 @@ create table if not exists catalog_items (
   name             text not null,
   description      text,
   price_minor      bigint not null check (price_minor >= 0),
+  currency         text not null default 'DOP' check (currency in ('DOP','USD')),
   is_available     boolean not null default true,
   requires_prescription boolean not null default false,
   image_path       text,                           -- Storage
@@ -203,11 +205,21 @@ create table if not exists shifts (
   opened_at           timestamptz not null default now(),
   closed_at           timestamptz,
   status              text not null default 'open' check (status in ('open','closing','settled')),
-  expected_cash_minor bigint,                    -- calculado por el sistema al cerrar
-  declared_cash_minor bigint,                    -- lo que el repartidor dice/entrega
-  difference_minor    bigint,                    -- declared - expected (≠0 => incidente)
-  settled_by          uuid,
   settled_at          timestamptz
+);
+
+-- Una fila por moneda liquidada en el cierre
+create table if not exists shift_settlements (
+  id             bigint generated always as identity primary key,
+  shift_id       uuid not null references shifts(id),
+  currency       text not null check (currency in ('DOP','USD')),
+  expected_minor bigint not null,               -- saldo según el sistema (valor absoluto)
+  direction      text not null check (direction in ('rider_pays_house','house_pays_rider','zero')),
+  declared_minor bigint not null,               -- lo que REALMENTE se entregó/pagó
+  difference_minor bigint not null,             -- declared - expected (≠0 => incidente)
+  method         text not null check (method in ('cash','transfer')),
+  settled_by     uuid not null,
+  created_at     timestamptz not null default now()
 );
 create unique index if not exists one_open_shift_per_rider
   on shifts(rider_id) where status in ('open','closing');
@@ -219,11 +231,32 @@ create table if not exists commission_rules (
   id              bigint generated always as identity primary key,
   category_id     text references categories(id),   -- null = todas
   rider_id        uuid references riders(id),       -- null = todos
-  rider_share_bps int not null check (rider_share_bps between 0 and 10000), -- 7000 = 70% del delivery
+  rider_share_bps int not null check (rider_share_bps between 0 and 10000), -- 6000 = 60% del delivery
   effective_from  timestamptz not null default now(),
   created_by      uuid,
   note            text
 );
+
+insert into commission_rules(rider_share_bps, note)
+select 6000, 'Default: 60% del delivery para el repartidor'
+ where not exists (select 1 from commission_rules);
+
+-- Tasa del día (la fija el dueño en el panel). Pesos dominicanos por 1 dólar.
+create table if not exists fx_rates (
+  id             bigint generated always as identity primary key,
+  usd_to_dop     numeric(12,4) not null check (usd_to_dop > 0),
+  effective_from timestamptz not null default now(),
+  set_by         uuid,
+  note           text
+);
+create or replace function fn_current_usd_to_dop() returns numeric
+language plpgsql stable as $$
+declare r numeric;
+begin
+  select usd_to_dop into r from fx_rates where effective_from <= now() order by effective_from desc limit 1;
+  if r is null then raise exception 'FX_RATE_MISSING: el dueño debe fijar la tasa del día'; end if;
+  return r;
+end $$;
 
 create table if not exists delivery_tariffs (
   id             bigint generated always as identity primary key,
@@ -257,17 +290,15 @@ create table if not exists orders (
   dropoff_reference text,
   dropoff_lat    double precision,
   dropoff_lng    double precision,
-  -- ===== Dinero (separado por dueño del dinero) =====
+  -- ===== Dinero (separado por dueño del dinero), todo en la moneda del pedido =====
+  currency       text not null default 'DOP' check (currency in ('DOP','USD')),
   product_amount_estimated_minor bigint check (product_amount_estimated_minor >= 0), -- del catálogo o tope del cliente
   product_amount_final_minor     bigint check (product_amount_final_minor >= 0),     -- ticket real en caja
   product_receipt_path           text,                                               -- foto del ticket
   delivery_fee_minor             bigint not null default 0 check (delivery_fee_minor >= 0),
   tip_minor                      bigint not null default 0 check (tip_minor >= 0),
-  collect_cash_minor             bigint,          -- cuánto cobra el repartidor en efectivo
-  collect_transfer_minor         bigint,          -- cuánto entra por transferencia a la casa
-  transfer_reference             text,
+  payment_plan                   jsonb,           -- lo que el cliente anunció: {"method":"cash","currency":"USD","tender_minor":2000}
   -- ===== Fotos de reglas al confirmar (los cambios de reglas NO reescriben historia) =====
-  settlement_mode merchant_settlement_mode,
   rider_share_bps int check (rider_share_bps between 0 and 10000),
   -- ===== Ejecución =====
   rider_id       uuid references riders(id),
@@ -280,7 +311,6 @@ create table if not exists orders (
   notes          text,
   created_at     timestamptz not null default now(),
   updated_at     timestamptz not null default now(),
-  constraint collect_parts_nonneg check (coalesce(collect_cash_minor,0) >= 0 and coalesce(collect_transfer_minor,0) >= 0),
   constraint merchant_required check (kind in ('errand','parcel') or merchant_id is not null)
 );
 create index if not exists orders_status on orders(status) where status not in ('closed','cancelled');
@@ -297,6 +327,59 @@ create table if not exists order_items (
   line_total_minor bigint generated always as (round(qty * unit_price_minor)::bigint) stored,
   source           text not null check (source in ('catalog','free_text')),
   created_at       timestamptz not null default now()
+);
+
+-- Cobros al cliente. Pueden ser varios y en monedas distintas.
+-- Un vuelto en efectivo es un pago NEGATIVO (p.ej. paga US$20 y recibe RD$ de vuelto).
+create table if not exists order_payments (
+  id               uuid primary key default gen_random_uuid(),
+  order_id         uuid not null references orders(id),
+  method           text not null check (method in ('cash','transfer')),
+  received_by      text not null check (received_by in ('rider','house')),
+  currency         text not null check (currency in ('DOP','USD')),
+  amount_minor     bigint not null check (amount_minor <> 0),
+  rate_usd_to_dop  numeric(12,4),                -- congelada al registrar; null si es la misma moneda
+  equivalent_minor bigint not null,              -- en la moneda del pedido (lo calcula el trigger)
+  reference        text,                         -- nº de transferencia
+  recorded_by      text not null,
+  created_at       timestamptz not null default now(),
+  constraint change_only_cash check (amount_minor > 0 or (method = 'cash' and received_by = 'rider'))
+);
+
+create or replace function trg_order_payment_fx() returns trigger
+language plpgsql as $$
+declare oc text;
+begin
+  select currency into oc from orders where id = new.order_id;
+  if new.currency = oc then
+    new.rate_usd_to_dop := null; new.equivalent_minor := new.amount_minor;
+  else
+    new.rate_usd_to_dop := coalesce(new.rate_usd_to_dop, fn_current_usd_to_dop());
+    new.equivalent_minor := case when new.currency = 'USD'
+        then round(new.amount_minor * new.rate_usd_to_dop)::bigint    -- USD → DOP
+        else round(new.amount_minor / new.rate_usd_to_dop)::bigint end; -- DOP → USD
+  end if;
+  return new;
+end $$;
+drop trigger if exists order_payment_fx on order_payments;
+create trigger order_payment_fx before insert on order_payments
+  for each row execute function trg_order_payment_fx();
+
+-- Pagos al comercio (eventos aparte de la entrega)
+create table if not exists merchant_payments (
+  id              uuid primary key default gen_random_uuid(),
+  merchant_id     uuid not null references merchants(id),
+  order_id        uuid references orders(id),
+  payer           text not null check (payer in ('rider','owner')),
+  rider_id        uuid references riders(id),
+  method          text not null check (method in ('cash','transfer')),
+  currency        text not null check (currency in ('DOP','USD')),
+  amount_minor    bigint not null check (amount_minor > 0),
+  reference       text,
+  ledger_entry_id uuid,
+  recorded_by     text not null,
+  created_at      timestamptz not null default now(),
+  constraint rider_payer_has_rider check ((payer = 'rider') = (rider_id is not null))
 );
 
 create table if not exists order_status_events (
@@ -383,7 +466,7 @@ create table if not exists webhook_events (
 create table if not exists conversations (
   id               uuid primary key default gen_random_uuid(),
   wa_id            text not null,
-  line             text not null check (line in ('clientes','repartidores')), -- número de WhatsApp que recibe
+  line             text not null default 'principal' check (line in ('principal','clientes','repartidores')), -- hoy: un solo número
   role             text not null check (role in ('customer','rider','unknown')),
   mode             text not null default 'bot' check (mode in ('bot','human')), -- 'human' = la IA se calla
   operator_id      uuid,
@@ -513,18 +596,23 @@ create table if not exists ledger_component_rules (
   account_type ledger_account_type not null,
   primary key (component, account_type)
 );
+delete from ledger_component_rules where component = 'merchant_payout';  -- renombrado a merchant_payment
 insert into ledger_component_rules values
   ('collection','rider_position'), ('collection','transfers_pending'),
-  ('product','rider_position'),    ('product','merchant_payable'),
+  ('fx','fx_position'),
+  ('fx_conversion','rider_position'), ('fx_conversion','fx_position'),
+  ('product','merchant_payable'),
+  ('product','rider_position'),                 -- solo mandados sin comercio registrado: lo compró el repartidor
   ('delivery_fee_owner','owner_delivery_revenue'),
   ('delivery_fee_rider','rider_position'),
   ('tip','rider_position'),
   ('advance','rider_position'), ('advance','house_cash'), ('advance','house_bank'),
   ('settlement','rider_position'), ('settlement','house_cash'), ('settlement','house_bank'),
-  ('merchant_payout','merchant_payable'), ('merchant_payout','house_cash'), ('merchant_payout','house_bank'),
+  ('merchant_payment','merchant_payable'), ('merchant_payment','rider_position'),
+  ('merchant_payment','house_cash'), ('merchant_payment','house_bank'),
   ('transfer_reconcile','transfers_pending'), ('transfer_reconcile','house_bank'),
   ('adjustment','adjustments'), ('adjustment','rider_position'), ('adjustment','merchant_payable'),
-  ('adjustment','house_cash'), ('adjustment','house_bank')
+  ('adjustment','house_cash'), ('adjustment','house_bank'), ('adjustment','fx_position')
 on conflict do nothing;
 
 create or replace function trg_ledger_line_rules() returns trigger
@@ -542,16 +630,18 @@ drop trigger if exists ledger_line_rules on ledger_lines;
 create trigger ledger_line_rules before insert on ledger_lines
   for each row execute function trg_ledger_line_rules();
 
--- Suma cero y moneda única por asiento (diferido: se comprueba al terminar la transacción)
+-- Suma cero POR MONEDA en cada asiento (diferido: se comprueba al terminar la transacción)
 create or replace function trg_ledger_entry_balanced() returns trigger
 language plpgsql as $$
-declare s bigint; nc int;
+declare bad record;
 begin
-  select coalesce(sum(l.amount_minor),0), count(distinct a.currency) into s, nc
-  from ledger_lines l join ledger_accounts a on a.id = l.account_id
-  where l.entry_id = new.entry_id;
-  if s <> 0 then raise exception 'LEDGER_UNBALANCED: asiento % suma %', new.entry_id, s; end if;
-  if nc > 1 then raise exception 'LEDGER_CURRENCY: asiento % mezcla monedas', new.entry_id; end if;
+  select a.currency, sum(l.amount_minor) as s into bad
+    from ledger_lines l join ledger_accounts a on a.id = l.account_id
+   where l.entry_id = new.entry_id
+   group by a.currency having sum(l.amount_minor) <> 0 limit 1;
+  if found then
+    raise exception 'LEDGER_UNBALANCED: asiento % no cuadra en % (suma %)', new.entry_id, bad.currency, bad.s;
+  end if;
   return null;
 end $$;
 drop trigger if exists ledger_entry_balanced on ledger_lines;
@@ -588,64 +678,79 @@ begin
   return v;
 end $$;
 
-create or replace function fn_currency() returns text language sql stable as $$
-  select value #>> '{}' from settings where key = 'currency'
+create or replace function fn_base_currency() returns text language sql stable as $$
+  select value #>> '{}' from settings where key = 'base_currency'
 $$;
 
--- Asiento genérico. lines = [{"type":"rider_position","rider_id":"...","component":"advance","amount":500}, ...]
+-- Asiento genérico. Cada línea puede traer su moneda (por defecto, la base):
+-- [{"type":"rider_position","rider_id":"...","currency":"USD","component":"advance","amount":500}, ...]
 create or replace function fn_post_entry(p_kind text, p_description text, p_lines jsonb, p_created_by text,
                                          p_order uuid default null, p_shift uuid default null, p_rider uuid default null)
 returns uuid language plpgsql as $$
-declare e uuid; l jsonb; cur text := fn_currency();
+declare e uuid; l jsonb;
 begin
   insert into ledger_entries(kind, order_id, shift_id, rider_id, description, created_by)
   values (p_kind, p_order, p_shift, p_rider, p_description, p_created_by) returning id into e;
   for l in select * from jsonb_array_elements(p_lines) loop
-    if (l->>'amount')::bigint = 0 then continue; end if;
+    if coalesce((l->>'amount')::bigint, 0) = 0 then continue; end if;
     insert into ledger_lines(entry_id, account_id, component, amount_minor)
-    values (e, fn_account((l->>'type')::ledger_account_type, (l->>'rider_id')::uuid, (l->>'merchant_id')::uuid, cur),
+    values (e, fn_account((l->>'type')::ledger_account_type, (l->>'rider_id')::uuid, (l->>'merchant_id')::uuid,
+                          coalesce(l->>'currency', fn_base_currency())),
             l->>'component', (l->>'amount')::bigint);
   end loop;
   return e;
 end $$;
 
--- Asiento al ENTREGAR. Se calcula todo desde la foto del pedido; la IA no aporta ningún número.
+-- Asiento al ENTREGAR. Todo sale de la foto del pedido y de order_payments; la IA no aporta ningún número.
+--  · El producto queda como deuda con el comercio (merchant_payable). Pagarle es otro evento.
+--  · Cada cobro en otra moneda pasa por fx_position con su tasa congelada.
 create or replace function fn_post_order_delivered(p_order uuid, p_actor text)
 returns uuid language plpgsql as $$
 declare
   o orders; p bigint; f bigint; t bigint; rider_fee bigint; owner_fee bigint;
-  c bigint; x bigint; lines jsonb := '[]'; e uuid;
+  paid bigint; n_fx int; residual bigint; lines jsonb := '[]'; pay record; acct text;
 begin
   select * into o from orders where id = p_order for update;
   if o.rider_id is null then raise exception 'ORDER_NO_RIDER'; end if;
-  p := case when o.kind = 'parcel' or o.settlement_mode = 'prepaid_by_customer' then 0
-            else o.product_amount_final_minor end;
+  if o.rider_share_bps is null then raise exception 'ORDER_NO_COMMISSION_SNAPSHOT: %', o.code; end if;
+  p := case when o.kind = 'parcel' then 0 else o.product_amount_final_minor end;
   if p is null then raise exception 'ORDER_NO_FINAL_PRODUCT_AMOUNT: %', o.code; end if;
   f := o.delivery_fee_minor; t := o.tip_minor;
   rider_fee := round(f * o.rider_share_bps / 10000.0)::bigint;   -- redondeo half-up documentado
   owner_fee := f - rider_fee;
-  c := coalesce(o.collect_cash_minor, 0); x := coalesce(o.collect_transfer_minor, 0);
-  if c + x <> p + f + t then
-    raise exception 'COLLECTION_MISMATCH: % cobra % pero producto+delivery+propina = %', o.code, c + x, p + f + t;
+
+  select coalesce(sum(equivalent_minor),0), count(*) filter (where currency <> o.currency)
+    into paid, n_fx from order_payments where order_id = o.id;
+  residual := paid - (p + f + t);
+  -- Solo se tolera el redondeo de la conversión: 1 centavo por cada cobro en otra moneda
+  if residual <> 0 and (n_fx = 0 or abs(residual) > n_fx) then
+    raise exception 'COLLECTION_MISMATCH: % registra cobros por % % pero producto+delivery+propina = %',
+      o.code, paid, o.currency, p + f + t;
   end if;
 
-  lines := jsonb_build_array(
-    jsonb_build_object('type','rider_position','rider_id',o.rider_id,'component','collection','amount', c),
-    jsonb_build_object('type','transfers_pending','component','collection','amount', x),
-    jsonb_build_object('type','owner_delivery_revenue','component','delivery_fee_owner','amount', -owner_fee),
-    jsonb_build_object('type','rider_position','rider_id',o.rider_id,'component','delivery_fee_rider','amount', -rider_fee),
-    jsonb_build_object('type','rider_position','rider_id',o.rider_id,'component','tip','amount', -t));
+  for pay in select * from order_payments where order_id = o.id order by created_at, id loop
+    acct := case when pay.received_by = 'rider' then 'rider_position' else 'transfers_pending' end;
+    lines := lines || jsonb_build_array(jsonb_build_object('type',acct,
+               'rider_id', case when acct = 'rider_position' then o.rider_id end,
+               'currency',pay.currency,'component','collection','amount',pay.amount_minor));
+    if pay.currency <> o.currency then
+      lines := lines || jsonb_build_array(
+        jsonb_build_object('type','fx_position','currency',pay.currency,'component','fx','amount',-pay.amount_minor),
+        jsonb_build_object('type','fx_position','currency',o.currency,'component','fx','amount',pay.equivalent_minor));
+    end if;
+  end loop;
+  lines := lines || jsonb_build_array(
+    jsonb_build_object('type','fx_position','currency',o.currency,'component','fx','amount',-residual),
+    jsonb_build_object('type','owner_delivery_revenue','currency',o.currency,'component','delivery_fee_owner','amount',-owner_fee),
+    jsonb_build_object('type','rider_position','rider_id',o.rider_id,'currency',o.currency,'component','delivery_fee_rider','amount',-rider_fee),
+    jsonb_build_object('type','rider_position','rider_id',o.rider_id,'currency',o.currency,'component','tip','amount',-t));
   if p > 0 then
-    lines := lines || case o.settlement_mode
-      when 'rider_pays_at_pickup' then jsonb_build_array(jsonb_build_object(
-           'type','rider_position','rider_id',o.rider_id,'component','product','amount', -p))
-      when 'house_credit' then jsonb_build_array(jsonb_build_object(
-           'type','merchant_payable','merchant_id',o.merchant_id,'component','product','amount', -p))
-    end;
+    lines := lines || jsonb_build_array(case when o.merchant_id is not null
+      then jsonb_build_object('type','merchant_payable','merchant_id',o.merchant_id,'currency',o.currency,'component','product','amount',-p)
+      else jsonb_build_object('type','rider_position','rider_id',o.rider_id,'currency',o.currency,'component','product','amount',-p) end);
   end if;
 
-  e := fn_post_entry('order_delivered', 'Entrega ' || o.code, lines, p_actor, o.id, o.shift_id, o.rider_id);
-  return e;
+  return fn_post_entry('order_delivered', 'Entrega ' || o.code, lines, p_actor, o.id, o.shift_id, o.rider_id);
 end $$;
 
 create or replace function fn_reverse_entry(p_entry uuid, p_reason text, p_actor text)
@@ -689,8 +794,11 @@ begin
   if p_to = 'awaiting_customer_confirmation' and (o.dropoff_lat is null and o.dropoff_address_id is null) then
     raise exception 'GUARD_NO_DROPOFF: falta ubicación de entrega';
   end if;
-  if p_to = 'confirmed' and (o.rider_share_bps is null or (o.kind <> 'parcel' and o.settlement_mode is null)) then
-    raise exception 'GUARD_NO_SNAPSHOT: faltan reglas económicas congeladas';
+  if p_to = 'confirmed' and o.rider_share_bps is null then   -- congela la comisión vigente (por rubro o general)
+    select rider_share_bps into o.rider_share_bps from commission_rules
+     where rider_id is null and (category_id is null or category_id = o.category_id) and effective_from <= now()
+     order by (category_id is not null) desc, effective_from desc limit 1;
+    if o.rider_share_bps is null then raise exception 'GUARD_NO_SNAPSHOT: no hay regla de comisión vigente'; end if;
   end if;
   if p_to in ('assigned','at_pickup','picked_up','at_dropoff','delivered') and o.rider_id is null then
     raise exception 'GUARD_NO_RIDER';
@@ -710,7 +818,7 @@ begin
     update dispatch_offers set status = 'cancelled' where order_id = o.id and status = 'sent';
   end if;
 
-  update orders set status = p_to, rider_id = o.rider_id, assigned_at = o.assigned_at,
+  update orders set status = p_to, rider_id = o.rider_id, assigned_at = o.assigned_at, rider_share_bps = o.rider_share_bps,
          picked_up_at = o.picked_up_at, delivered_at = o.delivered_at, cancel_reason = o.cancel_reason,
          version = version + 1, updated_at = now()
    where id = o.id returning * into o;
@@ -838,103 +946,165 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
--- 12. Adelantos y cierre de turno
+-- 12. Adelantos, pagos a comercios, conversión de moneda y cierre de turno
 -- ---------------------------------------------------------------------
-create or replace function fn_cash_advance(p_rider uuid, p_amount bigint, p_reason text, p_actor text)
+create or replace function fn_cash_advance(p_rider uuid, p_amount bigint, p_currency text, p_reason text, p_actor text)
 returns uuid language plpgsql as $$
 begin
   if p_amount <= 0 then raise exception 'ADVANCE_AMOUNT'; end if;
   return fn_post_entry('cash_advance', 'Adelanto: ' || p_reason, jsonb_build_array(
-    jsonb_build_object('type','rider_position','rider_id',p_rider,'component','advance','amount', p_amount),
-    jsonb_build_object('type','house_cash','component','advance','amount', -p_amount)),
+    jsonb_build_object('type','rider_position','rider_id',p_rider,'currency',p_currency,'component','advance','amount', p_amount),
+    jsonb_build_object('type','house_cash','currency',p_currency,'component','advance','amount', -p_amount)),
     p_actor, null, (select id from shifts where rider_id = p_rider and status in ('open','closing')), p_rider);
 end $$;
 
--- Saldo del repartidor: > 0 él debe a la casa; < 0 la casa le debe a él
+-- Pago al comercio: lo hace el repartidor con sus fondos (antes o después de entregar)
+-- o el dueño por transferencia cuando el repartidor no pudo.
+create or replace function fn_record_merchant_payment(p_merchant uuid, p_order uuid, p_payer text, p_rider uuid,
+                                                      p_method text, p_currency text, p_amount bigint,
+                                                      p_reference text, p_actor text)
+returns uuid language plpgsql as $$
+declare o orders; already bigint; due bigint; e uuid; counter text;
+begin
+  if p_amount <= 0 then raise exception 'MERCHANT_PAYMENT_AMOUNT'; end if;
+  if p_order is not null then
+    select * into o from orders where id = p_order for update;
+    if o.merchant_id is distinct from p_merchant then raise exception 'MERCHANT_PAYMENT_WRONG_MERCHANT'; end if;
+    if o.currency <> p_currency then raise exception 'MERCHANT_PAYMENT_CURRENCY: el pedido % es en %', o.code, o.currency; end if;
+    if p_payer = 'rider' and o.rider_id is distinct from p_rider then raise exception 'MERCHANT_PAYMENT_NOT_ORDER_RIDER'; end if;
+    due := coalesce(o.product_amount_final_minor, o.product_amount_estimated_minor);
+    select coalesce(sum(amount_minor),0) into already from merchant_payments where order_id = p_order;
+    if due is null or already + p_amount > due then
+      raise exception 'MERCHANT_OVERPAY: % ya tiene % pagado de % ', o.code, already, due;
+    end if;
+  end if;
+  counter := case when p_payer = 'rider' then 'rider_position'
+                  when p_method = 'cash' then 'house_cash' else 'house_bank' end;
+  e := fn_post_entry('merchant_payment', 'Pago a comercio' || coalesce(' ' || o.code, '') || coalesce(' ref ' || p_reference, ''),
+    jsonb_build_array(
+      jsonb_build_object('type','merchant_payable','merchant_id',p_merchant,'currency',p_currency,'component','merchant_payment','amount', p_amount),
+      jsonb_build_object('type',counter,'rider_id',case when p_payer = 'rider' then p_rider end,'currency',p_currency,
+                         'component','merchant_payment','amount', -p_amount)),
+    p_actor, p_order, null, p_rider);
+  insert into merchant_payments(merchant_id, order_id, payer, rider_id, method, currency, amount_minor, reference, ledger_entry_id, recorded_by)
+  values (p_merchant, p_order, p_payer, p_rider, p_method, p_currency, p_amount, p_reference, e, p_actor);
+  return e;
+end $$;
+
+-- Pasa deuda del repartidor de una moneda a otra con una tasa explícita
+-- (p.ej. "me debes US$20 y yo te debo RD$1.500: lo dejamos todo en pesos").
+create or replace function fn_fx_convert_rider(p_rider uuid, p_from text, p_amount bigint, p_rate numeric, p_actor text)
+returns uuid language plpgsql as $$
+declare dest text; eq bigint;
+begin
+  if p_amount = 0 or p_rate is null or p_rate <= 0 then raise exception 'FX_CONVERT_ARGS'; end if;
+  dest := case when p_from = 'USD' then 'DOP' else 'USD' end;
+  eq := case when p_from = 'USD' then round(p_amount * p_rate)::bigint else round(p_amount / p_rate)::bigint end;
+  return fn_post_entry('fx_conversion', 'Conversión ' || p_from || '→' || dest || ' a ' || p_rate, jsonb_build_array(
+    jsonb_build_object('type','rider_position','rider_id',p_rider,'currency',p_from,'component','fx_conversion','amount', -p_amount),
+    jsonb_build_object('type','fx_position','currency',p_from,'component','fx_conversion','amount', p_amount),
+    jsonb_build_object('type','fx_position','currency',dest,'component','fx_conversion','amount', -eq),
+    jsonb_build_object('type','rider_position','rider_id',p_rider,'currency',dest,'component','fx_conversion','amount', eq)),
+    p_actor, null, null, p_rider);
+end $$;
+
+-- Saldo del repartidor POR MONEDA: > 0 él debe a la casa; < 0 la casa le debe a él
 create or replace view v_rider_balances as
-select r.id as rider_id, r.full_name, r.status,
+select r.id as rider_id, r.full_name, r.status, c.currency,
        coalesce(sum(l.amount_minor), 0)::bigint as balance_minor
   from riders r
-  left join ledger_accounts a on a.type = 'rider_position' and a.rider_id = r.id
+ cross join (values ('DOP'), ('USD')) as c(currency)
+  left join ledger_accounts a on a.type = 'rider_position' and a.rider_id = r.id and a.currency = c.currency
   left join ledger_lines l on l.account_id = a.id
- group by r.id;
+ group by r.id, c.currency;
 
--- Liquidación: registra lo que REALMENTE se entregó/pagó. La diferencia NO se ajusta sola:
--- queda como saldo pendiente + incidente para el dueño.
-create or replace function fn_settle_shift(p_shift uuid, p_declared bigint, p_method text, p_actor uuid)
+-- Pedidos entregados cuyo comercio aún no cobró completo
+create or replace view v_merchant_pending_orders as
+select o.id as order_id, o.code, o.merchant_id, m.name as merchant, o.rider_id, r.full_name as rider,
+       o.currency, o.product_amount_final_minor as due_minor,
+       coalesce(mp.paid, 0)::bigint as paid_minor,
+       (o.product_amount_final_minor - coalesce(mp.paid, 0))::bigint as pending_minor,
+       o.delivered_at
+  from orders o
+  join merchants m on m.id = o.merchant_id
+  left join riders r on r.id = o.rider_id
+  left join (select order_id, sum(amount_minor) as paid from merchant_payments group by order_id) mp on mp.order_id = o.id
+ where o.status in ('delivered','closed') and o.kind <> 'parcel'
+   and o.product_amount_final_minor > coalesce(mp.paid, 0);
+
+-- Liquidación de UNA moneda. Registra lo que REALMENTE se entregó/pagó. La diferencia NO se
+-- ajusta sola: queda como saldo pendiente + incidente. El turno queda 'settled' cuando todas
+-- las monedas quedan en cero.
+create or replace function fn_settle_shift(p_shift uuid, p_currency text, p_declared bigint, p_method text, p_actor uuid)
 returns jsonb language plpgsql as $$
-declare s shifts; bal bigint; diff bigint; acct ledger_account_type;
+declare s shifts; bal bigint; diff bigint; acct text; dir text; pending jsonb; remaining jsonb;
 begin
   if p_actor is null then raise exception 'SETTLE_NEEDS_ACTOR: toda liquidación tiene un responsable'; end if;
+  if p_declared < 0 then raise exception 'DECLARED_NEGATIVE'; end if;
   select * into s from shifts where id = p_shift for update;
   if s.status <> 'closing' then raise exception 'SHIFT_NOT_CLOSING'; end if;
-  select balance_minor into bal from v_rider_balances where rider_id = s.rider_id;
+  select balance_minor into bal from v_rider_balances where rider_id = s.rider_id and currency = p_currency;
   acct := case when p_method = 'transfer' then 'house_bank' else 'house_cash' end;
-  if p_declared < 0 then raise exception 'DECLARED_NEGATIVE'; end if;
-  if bal > 0 then        -- el repartidor entrega dinero
-    diff := p_declared - bal;
-    if p_declared > 0 then
-      perform fn_post_entry('shift_settlement', 'Liquidación turno: repartidor entrega', jsonb_build_array(
-        jsonb_build_object('type',acct,'component','settlement','amount', p_declared),
-        jsonb_build_object('type','rider_position','rider_id',s.rider_id,'component','settlement','amount', -p_declared)),
-        p_actor::text, null, s.id, s.rider_id);
-    end if;
-  elsif bal < 0 then     -- la casa le paga al repartidor
-    diff := p_declared - (-bal);
-    if p_declared > 0 then
-      perform fn_post_entry('shift_settlement', 'Liquidación turno: casa paga al repartidor', jsonb_build_array(
-        jsonb_build_object('type','rider_position','rider_id',s.rider_id,'component','settlement','amount', p_declared),
-        jsonb_build_object('type',acct,'component','settlement','amount', -p_declared)),
-        p_actor::text, null, s.id, s.rider_id);
-    end if;
-  else diff := p_declared; end if;
-
-  update shifts set expected_cash_minor = abs(bal), declared_cash_minor = p_declared, difference_minor = diff,
-         status = case when diff = 0 then 'settled' else 'closing' end,
-         settled_by = p_actor, settled_at = case when diff = 0 then now() end
-   where id = s.id;
+  dir := case when bal > 0 then 'rider_pays_house' when bal < 0 then 'house_pays_rider' else 'zero' end;
+  diff := p_declared - abs(bal);
+  if p_declared > 0 and bal <> 0 then
+    perform fn_post_entry('shift_settlement', 'Liquidación turno ' || p_currency, jsonb_build_array(
+      jsonb_build_object('type',acct,'currency',p_currency,'component','settlement',
+                         'amount', case when bal > 0 then p_declared else -p_declared end),
+      jsonb_build_object('type','rider_position','rider_id',s.rider_id,'currency',p_currency,'component','settlement',
+                         'amount', case when bal > 0 then -p_declared else p_declared end)),
+      p_actor::text, null, s.id, s.rider_id);
+  end if;
+  insert into shift_settlements(shift_id, currency, expected_minor, direction, declared_minor, difference_minor, method, settled_by)
+  values (s.id, p_currency, abs(bal), dir, p_declared, diff, p_method, p_actor);
   if diff <> 0 then
     insert into incidents(severity, kind, rider_id, summary, context)
     values ('critical', 'cash_discrepancy', s.rider_id,
-            'Diferencia en cierre de turno: ' || diff,
-            jsonb_build_object('shift_id', s.id, 'expected', abs(bal), 'declared', p_declared, 'difference', diff));
+            'Diferencia en cierre de turno: ' || diff || ' ' || p_currency,
+            jsonb_build_object('shift_id', s.id, 'currency', p_currency, 'expected', abs(bal), 'declared', p_declared, 'difference', diff));
   end if;
-  return jsonb_build_object('expected', abs(bal), 'direction', case when bal > 0 then 'rider_pays_house'
-                            when bal < 0 then 'house_pays_rider' else 'zero' end,
-                            'declared', p_declared, 'difference', diff,
-                            'remaining_balance', (select balance_minor from v_rider_balances where rider_id = s.rider_id));
-end $$;
 
-create or replace function fn_pay_merchant(p_merchant uuid, p_amount bigint, p_method text, p_reference text, p_actor text)
-returns uuid language plpgsql as $$
-begin
-  if p_amount <= 0 then raise exception 'PAYOUT_AMOUNT'; end if;
-  return fn_post_entry('merchant_payout', 'Pago a comercio ref ' || coalesce(p_reference,'-'), jsonb_build_array(
-    jsonb_build_object('type','merchant_payable','merchant_id',p_merchant,'component','merchant_payout','amount', p_amount),
-    jsonb_build_object('type', case when p_method = 'cash' then 'house_cash' else 'house_bank' end,
-                       'component','merchant_payout','amount', -p_amount)), p_actor);
+  select coalesce(jsonb_agg(jsonb_build_object('code', code, 'merchant', merchant, 'pending', pending_minor, 'currency', currency)), '[]')
+    into pending from v_merchant_pending_orders where rider_id = s.rider_id;
+  if jsonb_array_length(pending) > 0 and not exists (
+       select 1 from incidents where kind = 'merchant_unpaid' and rider_id = s.rider_id and status in ('open','acknowledged')) then
+    insert into incidents(severity, kind, rider_id, summary, context)
+    values ('warning', 'merchant_unpaid', s.rider_id, 'Comercios sin pagar en pedidos de este repartidor',
+            jsonb_build_object('orders', pending));
+  end if;
+
+  select jsonb_object_agg(currency, balance_minor) into remaining from v_rider_balances where rider_id = s.rider_id;
+  if not exists (select 1 from v_rider_balances where rider_id = s.rider_id and balance_minor <> 0) then
+    update shifts set status = 'settled', settled_at = now() where id = s.id;
+  end if;
+  return jsonb_build_object('currency', p_currency, 'expected', abs(bal), 'direction', dir, 'declared', p_declared,
+                            'difference', diff, 'remaining_balances', remaining, 'merchant_pending', pending);
 end $$;
 
 -- ---------------------------------------------------------------------
 -- 13. Vistas del panel del dueño
 -- ---------------------------------------------------------------------
 create or replace view v_merchant_payables as
-select m.id as merchant_id, m.name, -coalesce(sum(l.amount_minor),0)::bigint as owed_minor  -- > 0 = la casa le debe
+select m.id as merchant_id, m.name, a.currency,
+       -coalesce(sum(l.amount_minor),0)::bigint as owed_minor   -- > 0 = se le debe al comercio
   from merchants m
-  left join ledger_accounts a on a.type = 'merchant_payable' and a.merchant_id = m.id
+  join ledger_accounts a on a.type = 'merchant_payable' and a.merchant_id = m.id
   left join ledger_lines l on l.account_id = a.id
- group by m.id;
+ group by m.id, a.currency;
 
 create or replace view v_daily_delivery_revenue as
-select date_trunc('day', e.created_at) as day,
+select date_trunc('day', e.created_at at time zone 'America/Santo_Domingo') as day, a.currency,
        -sum(l.amount_minor) filter (where l.component = 'delivery_fee_owner')::bigint as owner_revenue_minor,
        -sum(l.amount_minor) filter (where l.component = 'delivery_fee_rider')::bigint as riders_earnings_minor,
        -sum(l.amount_minor) filter (where l.component = 'tip')::bigint               as tips_minor,
        -sum(l.amount_minor) filter (where l.component = 'product')::bigint           as product_passthrough_minor,
        count(distinct e.order_id) filter (where e.kind = 'order_delivered')           as orders_delivered
-  from ledger_entries e join ledger_lines l on l.entry_id = e.id
+  from ledger_entries e
+  join ledger_lines l on l.entry_id = e.id
+  join ledger_accounts a on a.id = l.account_id
  where e.kind in ('order_delivered','reversal')
- group by 1;
+   and l.component in ('delivery_fee_owner','delivery_fee_rider','tip','product')
+ group by 1, 2;
 
 create or replace view v_rider_stats_30d as
 select r.id as rider_id,
@@ -961,7 +1131,8 @@ declare t text;
 begin
   foreach t in array array['admin_users','settings','categories','merchants','catalog_items','customers',
     'customer_addresses','riders','rider_status_events','shifts','commission_rules','delivery_tariffs','orders',
-    'order_items','order_status_events','order_transitions','dispatch_offers','webhook_events','conversations',
+    'order_items','order_payments','merchant_payments','fx_rates','shift_settlements',
+    'order_status_events','order_transitions','dispatch_offers','webhook_events','conversations',
     'messages','audio_transcriptions','ai_decisions','incidents','ledger_accounts','ledger_entries','ledger_lines',
     'ledger_component_rules'] loop
     execute format('alter table %I enable row level security', t);
@@ -975,6 +1146,7 @@ alter view v_rider_balances set (security_invoker = true);
 alter view v_merchant_payables set (security_invoker = true);
 alter view v_daily_delivery_revenue set (security_invoker = true);
 alter view v_rider_stats_30d set (security_invoker = true);
+alter view v_merchant_pending_orders set (security_invoker = true);
 
 -- Las funciones que mueven dinero o estados no son invocables desde el navegador
 do $$
@@ -983,8 +1155,9 @@ begin
   foreach f in array array['fn_post_entry(text,text,jsonb,text,uuid,uuid,uuid)','fn_post_order_delivered(uuid,text)',
     'fn_reverse_entry(uuid,text,text)','fn_transition_order(uuid,order_status,actor_type,text,text,int)',
     'fn_set_rider_status(uuid,rider_status,text,numeric,uuid,text)','fn_claim_offer(uuid,text)',
-    'fn_cash_advance(uuid,bigint,text,text)','fn_settle_shift(uuid,bigint,text,uuid)',
-    'fn_pay_merchant(uuid,bigint,text,text,text)','fn_refresh_rider_load(uuid)',
+    'fn_cash_advance(uuid,bigint,text,text,text)','fn_settle_shift(uuid,text,bigint,text,uuid)',
+    'fn_record_merchant_payment(uuid,uuid,text,uuid,text,text,bigint,text,text)',
+    'fn_fx_convert_rider(uuid,text,bigint,numeric,text)','fn_refresh_rider_load(uuid)',
     'fn_account(ledger_account_type,uuid,uuid,text)'] loop
     execute format('revoke all on function %s from public', f);
     execute format('revoke all on function %s from anon, authenticated', f);

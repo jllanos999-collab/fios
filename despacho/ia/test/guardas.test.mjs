@@ -1,0 +1,139 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { verificarTurnoCliente, verificarTurnoRepartidor, verificarAuditoria, anclada } from '../lib/guardas.js';
+
+const S = (f) => JSON.parse(readFileSync(new URL('../esquemas/' + f, import.meta.url)));
+const CLI = S('turno_cliente.schema.json'), REP = S('turno_repartidor.schema.json'), AUD = S('auditoria.schema.json');
+
+const base = { need_human: false, need_human_reason: 'none', confidence: 0.9 };
+const ctxCliente = (texto, extra = {}) => ({
+  texto, ahora: new Date('2026-12-18T15:00:00Z'), precioViejoDias: 7, categoria: 'comida',
+  comercios: new Map([['m1', { is_active: true, category_id: 'comida' }], ['m9', { is_active: false }]]),
+  catalogo: new Map([
+    ['i1', { merchant_id: 'm1', is_available: true, last_verified_at: '2026-12-17' }],
+    ['i2', { merchant_id: 'm1', is_available: true, last_verified_at: '2026-10-01' }],
+    ['ix', { merchant_id: 'm2', is_available: true, last_verified_at: '2026-12-17' }],
+  ]), ...extra,
+});
+
+test('cita anclada tolera acentos y puntuación pero no paráfrasis', () => {
+  assert.ok(anclada('dame 2 cuartos de pollo', 'Hola!! Dáme 2 cuartos de pollo, porfa'));
+  assert.ok(!anclada('quiero dos cuartos de pollo', 'dame 2 cuartos de pollo'));
+});
+
+test('cliente: pedido limpio se aplica', () => {
+  const out = { ...base, action: 'reply', intent: 'build_order', reply: 'Listo, ¿me mandas tu ubicación?',
+    order_fields: { merchant_id: 'm1' },
+    cart_ops: [{ op: 'add', catalog_item_id: 'i1', qty: 2, evidence: 'dame 2 cuartos de pollo' }] };
+  const r = verificarTurnoCliente(out, CLI, ctxCliente('dame 2 cuartos de pollo de don beto'));
+  assert.equal(r.decision, 'apply', r.motivos.join());
+});
+
+test('cliente: ítem que ninguna herramienta devolvió = alucinación → escalar', () => {
+  const out = { ...base, action: 'reply', intent: 'build_order', reply: 'ok',
+    cart_ops: [{ op: 'add', catalog_item_id: 'inventado', qty: 1, evidence: 'un mofongo' }] };
+  assert.equal(verificarTurnoCliente(out, CLI, ctxCliente('quiero un mofongo')).decision, 'escalate');
+});
+
+test('cliente: ítem de otro comercio o comida fuera de catálogo → escalar', () => {
+  const otro = { ...base, action: 'reply', intent: 'build_order', reply: 'ok', order_fields: { merchant_id: 'm1' },
+    cart_ops: [{ op: 'add', catalog_item_id: 'ix', qty: 1, evidence: 'una pizza' }] };
+  assert.equal(verificarTurnoCliente(otro, CLI, ctxCliente('una pizza')).decision, 'escalate');
+  const libre = { ...base, action: 'reply', intent: 'build_order', reply: 'ok',
+    cart_ops: [{ op: 'add', free_text: 'mofongo', qty: 1, evidence: 'un mofongo' }] };
+  assert.equal(verificarTurnoCliente(libre, CLI, ctxCliente('un mofongo')).decision, 'escalate');
+  const super_ = verificarTurnoCliente(libre, CLI, ctxCliente('un mofongo', { categoria: 'supermercado' }));
+  assert.equal(super_.decision, 'apply');
+});
+
+test('cliente: la IA escribe un precio → reintentar', () => {
+  const out = { ...base, action: 'reply', intent: 'browse', reply: 'El pollo cuesta RD$350 😊' };
+  assert.equal(verificarTurnoCliente(out, CLI, ctxCliente('cuanto cuesta')).decision, 'retry');
+});
+
+test('cliente: paga "con 500" sin moneda → preguntar pesos o dólares', () => {
+  const out = { ...base, action: 'reply', intent: 'build_order', reply: 'Anotado',
+    order_fields: { money_mentions: [{ kind: 'tender', evidence: 'pago con 500' }] } };
+  const r = verificarTurnoCliente(out, CLI, ctxCliente('pago con 500'));
+  assert.equal(r.decision, 'confirm');
+  assert.deepEqual(r.preguntas[0].botones, ['Pesos (RD$)', 'Dólares (US$)']);
+});
+
+test('cliente: precio viejo se marca como referencial', () => {
+  const out = { ...base, action: 'reply', intent: 'build_order', reply: 'ok',
+    cart_ops: [{ op: 'add', catalog_item_id: 'i2', qty: 1, evidence: 'una ensalada' }] };
+  const r = verificarTurnoCliente(out, CLI, ctxCliente('una ensalada'));
+  assert.ok(r.motivos.some((m) => m.startsWith('precio_referencial')));
+});
+
+test('cliente: salida fuera de esquema → reintentar', () => {
+  const r = verificarTurnoCliente({ action: 'reply', reply: 'hola', extra: 1 }, CLI, ctxCliente('hola'));
+  assert.equal(r.decision, 'retry');
+});
+
+const pedido = { code: 'P-1001', currency: 'DOP', total_minor: 85000, product_estimated_minor: 70000 };
+const ctxRep = (texto, extra = {}) => ({ texto, origen: 'text', pedido, tasa: 59.5, ...extra });
+const rbase = { confidence: 0.95, reply: 'Recibido', need_human: false, need_human_reason: 'none' };
+
+test('repartidor: cobro en USD con vuelto en pesos que cuadra → aplicar', () => {
+  const t = 'entregué el 1001, cobré 15 dólares y di 42.50 pesos de vuelto';
+  const out = { ...rbase, intent: 'delivered', intent_evidence: 'entregué el 1001', order_code: 'P-1001',
+    amounts: [{ kind: 'collected', evidence: 'cobré 15 dólares' }, { kind: 'change_given', evidence: 'di 42.50 pesos' }] };
+  const r = verificarTurnoRepartidor({ ...out, order_code: 'el 1001' }, REP, ctxRep(t));
+  assert.equal(r.decision, 'apply', r.motivos.join());  // "el 1001" = P-1001 y el dinero cuadra
+  const r2 = verificarTurnoRepartidor({ ...out, order_code: 'P-1002' }, REP, ctxRep(t));
+  assert.equal(r2.decision, 'confirm');                 // habla de otro pedido → se pregunta
+  assert.ok(!r2.motivos.includes('cobro_no_coincide'));
+});
+
+test('repartidor: cobro que no cuadra → confirmar con el monto esperado', () => {
+  const out = { ...rbase, intent: 'payment_collected', intent_evidence: 'cobré 800 pesos',
+    amounts: [{ kind: 'collected', evidence: 'cobré 800 pesos' }] };
+  const r = verificarTurnoRepartidor(out, REP, ctxRep('cobré 800 pesos'));
+  assert.equal(r.decision, 'confirm');
+  assert.match(r.preguntas.at(-1).texto, /RD\$850\.00/);
+});
+
+test('repartidor: monto inventado por la IA → escalar', () => {
+  const out = { ...rbase, intent: 'payment_collected', intent_evidence: 'ya cobré',
+    amounts: [{ kind: 'collected', evidence: 'cobré 850 pesos' }] };
+  assert.equal(verificarTurnoRepartidor(out, REP, ctxRep('ya cobré')).decision, 'escalate');
+});
+
+test('repartidor: "ahí voy" → botones de estado, no cambia nada', () => {
+  const out = { ...rbase, confidence: 0.5, intent: 'ambiguous_status', intent_evidence: 'ahí voy' };
+  const r = verificarTurnoRepartidor(out, REP, ctxRep('ahí voy'));
+  assert.equal(r.decision, 'confirm');
+  assert.deepEqual(r.preguntas[0].botones, ['Disponible', 'Pausa', 'Terminé turno']);
+});
+
+test('repartidor: ticket de súper 40% más caro → confirmar y avisar al cliente', () => {
+  const out = { ...rbase, intent: 'ticket_amount', intent_evidence: 'salió en 980 pesos',
+    amounts: [{ kind: 'ticket', evidence: 'salió en 980 pesos' }] };
+  const r = verificarTurnoRepartidor(out, REP, ctxRep('la compra salió en 980 pesos'));
+  assert.equal(r.decision, 'confirm');
+  assert.ok(r.motivos.includes('avisar_cliente_diferencia_ticket'));
+});
+
+test('audio: lo crítico se lee de vuelta; si la segunda escucha difiere → revisión', () => {
+  const t = 'entregué y cobré cincuenta dólares';
+  const out = { ...rbase, intent: 'delivered', intent_evidence: 'entregué',
+    amounts: [{ kind: 'collected', evidence: 'cobré cincuenta dólares' }] };
+  const r = verificarTurnoRepartidor(out, REP, ctxRep(t, { origen: 'audio', pedido: null,
+    verificacion: { amounts: [{ spoken: 'quince dólares' }], status_command: 'delivered', heard_clearly: true } }));
+  assert.equal(r.decision, 'confirm');
+  assert.ok(r.revision);
+  assert.match(r.preguntas.at(-1).texto, /US\$50\.00/);
+});
+
+test('auditoría: descarta observaciones con cifras o pedidos que no existen', () => {
+  const entrada = { pedidos: [{ code: 'P-1001', total: 85000 }], saldos: [{ rider: 'Ana', DOP: -39250 }] };
+  const salida = { data_gaps: [], observations: [
+    { severity: 'info', category: 'cash', summary: 'Ana tiene saldo a favor de 392.50', refs: ['Ana'] },
+    { severity: 'warning', category: 'cash', summary: 'P-1002 quedó con 500 pendientes', refs: ['P-1002'] },
+    { severity: 'warning', category: 'cash', summary: 'Ana debe 1,200', refs: ['Ana'] }] };
+  const r = verificarAuditoria(salida, AUD, entrada);
+  assert.equal(r.observations.length, 1);
+  assert.equal(r.descartadas.length, 2);
+});

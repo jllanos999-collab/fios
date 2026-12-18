@@ -1,200 +1,153 @@
 # 01 · Arquitectura end-to-end
 
-## 1. Stack elegido (y por qué)
+**Contexto real (decidido):** República Dominicana · pesos (DOP) y dólares (USD) · ~30–50 pedidos/día · ~6 repartidores · comisión del 60% del delivery para el repartidor · catálogos cargados por el dueño desde el panel · **validación primero con Gemini y un simulador**, después WhatsApp Cloud API de Meta · **un solo número** al inicio.
 
-| Pieza | Elección | Por qué | Costo aprox. |
-|---|---|---|---|
-| Canal | **WhatsApp Cloud API de Meta, directo** | Sin intermediario: más barato, sin bloqueo de proveedor, webhooks oficiales y botones interactivos | Sin mensualidad. Las respuestas dentro de la ventana de 24 h son gratis; las plantillas "utility" se cobran por mensaje |
-| Entrada y orquestación | **Cloudflare Workers + Queues + Durable Objects** | Ya lo usas en Fi.OS. Responde a Meta en milisegundos, escala a cero y los Durable Objects dan **un proceso único por pedido** (temporizadores de ofertas, orden de mensajes) | Plan de 5 USD/mes alcanza para miles de pedidos al día |
-| Base de datos | **Supabase Postgres** (proyecto nuevo, separado de Fi.OS) | Transacciones y bloqueos reales para dinero y carreras, RLS, Realtime para el panel, Storage para audios | Gratis al inicio; Pro a 25 USD/mes en producción (respaldos) |
-| IA conversacional | **Gemini con salida JSON por esquema** detrás de un adaptador `LLMProvider` | Ya tienes las claves y la cascada de modelos en `worker.js`. El adaptador permite cambiar de proveedor sin tocar la lógica | Centavos por cada cien pedidos con modelos Flash |
-| Voz a texto | **STT dedicado con confianza por palabra** (Deepgram Nova-3, `es`) detrás de `STTProvider`. Respaldo: Gemini con audio | La confianza por palabra es lo que permite detectar "¿quince o cincuenta?". Los LLM de audio no la entregan | ~0,005 USD/min |
-| Panel del dueño | **PWA (React + Vite) en Cloudflare Pages** + Supabase Auth con MFA | Instalable en iPhone y Android como ya haces, con push y sonido | Gratis |
-| Alarmas | Supabase Realtime → panel (sonido en bucle) + Web Push + **plantilla de WhatsApp al número personal del dueño** | Tres canales; la alarma no se apaga hasta que alguien la reconoce | Centavos |
+## 1. Stack
 
-> **Regla de oro del diseño:** la IA **interpreta y redacta**. **Nunca** decide precios, montos, asignaciones ni estados por su cuenta. Los números los saca el backend de la base; los cambios de estado pasan por funciones SQL con guardas (`fn_transition_order`, `fn_claim_offer`, `fn_set_rider_status`), que rechazan lo que la IA no puede hacer. Esto ya está probado en `db/tests/`.
+| Pieza | Elección | Por qué |
+|---|---|---|
+| Canal (ahora) | **Simulador web** dentro del panel: varios "teléfonos" (cliente, Ana, Beto…) en una pantalla | Prueban el flujo completo, con botones y audios, sin depender de Meta ni pagar mensajes |
+| Canal (después) | **WhatsApp Cloud API de Meta, directa** | Se cambia el adaptador `Canal`; el resto del sistema no cambia |
+| Orquestación | **Cloudflare Worker + Durable Objects** | Ya lo usas en Fi.OS. Un objeto por conversación (orden y agrupación de ráfagas) y uno por pedido (temporizadores de ofertas). A este volumen no hacen falta colas |
+| Base de datos | **Supabase Postgres** (proyecto nuevo) | Bloqueos reales para dinero y carreras, RLS, Realtime para el panel, Storage para audios y fotos de tickets |
+| IA | **Gemini con salida JSON por esquema**, detrás del adaptador `LLM` | Ya tienes claves y la cascada de modelos en `worker.js` |
+| Audio | **Gemini con audio, en doble escucha independiente** (ver §5) | Un solo proveedor para validar. Si en el piloto falla en montos o direcciones, el adaptador `STT` permite sumar un STT con confianza por palabra sin tocar nada más |
+| Panel | **PWA** (como Fi.OS) en Cloudflare Pages + Supabase Auth con MFA | Instalable en el teléfono, con sonido y notificaciones |
 
-## 2. Vista de componentes
+**Costo esperado a este volumen:** los Durable Objects y Supabase deberían entrar en los planes gratuitos al principio. Hay que confirmar los límites vigentes al crear las cuentas. Antes de manejar dinero real, recomiendo **Supabase Pro (~25 USD/mes) por los respaldos con restauración puntual**. Gemini Flash cuesta centavos al día con ~1.500 mensajes.
+
+> **Regla de oro:** la IA **interpreta y redacta**. No decide precios, montos, asignaciones ni estados, y **ni siquiera escribe montos como número**: cita lo que dijo la persona y un parser determinístico lo convierte (`ia/lib/numeros.js`). Lo que cambia estados o dinero pasa por funciones SQL con guardas, que rechazan lo prohibido aunque el código tenga un bug. Todo esto está probado en `db/tests/` e `ia/test/`.
+
+## 2. Componentes
 
 ```mermaid
 flowchart LR
-  subgraph Meta[WhatsApp Cloud API]
-    L1[Número CLIENTES]
-    L2[Número REPARTIDORES]
+  subgraph Canales[Adaptador Canal]
+    SIM[Simulador web<br/>fase de validación]
+    WA[WhatsApp Cloud API<br/>producción]
   end
-  L1 & L2 -- webhook POST firmado --> IN[Worker /webhooks/whatsapp<br/>verifica firma, guarda crudo, responde 200]
-  IN --> Q[(Cloudflare Queue<br/>inbound)]
-  Q --> CONV[Durable Object<br/>ConversationActor por wa_id]
-  CONV -->|audio| STT[Pipeline de audio<br/>STT + extracción + validación]
-  STT --> CONV
-  CONV --> AG[Agentes IA<br/>cliente / repartidor<br/>JSON estricto + herramientas]
-  AG -->|herramientas de solo lectura| DB[(Supabase Postgres)]
-  CONV -->|comandos validados| DB
-  CONV --> DISP[Durable Object<br/>OrderDispatcher por pedido<br/>oleadas + temporizadores]
+  SIM & WA --> IN[Worker /inbound<br/>firma, idempotencia, 200 rápido]
+  IN --> CONV[DO ConversationActor<br/>uno por teléfono<br/>orden + ráfagas de 2,5 s]
+  CONV --> ROLE{¿Quién escribe?}
+  ROLE -->|está en riders| AR[Agente repartidor]
+  ROLE -->|cualquier otro| AC[Agente cliente]
+  CONV -->|audio| AUD[Doble escucha Gemini]
+  AR & AC --> G[Guardas determinísticas<br/>apply / confirm / retry / escalate]
+  G -->|apply| DB[(Supabase)]
+  G -->|confirm| BTN[Pregunta con botones<br/>armada por el sistema]
+  G -->|escalate| INC[Incidente + alarma]
+  DB --> DISP[DO OrderDispatcher<br/>uno por pedido<br/>oleadas con alarm]
   DISP -->|fn_claim_offer| DB
-  DISP & CONV --> OUT[(Queue outbound)] --> SEND[Worker emisor<br/>reintentos, límites de Meta] --> Meta
-  DB -- Realtime --> ADM[PWA del dueño]
-  DB -- incidente crítico --> ALR[Alarma: push + sonido + WhatsApp al dueño]
-  ADM -- acciones --> API[Worker /admin/api<br/>JWT de admin + auditoría] --> DB
-  CRON[Cron Triggers<br/>barridos y cierres] --> DB
+  DB -- Realtime --> PANEL[Panel del dueño<br/>+ simulador]
+  PANEL -- acciones --> API[Worker /admin<br/>JWT admin + auditoría] --> DB
 ```
 
-### Por qué dos números de WhatsApp
-- **Clientes** y **repartidores** tienen conversaciones, prompts y reglas distintas. Con un solo número, un repartidor que también pide comida confunde al bot.
-- Los dos números pueden colgar de la **misma cuenta de WhatsApp Business**, sin costo extra.
-- Un `wa_id` registrado en `riders` que escribe al número de clientes se trata como cliente. El rol lo define la línea, no la persona.
+### Un solo número: cómo se separan los roles
+- Si el `wa_id` está registrado y activo en `riders`, el mensaje va al **agente de repartidor**. Si no, al **de cliente**.
+- Si un repartidor quiere pedir comida para sí mismo, escribe `/cliente` y la conversación queda en modo cliente hasta `/repartidor` o 2 h de inactividad.
+- La tabla `conversations.line` ya acepta `principal`, `clientes` y `repartidores`. Pasar a dos números es solo configuración.
 
-### Por qué Durable Objects además de la cola
-Cloudflare Queues **no garantiza el orden** y puede entregar un mensaje dos veces. Por eso:
-1. **Idempotencia:** `webhook_events (source, external_id, kind)` es único. Un `wamid` repetido se descarta.
-2. **Orden por conversación:** cada `wa_id` tiene su `ConversationActor`, que procesa los mensajes de uno en uno. Además **agrupa ráfagas**: si el cliente manda 3 mensajes en 2,5 s, se interpretan juntos.
-3. **Un dueño por pedido:** el `OrderDispatcher` maneja las oleadas de ofertas con `alarm()`. Aun así, la garantía final contra dobles asignaciones está en Postgres (`SELECT … FOR UPDATE`), así que aunque fallara el Durable Object nunca hay dos repartidores en un pedido.
+### Adaptador `Canal` (lo que hace posible validar sin Meta)
+```
+recibir(evento) → MensajeNormalizado {wa_id, tipo: text|audio|image|location|button, texto?, media?, boton_id?, lat?, lng?}
+enviar(wa_id, Salida {texto, botones[≤3]?, lista?, imagen?, plantilla?})
+```
+- **Simulador:** cada "teléfono" de la pantalla llama a `/inbound` con el mismo formato; las salidas van a una tabla `sim_outbox` y llegan por Realtime. Permite grabar audio con el micrófono y enviar un pin en un mapa.
+- **Meta:** traduce del y al formato de la Cloud API, valida `X-Hub-Signature-256` y maneja la ventana de 24 h (plantillas fuera de ventana).
+- Ambos guardan en `webhook_events` con su id externo único, así que un reintento nunca se procesa dos veces.
 
-## 3. Flujo de webhooks y eventos
+## 3. Flujo de eventos
 
-### 3.1 Entrada (siempre igual)
-1. `GET /webhooks/whatsapp`: verificación de Meta (`hub.verify_token`).
-2. `POST /webhooks/whatsapp`:
-   - Valida `X-Hub-Signature-256` (HMAC-SHA256 con el App Secret). Si falla: 401 y no se procesa nada.
-   - Separa `messages[]` y `statuses[]`. Inserta cada uno en `webhook_events` con `on conflict do nothing`.
-   - Encola **solo los nuevos** y responde `200` en menos de 1 s. Meta reintenta si no recibe respuesta rápida.
-3. **Consumidor:** enruta al `ConversationActor(wa_id, línea)`.
-4. **Estados de entrega** (`sent`, `delivered`, `read`, `failed`): actualizan `messages.delivery_status`. Un `failed` en una oferta a un repartidor cuenta como "no respondió". Un `failed` en una confirmación al cliente genera un incidente.
-
-### 3.2 Catálogo de eventos internos
 | Evento | Lo emite | Efecto |
 |---|---|---|
-| `customer.message` | ConversationActor | Agente cliente → borrador de pedido o respuesta |
-| `order.summary_sent` | Agente cliente | `draft → awaiting_customer_confirmation`; resumen con botones **[Confirmar] [Cambiar] [Cancelar]** |
-| `order.confirmed` | Botón del cliente | Congela la foto económica → `confirmed` → crea OrderDispatcher |
-| `dispatch.wave_sent` | OrderDispatcher | Ofertas con botones **[Acepto] [No puedo]** y TTL de 60 s |
-| `offer.accepted` | Botón del repartidor | `fn_claim_offer` → `won` / `already_taken` / `expired` |
-| `dispatch.exhausted` | OrderDispatcher | `no_rider` + incidente crítico |
-| `rider.status_signal` | Agente repartidor | `fn_set_rider_status` o pregunta con botones si hay duda |
-| `rider.pickup_amount` | Repartidor (texto, audio o foto del ticket) | Valida contra lo estimado; si difiere más de lo tolerado, pide confirmar al cliente |
-| `order.delivered` | Botón o comando del repartidor | Asiento contable automático (`fn_post_order_delivered`) |
-| `incident.created` | Cualquiera | Si es crítico: alarma y, si es bloqueante, pedido congelado |
-| `shift.closing` | El repartidor sale de turno | Le envía al dueño la liquidación esperada |
+| `customer.message` | ConversationActor | Agente cliente → borrador o respuesta |
+| `order.summary_sent` | Sistema (plantilla, **no la IA**) | Resumen con precios del catálogo, delivery, total en RD$ (y equivalente en US$ si el cliente paga en dólares, con la tasa del día) + **[Confirmar] [Cambiar] [Cancelar]** |
+| `order.confirmed` | Botón del cliente | Congela la comisión → `confirmed` → OrderDispatcher |
+| `dispatch.wave_sent` | OrderDispatcher | Oferta con **[Acepto] [No puedo]**, 45 s |
+| `offer.accepted` | Botón del repartidor | `fn_claim_offer` → `won` / `already_taken` (aviso inmediato a los demás) |
+| `dispatch.exhausted` | OrderDispatcher | `no_rider` + alarma crítica |
+| `rider.ticket` | Repartidor (texto, audio o foto) | Monto final; si difiere más del 15% de lo estimado, se le pregunta al cliente antes de comprar |
+| `merchant.paid` | Repartidor ("ya le pagué") o dueño (transferencia) | `fn_record_merchant_payment` |
+| `order.payment` | Repartidor | `order_payments` (incluye vuelto en otra moneda) |
+| `order.delivered` | Repartidor | Asiento contable automático |
+| `shift.closing` | Repartidor (siempre con botón) | Liquidación por moneda para él y para el dueño |
 
-### 3.3 Secuencia: pedido feliz
+### Secuencia: pedido con pago en dólares
 ```mermaid
 sequenceDiagram
   participant C as Cliente
-  participant B as Bot clientes
-  participant DB as Postgres
-  participant D as OrderDispatcher
-  participant R1 as Ana
-  participant R2 as Beto
-  C->>B: "2 cuartos de pollo de Don Beto a mi casa"
-  B->>DB: search_catalog("pollo", comercio activo)
-  DB-->>B: ítems reales + precios + foto
-  B->>C: Resumen con precio del catálogo, delivery y total (sin inventar nada) [Confirmar]
-  C->>B: [Confirmar]
-  B->>DB: fn_transition_order(confirmed, customer)
-  B->>D: start(order)
-  D->>DB: ranking + insertar ofertas (oleada 1)
-  par oferta
-    D->>R1: Pedido P-1001 · Retiro: Don Beto · Cobrar 16,50 [Acepto]
-  and
-    D->>R2: (igual)
-  end
-  R1->>D: [Acepto]
-  R2->>D: [Acepto] (200 ms después)
-  D->>DB: fn_claim_offer(Ana) → won
-  D->>DB: fn_claim_offer(Beto) → already_taken
-  D->>R1: ✅ Es tuyo. Cliente Carla, pin, referencia, cobro
-  D->>R2: "P-1001 ya fue tomado por un compañero. Gracias 🙌"
-  D->>C: "Ana va en camino a retirar tu pedido"
+  participant S as Sistema
+  participant A as Ana
+  participant B as Beto
+  C->>S: "2 cuartos de pollo de Don Beto, pago con 15 dólares"
+  S->>S: search_catalog → ítems reales · guardas OK
+  S->>C: Resumen: RD$700 + delivery RD$150 = RD$850<br/>(US$15 = RD$892.50 a 59.50 → vuelto RD$42.50) [Confirmar]
+  C->>S: [Confirmar]
+  S->>A: Oferta P-1001 · Don Beto → Carla · cobrar US$15, llevar RD$42.50 de vuelto [Acepto]
+  S->>B: (misma oferta)
+  A->>S: [Acepto]
+  B->>S: [Acepto]
+  S->>A: ✅ Es tuyo + pin y referencia
+  S->>B: "P-1001 ya fue tomado, gracias 🙌"
+  A->>S: 🎤 "pagué los setecientos pesos en Don Beto"
+  S->>A: Entendí: le pagaste al comercio · RD$700.00 (P-1001). ¿Correcto? [Sí] [No]
+  A->>S: [Sí]
+  A->>S: "entregué, cobré 15 dólares y di 42.50 pesos de vuelto"
+  S->>S: neto = 892.50 − 42.50 = 850 = total ✔ → delivered + asiento
 ```
 
-## 4. Despacho inteligente
+## 4. Despacho para ~6 repartidores
 
-### 4.1 Elegibles
-Repartidor `is_active`, en estado `available` o `busy` con capacidad libre, con el rubro del pedido en `skills` y sin ofertas ignoradas de este mismo pedido. Los `unconfirmed` entran solo en la oleada 3 o en el chequeo rápido.
+**Elegibles:** activos; en `available` o `busy` con capacidad libre; con el rubro en `skills`.
 
-### 4.2 Puntaje (0 a 1, explicable, guardado en `dispatch_offers.score_breakdown`)
+**Puntaje (0–1, guardado en `dispatch_offers.score_breakdown`):**
 ```
-score = 0.30·cercanía      (1 − min(dist_km_al_comercio / 5, 1))
-      + 0.20·cumplimiento  (entregados / (entregados + fallidos), 30 días)
-      + 0.15·respuesta     (aceptadas / ofertas, 30 días)
-      + 0.15·rapidez       (mediana asignado→entregado, normalizada en la zona)
-      + 0.10·limpieza      (1 − min(incidentes_30d / 5, 1))
-      + 0.10·equidad       (sube con el tiempo libre; baja con los pedidos del día)
+0.30 cercanía · 0.20 cumplimiento · 0.15 respuesta · 0.15 rapidez · 0.10 sin incidentes · 0.10 equidad
 ```
-- **Repartidor nuevo** (menos de 10 pedidos): se usa la media de la flota, para no castigarlo ni premiarlo.
-- **Cercanía:** WhatsApp Cloud API **no transmite la ubicación en tiempo real** por webhook. Se usa, en este orden: el último pin que envió el repartidor (se le pide al ponerse disponible), el punto de su última entrega o el centro de su zona. Para GPS continuo, en la Fase 4 se puede sumar una mini PWA del repartidor. El diseño ya guarda `last_lat`, `last_lng` y `last_location_at`.
-- Los pesos viven en `settings`, así que se ajustan sin desplegar.
+Con 6 personas, la **equidad** pesa: evita que el más rápido se lleve todo y los demás se vayan.
 
-### 4.3 Oleadas
-| Oleada | A quién | Ventana |
-|---|---|---|
-| 1 | Top 3 del puntaje | 60 s |
-| 2 | Siguientes 5 | 60 s |
-| 3 | Todos los elegibles + `unconfirmed` | 90 s |
-| Agotado | → `no_rider`, incidente **crítico**, aviso al cliente con un tiempo estimado honesto | — |
+**Oleadas** (en `settings`): **top 2 durante 45 s → todos los elegibles durante 60 s → `no_rider` + alarma.** Gana el primero que acepta; el otro recibe "ya fue tomado" al instante (probado con carrera real en `db/tests/race.sh`).
 
-**Gana el primero que acepta, dentro de la oleada.** La aceptación pasa por `fn_claim_offer`, que bloquea la fila del pedido: dos aceptaciones simultáneas se procesan en serie, una gana y la otra recibe `already_taken`. La función devuelve la lista `losers` para avisar a todos los rezagados de inmediato. Cada botón lleva el `offer_id`, así que un botón viejo o reenviado se rechaza (`invalid` o `expired`). *Probado con dos conexiones concurrentes reales en `db/tests/race.sh`.*
+**Ubicación:** sin la API de Meta no hay ubicación en tiempo real. Se usa el último pin que mandó el repartidor (se le pide al ponerse disponible) o su última entrega.
 
-### 4.4 Chequeo rápido de disponibilidad
-Se dispara cuando entra un pedido y **no hay elegibles claros**: todos `busy` o `unconfirmed`, o con `last_signal_at` de más de 45 min.
-- Plantilla (para salir de la ventana de 24 h) a los repartidores en turno: *"¿Puedes tomar un pedido ahora? [Sí, disponible] [En 10 min] [Termino turno]"*.
-- 90 s de espera. Los "Sí" pasan a `available` y entran en la oleada. "En 10 min" agenda un nuevo intento. El silencio deja al repartidor en `unconfirmed`.
+**Chequeo rápido:** si entra un pedido y nadie está claramente libre (todos `busy` o `unconfirmed`, o sin señal hace más de 45 min), se envía "¿Puedes tomar uno ahora? [Sí] [En 10 min] [Terminé]" y se espera 90 s.
 
-### 4.5 La ventana de 24 h de WhatsApp (afecta la arquitectura)
-Meta solo permite **mensajes libres** dentro de las 24 h siguientes al último mensaje del usuario. Fuera de esa ventana hay que usar **plantillas aprobadas**. Por eso:
-- Las ofertas a repartidores salen como plantilla *utility* `nueva_oferta` con botones si `conversations.last_inbound_at` tiene más de 23 h. Si no, salen como mensaje interactivo gratuito.
-- Plantillas a aprobar el primer día: `nueva_oferta`, `chequeo_disponibilidad`, `pedido_en_camino`, `alerta_critica_dueno`, `cierre_turno`.
-
-## 5. Pipeline de audio
+## 5. Audio con Gemini: doble escucha
+Gemini no entrega la confianza por palabra, así que la duda se detecta **comparando dos escuchas independientes** y con reglas fijas:
 
 ```mermaid
 flowchart TD
-  A[Audio de WhatsApp] --> B[Descargar con token<br/>la URL de Meta dura minutos → Storage + sha256]
-  B --> C[STT es con keyterms:<br/>comercios, productos, calles de la zona,<br/>nombres de repartidores, comandos]
-  C --> D[Transcripción + confianza por palabra]
-  D --> E[LLM extrae JSON estricto<br/>cada campo trae su cita textual]
-  E --> F{Validación determinística}
-  F -->|cita no está en la transcripción| X[RECHAZO: posible alucinación]
-  F -->|campo crítico con palabra < 0.85| CONF
-  F -->|monto ≠ esperado| CONF
-  F -->|dirección fuera de zona o sin geocodificar| CONF
-  F -->|todo OK y nada crítico| OK[Aplicar · decision=auto_applied]
-  CONF[Confirmación con botones:<br/>Entendí: cobraste 15.000 ¿Correcto? Sí / No] -->|Sí| OK2[confirmed_by_user]
-  CONF -->|No / sin respuesta 2 min| ESC[Incidente + revisión humana<br/>el audio queda en la auditoría]
-  X --> ESC
+  A[Audio] --> S[Storage + sha256]
+  S --> P1[Escucha 1: transcripción literal<br/>+ fragmentos dudosos]
+  S --> P2[Escucha 2, en paralelo y SIN ver la 1:<br/>solo montos, dirección, código, comando]
+  P1 --> AG[Agente cliente o repartidor<br/>sobre la transcripción]
+  AG --> G{Guardas}
+  P2 --> G
+  G -->|dato crítico| CONF[Lectura de vuelta con botones<br/>Entendí: cobraste US$15.00 ¿Correcto?]
+  G -->|las escuchas difieren| REV[revision = true → auditoría]
+  G -->|inaudible| ESC[Escalar]
+  G -->|no crítico y coincide| OK[Aplicar]
+  CONF -->|No / 2 min sin respuesta| ESC
 ```
-
-**Campos críticos** (nunca se aplican sin confirmación si hay cualquier duda): montos, dirección y referencia, comandos de cierre (`entregado`, `cobré`, `terminé turno`), cancelaciones y cantidades.
-
-**Validaciones determinísticas** (en código, no en la IA):
-- *Anclaje:* cada `evidence` debe aparecer en la transcripción. Se compara normalizado: minúsculas, sin acentos y con los números escritos pasados a dígitos.
-- *Números en español:* un parser propio convierte "quince mil quinientos" a 15500 y marca **pares confusos** (quince/cincuenta, dos/doce, seis/siete, cien/mil…). Si alguno aparece, se pide confirmación siempre.
-- *Coherencia:* el monto cobrado debe ser igual a `collect_cash_minor`; el ticket, igual a lo estimado ±15% (configurable); la dirección, a menos de X km de la zona.
-- Todo queda en `audio_transcriptions`, con el audio original para la auditoría del panel.
+- **Crítico = siempre se confirma** cuando viene de audio: montos, comandos de cierre, cobros, pagos y salida de turno.
+- **Moneda no dicha = siempre se pregunta** "¿pesos o dólares?". En RD, "$500" no dice cuál.
+- Palabras que la voz confunde (quince/cincuenta, dos/doce, trece/treinta…) y el formato "1.500" se marcan como ambiguas.
+- Todo queda en `audio_transcriptions`, con el audio original, para la auditoría del panel.
 
 ## 6. Anti-alucinación y escalamiento
+1. **Herramientas de solo lectura** como única fuente: `list_merchants`, `search_catalog`, `get_merchant`, `get_saved_addresses`, `get_order_status`, `quote_delivery`.
+2. **Esquema JSON estricto** (`ia/esquemas/`). Una salida inválida se reintenta una vez; si vuelve a fallar → escalar.
+3. **Citas ancladas:** cada producto, monto o intención lleva la cita textual de la persona. Si la cita no está en lo que realmente escribió o dijo → la IA inventó → escalar.
+4. **Reidratación:** la IA da `catalog_item_id`; nombre y precio los copia el backend. Un id que ninguna herramienta devolvió, de otro comercio o inactivo → escalar.
+5. **Sin precios en la respuesta de la IA:** si aparece un monto en `reply` → reintentar. El resumen con cifras lo arma el sistema.
+6. **Precio viejo** (más de 7 días sin verificar) → el resumen dice "precio referencial".
+7. **Farmacia con receta** → humano.
+8. **Guardas SQL** como última barrera.
 
-### 6.1 Barreras, en capas
-1. **Herramientas de solo lectura** como única fuente de verdad: `search_catalog`, `get_merchant`, `get_order`, `quote_delivery`. La IA no tiene herramientas de escritura.
-2. **Salida con esquema JSON estricto** (Fase 2). Cualquier salida que no valide se descarta. Un reintento; si vuelve a fallar → escalar.
-3. **Reidratación:** la IA devuelve `catalog_item_id` y cantidad; el **backend** copia nombre y precio desde la base. Un `id` inexistente, inactivo o de otro comercio → incidente `ai_guard`.
-4. **Precio viejo:** si `last_verified_at` tiene más de `price_stale_days`, el bot dice "precio referencial, el repartidor lo confirma en caja" o escala, según el rubro.
-5. **Farmacia:** `requires_prescription` o `requires_human_check` → un humano revisa antes de despachar.
-6. **Campo `need_human` obligatorio** en toda salida de la IA, con motivo. Si es `true`, se escala sin discusión.
-7. **Guardas en SQL:** aunque todo lo anterior falle, la base rechaza transiciones prohibidas, montos descuadrados y producto contabilizado como ganancia.
+**Escalar** = la IA se calla en esa conversación (`mode = 'human'`); el cliente recibe "Te comunico con una persona del equipo"; se crea un incidente con todo el contexto. Si es **crítico**, suena en bucle en el panel, llega una notificación y un WhatsApp al dueño (cuando esté Meta) y, si nadie lo reconoce en 3 min, se repite.
 
-### 6.2 Escalamiento
-- `conversations.mode = 'human'`: la IA **se calla** en esa conversación. El cliente recibe: *"Te comunico con una persona del equipo, ya te responde."*
-- **Incidente** con `context` completo: últimos mensajes, audio, transcripción, salida de la IA, regla que falló y pedido.
-- **Severidad crítica** (sin repartidor, diferencia de dinero, monto ambiguo con el pedido en curso, queja, salida inválida repetida):
-  - Panel: **sonido en bucle** + notificación push hasta que alguien pulse "Reconocer".
-  - WhatsApp al dueño (plantilla `alerta_critica_dueno`).
-  - Si nadie reconoce en `critical_ack_sla_seconds` (180 s): se reenvía al resto de los operadores y vuelve a sonar.
-- El operador responde **desde el panel**: el mensaje sale por la API, queda registrado y puede devolver la conversación al bot.
-
-## 7. Seguridad y operación
-- Secretos solo en Cloudflare (`WA_TOKEN`, `WA_APP_SECRET`, `SUPABASE_SECRET_KEY`, `GEMINI_API_KEY`, `STT_API_KEY`), igual que en Fi.OS.
-- RLS: el panel **solo lee** (dueño y operadores en `admin_users`). Toda escritura pasa por el Worker con auditoría. Las funciones que mueven dinero están revocadas para `anon` y `authenticated`.
-- Datos personales: los audios y los teléfonos son datos sensibles. Se retienen 90 días (configurable) y luego se borran los audios, pero se conservan las transcripciones de los pedidos con incidente.
-- Respaldos: Supabase Pro (PITR) antes de manejar dinero real.
-- Observabilidad: `ai_decisions` registra cada llamada a la IA (modelo, versión del prompt, validez y latencia), y el panel muestra la tasa de escalamiento por día.
+## 7. Seguridad
+- Secretos solo en Cloudflare: `GEMINI_API_KEY`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, y más adelante `WA_TOKEN` y `WA_APP_SECRET`.
+- El panel solo lee (RLS: dueño y operadores). Toda escritura pasa por el Worker con auditoría. Las funciones que mueven dinero están revocadas para el navegador.
+- Audios y teléfonos son datos personales: los audios se borran a los 90 días, salvo los de pedidos con incidente.
+- El simulador solo funciona con sesión de administrador y escribe con `channel = 'sim'`, para no mezclar pruebas con la operación real (Fase 3).

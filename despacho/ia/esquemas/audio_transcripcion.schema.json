@@ -1,0 +1,18 @@
+{
+  "$id": "audio_transcripcion.v1",
+  "title": "Transcripción literal de un audio de WhatsApp",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["transcript", "audio_quality", "uncertain_spans"],
+  "properties": {
+    "transcript": { "type": "string", "maxLength": 4000, "description": "Literal, sin corregir ni completar" },
+    "audio_quality": { "type": "string", "enum": ["clear", "noisy", "partly_unintelligible", "unintelligible"] },
+    "uncertain_spans": { "type": "array", "maxItems": 20, "items": {
+      "type": "object", "additionalProperties": false, "required": ["text", "reason"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 120 },
+        "reason": { "type": "string", "enum": ["noise", "fast_speech", "cut_off", "similar_words", "accent", "other"] },
+        "alternatives": { "type": "array", "maxItems": 3, "items": { "type": "string", "maxLength": 120 } }
+      } } }
+  }
+}

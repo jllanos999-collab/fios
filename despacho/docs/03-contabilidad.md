@@ -1,72 +1,69 @@
-# 03 · Contabilidad blindada y cierre de jornada
+# 03 · Contabilidad blindada (RD$ y US$) y cierre de jornada
 
 ## 1. Principios
-1. **Enteros en unidad mínima** (centavos). Nunca decimales flotantes.
-2. **Cuatro dueños del dinero que nunca se mezclan:**
-   - **Producto** → del comercio (o reembolso del repartidor si pagó en caja).
-   - **Delivery, parte del dueño** → única ganancia de la casa.
-   - **Delivery, parte del repartidor** → del repartidor.
-   - **Propina** → 100% del repartidor.
-3. **Partida doble:** todo asiento suma cero (trigger diferido). Lo inmutable no se edita: se **reversa** (`fn_reverse_entry`).
-4. **Blindaje por componente:** cada línea declara su componente (`product`, `delivery_fee_owner`…) y un trigger verifica que ese componente pueda tocar esa cuenta. **El componente `product` no puede llegar a `owner_delivery_revenue`.** Probado: el intento falla con `LEDGER_RULE`.
-5. La IA **no aporta números**. Montos de catálogo, ticket confirmado, tarifa y porcentaje salen de la base o de la foto económica del pedido.
+1. **Enteros en centavos**, en las dos monedas. Nunca decimales flotantes.
+2. **Cuatro dueños del dinero que nunca se mezclan:** producto (del comercio), delivery del dueño (única ganancia de la casa), delivery del repartidor (**60%**), propina (100% del repartidor).
+3. **Partida doble que cuadra por moneda:** cada asiento suma cero en RD$ y suma cero en US$ por separado. Lo registrado no se edita: se reversa.
+4. **Blindaje por componente:** el producto tiene prohibido llegar a la cuenta de ganancia (lo impide un trigger; probado).
+5. **Tasa congelada:** cada cobro en otra moneda guarda la tasa del momento (`fx_rates`, la fija el dueño cada día). Si mañana cambia la tasa, lo de hoy no se recalcula.
+6. La IA no aporta números: el ticket, los cobros y los pagos se confirman con botones y se calculan en la base.
 
-## 2. Cuentas
-| Cuenta | Saldo positivo (debe) significa | Saldo negativo (haber) significa |
+## 2. Monedas
+- Cada pedido tiene **una moneda de precio** (normalmente RD$; el catálogo puede tener ítems en US$).
+- El cliente puede pagar en **cualquier combinación**: RD$, US$, efectivo o transferencia, con **vuelto** en la otra moneda. El vuelto es un cobro negativo en efectivo.
+- Cada cobro guarda `rate_usd_to_dop` y su `equivalent_minor` en la moneda del pedido. La suma de equivalentes debe ser exactamente producto + delivery + propina; solo se tolera 1 centavo por redondeo de conversión.
+- Los saldos de cada repartidor se muestran **por moneda**: "Ana debe US$15 y la casa le debe RD$392.50". El dueño puede compensarlos a una tasa explícita con `fn_fx_convert_rider`, que queda registrado. Nunca se hace solo.
+
+## 3. Pago al comercio (tu caso)
+El producto **siempre** queda como deuda con el comercio al entregar. Quién le paga y cuándo es un evento aparte:
+
+| Situación | Cómo se registra | Efecto |
 |---|---|---|
-| `rider_position` (una por repartidor) | El repartidor **le debe** a la casa | La casa **le debe** al repartidor |
-| `merchant_payable` (una por comercio) | — | La casa le debe al comercio |
+| El repartidor paga en caja **antes** de entregar | Botón "Ya le pagué al comercio" → `fn_record_merchant_payment(payer='rider')` | El comercio queda saldado; la casa le debe ese monto al repartidor |
+| El repartidor paga **después** de entregar | Igual, cuando lo haga | Hasta entonces aparece en **"Comercios pendientes"** del panel |
+| El repartidor no puede pagar | El dueño transfiere → `fn_record_merchant_payment(payer='owner', 'transfer', ref)` | El comercio queda saldado; el repartidor sigue debiendo lo que cobró |
+
+Bloqueos probados:
+- No se puede pagar más de lo que vale el producto del pedido (`MERCHANT_OVERPAY`).
+- Solo el repartidor del pedido puede registrar que pagó.
+- Al cierre del turno, cualquier comercio sin pagar abre un aviso `merchant_unpaid`.
+
+## 4. Cuentas
+| Cuenta | Positivo | Negativo |
+|---|---|---|
+| `rider_position` (por repartidor y moneda) | El repartidor debe | La casa le debe |
+| `merchant_payable` (por comercio y moneda) | Se le pagó por adelantado | **Se le debe** |
+| `fx_position` (por moneda) | — | Puente de cambio: dólares recibidos que valen X pesos |
 | `transfers_pending` | Transferencias de clientes por conciliar | — |
-| `house_cash` / `house_bank` | Dinero de la casa | — |
-| `owner_delivery_revenue` | — | Ganancia del dueño |
-| `adjustments` | Ajustes manuales (con motivo, solo el dueño) | |
+| `house_cash` / `house_bank` (por moneda) | Dinero de la casa | — |
+| `owner_delivery_revenue` | — | **Ganancia del dueño** |
 
-## 3. Asiento de entrega (automático al pasar a `delivered`)
-Datos: P = producto final, F = delivery, T = propina, r = % del repartidor (congelado), C = efectivo cobrado, X = transferencia; con **C + X = P + F + T** (si no, `COLLECTION_MISMATCH`).
+## 5. Ejemplo probado de punta a punta (`db/tests`)
+Tasa 59.50. Pedido P-1001: 2 × ¼ pollo = **RD$700**, delivery **RD$150**, total **RD$850**. Carla paga con **US$15** (= RD$892.50) y recibe **RD$42.50** de vuelto. Ana paga los RD$700 en caja **antes** de entregar.
 
-| Línea | Cuenta | Monto |
+| Movimiento | US$ | RD$ |
 |---|---|---|
-| collection | rider_position | +C |
-| collection | transfers_pending | +X |
-| product | rider_position *(si pagó en caja)* **o** merchant_payable *(si el comercio fía)* | −P |
-| delivery_fee_owner | owner_delivery_revenue | −(F − round(F·r)) |
-| delivery_fee_rider | rider_position | −round(F·r) |
-| tip | rider_position | −T |
+| Ana cobra | Ana debe +15.00 | |
+| Ana da vuelto con su dinero | | casa le debe 42.50 |
+| Ana pagó el pollo en caja | | casa le debe 700.00 |
+| Su 60% del delivery | | casa le debe 90.00 |
+| **Saldo de Ana por P-1001** | **debe US$15.00** | **se le deben RD$832.50** |
+| Ganancia del dueño (40%) | | **RD$60.00** |
 
-### Ejemplo probado (`db/tests`)
-Pedido de 2 × ¼ pollo = **13,00**, delivery **3,00**, propina **0,50**, todo en efectivo, comisión del repartidor 70%. Ana paga el pollo en caja con su dinero.
+Comprobación: la casa recibe US$15 (RD$892.50) y le devuelve RD$832.50 a Ana → le quedan RD$60, exactamente su 40%.
 
-| | Monto |
-|---|---|
-| Ana cobra al cliente | +16,50 |
-| Se le reconoce el pollo que pagó en caja | −13,00 |
-| Su 70% del delivery | −2,10 |
-| Su propina | −0,50 |
-| **Ana le debe a la casa** | **0,90** (= 30% del delivery) |
-| Ganancia del dueño | 0,90 |
-| Producto que solo "pasó" por la casa | 13,00 (nunca se contó como ganancia) |
+Pedido P-1002 (farmacia): producto RD$400 + delivery RD$100. Ana cobra RD$500 y **no** le paga a la farmacia → el panel lo muestra pendiente → el dueño transfiere RD$400 (ref BHD-778812).
 
-## 4. Otros movimientos
-| Operación | Función | Efecto |
-|---|---|---|
-| Adelanto al repartidor | `fn_cash_advance` | rider_position +A / house_cash −A |
-| Pago a un comercio | `fn_pay_merchant` | merchant_payable +M / house_bank −M |
-| Conciliar transferencias | (Fase 3) | house_bank +X / transfers_pending −X |
-| Corrección | `fn_reverse_entry` + asiento nuevo | Nunca se edita una línea |
+**Cierre de Ana:** entrega **US$15** (saldo USD = 0) y la casa le paga **RD$392.50** (= 832.50 − 400 de la farmacia que cobró sin pagar − 40 del delivery de P-1002 que es de la casa) → turno `settled`.
 
-## 5. Cierre de turno
-1. El repartidor dice "terminé" → se confirma con botones → `off_shift` (solo sin pedidos activos) → el turno pasa a `closing`.
-2. El sistema le manda **a él y al dueño** el detalle: pedidos, cobrado, pagado en caja, comisiones, propinas, adelantos y **saldo final**.
-3. El dueño registra lo que **realmente** recibió o pagó: `fn_settle_shift(turno, monto, 'cash'|'transfer', dueño)`.
-4. Si cuadra → `settled`. Si no → se contabiliza **solo lo real**, la diferencia queda como saldo pendiente y se abre un incidente crítico. **Nada se ajusta solo.**
+## 6. Cierre de turno
+1. "Terminé" → **siempre** botón de confirmación → solo sin pedidos activos → turno en `closing`.
+2. El sistema envía a ambos el detalle por moneda: cobros, vueltos, pagos a comercios, comisiones, propinas, adelantos, comercios pendientes y **saldo final**.
+3. El dueño registra lo que **realmente** recibió o pagó, moneda por moneda: `fn_settle_shift(turno, 'USD'|'DOP', monto, 'cash'|'transfer', dueño)`.
+4. Si cuadra → se cierra. Si no → solo se contabiliza lo real, la diferencia queda como deuda y se abre un incidente crítico. **Nada se ajusta solo.**
 
-Ejemplo probado: Ana debía 0,90 + 2,00 de adelanto = **2,90**; entregó **2,80** → queda debiendo **0,10**, con incidente `cash_discrepancy`.
-
-## 6. Lo que ve el dueño (vistas)
-- `v_rider_balances`: cuánto debe cada repartidor (+) o cuánto hay que pagarle (−).
-- `v_merchant_payables`: qué cadenas tienen pagos pendientes.
-- `v_daily_delivery_revenue`: ganancia del dueño, ganancias de repartidores, propinas y producto que solo pasó por la casa, por día.
-- `v_rider_stats_30d`: base del ranking de despacho.
-
-## 7. Pendiente de tu respuesta
-El **modelo de comisión** (porcentaje fijo, monto fijo por pedido, por km o por rubro) y si hay **cargo de servicio** al cliente además del delivery. El esquema ya soporta porcentaje por rubro o por repartidor (`commission_rules`). Un monto fijo se agrega sin romper nada.
+## 7. Lo que ve el dueño
+- `v_rider_balances`: cuánto debe o se le debe a cada repartidor, por moneda.
+- `v_merchant_payables` y `v_merchant_pending_orders`: qué cadenas tienen pagos pendientes y por cuáles pedidos.
+- `v_daily_delivery_revenue`: ganancia del dueño, ganancia de repartidores, propinas y producto que solo pasó por la casa, por día (hora de Santo Domingo) y moneda.
+- `incidents`: diferencias de caja y comercios sin pagar.

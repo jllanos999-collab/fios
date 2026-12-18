@@ -1,0 +1,9 @@
+{
+  "name": "despacho-ia",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "eval": "node eval/correr.mjs"
+  }
+}

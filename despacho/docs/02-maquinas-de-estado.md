@@ -39,10 +39,11 @@ stateDiagram-v2
 | Regla | Por qué |
 |---|---|
 | `awaiting_customer_confirmation → confirmed` solo por `customer` u `operator`/`owner` | La IA jamás confirma un pedido "en nombre" del cliente |
-| Al confirmar se exige la **foto económica** (`rider_share_bps`, `settlement_mode`) | Cambiar comisiones mañana no reescribe lo de hoy |
+| Al confirmar se congela la **foto económica** (`rider_share_bps`) | Cambiar comisiones mañana no reescribe lo de hoy |
 | `picked_up` exige `product_amount_final_minor` | En súper o farmacia el precio real se conoce en caja; no se puede cobrar sin ese dato |
 | Después de `picked_up` **no existe** `cancelled`, solo `failed_delivery` (humano) | El producto ya se pagó: hay que decidir qué pasa con ese dinero |
 | `assigned → cancelled` solo humano | Hay alguien en camino; puede corresponder compensarlo |
+| Al confirmar se congela la comisión vigente (60%) automáticamente | El repartidor sabe cuánto gana desde la oferta |
 | Incidente `blocking` abierto → solo humanos pueden mover el pedido (o cancelarlo) | "Ante la duda, se congela" |
 | `version` + `p_expected_version` | Dos operadores en el panel no se pisan |
 | Cada cambio queda en `order_status_events` (quién, cuándo, por qué) | Auditoría |
