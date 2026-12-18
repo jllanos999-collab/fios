@@ -137,9 +137,11 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
     salida.show_items = [...new Set(encontrados.map((i) => i.id))].slice(0, 10);
   }
   salida.show_items = (salida.show_items ?? []).filter((id) => vistos.items.has(id));
+  salida._texto = texto;
   return aplicarCliente(ctx, conv, cliente, salida, v);
 }
 
+const sinTilde = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const PROMETE_BUSCAR = /d[ée]jame (ver|buscar|revisar|chequear)|(un|dame un) (momento|momentito|segundo)|ya te (busco|digo|reviso)|voy a (buscar|revisar|ver)/i;
 const PIDE_MENU = /precio|cu[aá]nto (cuesta|vale|sale|es|son|cobran)|men[uú]|la carta|qu[ée] (tienen|tienes|hay|venden|ofrecen)|opciones/i;
 
@@ -202,7 +204,8 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
 
   // Fuera de la zona y NO es un envío por guagua/mensajería: la IA ya lo explicó; el dueño recibe la alarma
   if (!interurbano && (salida.intent === 'out_of_zone' || f.out_of_zone_place)) {
-    await alertaFueraDeZona(ctx, conv, { lugar: f.out_of_zone_place ?? 'sin especificar', respuesta: salida.reply, orderId: d?.id });
+    const lugar = f.out_of_zone_place || (await zona(ctx))?.fuera?.find((x) => sinTilde(v?.texto ?? salida._texto).includes(sinTilde(x))) || 'sin especificar';
+    await alertaFueraDeZona(ctx, conv, { lugar, respuesta: salida.reply, orderId: d?.id });
     return enviar(ctx, conv, { texto: salida.reply }, d?.id);
   }
 
