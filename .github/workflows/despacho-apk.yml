@@ -1,6 +1,6 @@
 name: Despacho · APK del panel
 # Empaqueta despacho/panel como app Android (Capacitor). Se descarga desde la pestaña Actions → Artifacts.
-# Usa variables del repositorio (no secretos): DESPACHO_API_URL, DESPACHO_SUPABASE_URL, DESPACHO_SUPABASE_ANON_KEY.
+# Dirección del servidor y Supabase (públicas) ya puestas por defecto; las variables DESPACHO_API_URL, DESPACHO_SUPABASE_URL y DESPACHO_SUPABASE_ANON_KEY las reemplazan si existen.
 on:
   workflow_dispatch:
   push:
@@ -27,9 +27,9 @@ jobs:
           java-version: 21
       - name: Preparar la web con la dirección del servidor
         env:
-          API: ${{ vars.DESPACHO_API_URL }}
-          SB_URL: ${{ vars.DESPACHO_SUPABASE_URL }}
-          SB_ANON: ${{ vars.DESPACHO_SUPABASE_ANON_KEY }}
+          API: ${{ vars.DESPACHO_API_URL || 'https://despacho.manueljllanos999.workers.dev' }}
+          SB_URL: ${{ vars.DESPACHO_SUPABASE_URL || 'https://etjlxjtifsghdfhxznii.supabase.co' }}
+          SB_ANON: ${{ vars.DESPACHO_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV0amx4anRpZnNnaGRmaHh6bmlpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc1NzIzMTksImV4cCI6MjExMzE0ODMxOX0.0_N4gvEjTCWBsB-2f9DICFp_Hz5eFUUnFqNzxZQglK8' }}
         run: |
           mkdir -p www
           cp -r ../panel/. www/
