@@ -4,7 +4,7 @@
 
 | Escena | Contenido |
 |---|---|
-| **Avatar** | Personaje de presentación (camisa celeste de uniforme, carnet con cinta azul, pulsera, pelo rizado) |
+| **Avatar** | Personaje low-poly facetado (camisa celeste sin logos, carnet en blanco, pulsera, pelo rizado) |
 | **CheckIn** | 3 mostradores, balanzas de equipaje, letreros, pantallas de vuelos, filas con postes |
 | **Gate** | Puerta A5: podio, pantalla de embarque, asientos, ventanal, manga y avión afuera |
 | **Rampa** | En tierra bajo el avión: belt loader a la bodega abierta, carretón con maletas, tractor, calzos, conos. El avatar lleva chaleco reflectivo y orejeras |

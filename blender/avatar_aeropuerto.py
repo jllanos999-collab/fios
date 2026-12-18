@@ -39,6 +39,7 @@ os.makedirs(OUT, exist_ok=True)
 
 random.seed(7)
 D = bpy.data
+FLAT = True  # estilo low-poly facetado (sin suavizado)
 
 
 # ---------------------------------------------------------------- utilidades
@@ -84,7 +85,7 @@ def _finish(name, bm, coll, material, smooth, loc=(0, 0, 0)):
     bm.to_mesh(me)
     bm.free()
     for p in me.polygons:
-        p.use_smooth = smooth
+        p.use_smooth = smooth and not FLAT
     if material:
         me.materials.append(material)
     ob = D.objects.new(name, me)
@@ -110,10 +111,8 @@ def box(coll, name, loc, size, material, bevel=0.0, rot=None):
     if bevel:
         mod = ob.modifiers.new("Bevel", "BEVEL")
         mod.width = bevel
-        mod.segments = 3
+        mod.segments = 1
         mod.limit_method = "ANGLE"
-        for p in ob.data.polygons:
-            p.use_smooth = True
         mod.harden_normals = False
     return ob
 
@@ -179,6 +178,24 @@ def hexa(coll, name, pts, material, smooth=False):
         bm.faces.new([v[i] for i in f])
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     return _finish(name, bm, coll, material, smooth)
+
+
+def loft(coll, name, rings, material, n=8, cap_top=True, cap_bot=True):
+    """Prisma low-poly por anillos (z, rx, ry, y_off); un vértice mira al frente (-Y)."""
+    bm = bmesh.new()
+    loops = []
+    for z, rx, ry, yo in rings:
+        loops.append([bm.verts.new((rx * math.cos(-math.pi / 2 + 2 * math.pi * i / n),
+                                    yo + ry * math.sin(-math.pi / 2 + 2 * math.pi * i / n), z)) for i in range(n)])
+    for A, B in zip(loops, loops[1:]):
+        for i in range(n):
+            bm.faces.new((A[i], A[(i + 1) % n], B[(i + 1) % n], B[i]))
+    if cap_bot:
+        bm.faces.new(list(reversed(loops[0])))
+    if cap_top:
+        bm.faces.new(loops[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return _finish(name, bm, coll, material, False)
 
 
 def text(coll, name, body, loc, size, material, extrude=0.005, rot=(90, 0, 0), align="CENTER"):
@@ -275,21 +292,21 @@ def world(sc, color=(0.6, 0.65, 0.7), strength=0.6, sky=False, sun_elev=40, sun_
 
 
 # ---------------------------------------------------------------- materiales
-SKIN = mat("Piel", (0.45, 0.27, 0.18), rough=0.45, sss=0.15)
-SKIN_D = mat("Labios", (0.36, 0.2, 0.15), rough=0.4)
-HAIR = mat("Pelo", (0.045, 0.03, 0.022), rough=0.7)
-EYE_W = mat("Ojo_blanco", (0.92, 0.9, 0.88), rough=0.1)
-IRIS = mat("Iris", (0.17, 0.09, 0.05), rough=0.05)
+SKIN = mat("Piel", (0.78, 0.56, 0.41), rough=0.65)
+SKIN_D = mat("Boca", (0.55, 0.36, 0.27), rough=0.6)
+HAIR = mat("Pelo", (0.045, 0.03, 0.022), rough=0.8)
+EYE = mat("Ojos", (0.01, 0.01, 0.01), rough=0.6)
 SHIRT = mat("Camisa_celeste", (0.60, 0.73, 0.84), rough=0.75)
 SHIRT_D = mat("Camisa_costura", (0.48, 0.6, 0.72), rough=0.75)
-PANTS = mat("Pantalon_azul_marino", (0.06, 0.07, 0.11), rough=0.8)
+PANTS = mat("Pantalon_azul_marino", (0.11, 0.12, 0.17), rough=0.85)
+PANTS_D = mat("Pantalon_basta", (0.08, 0.09, 0.13), rough=0.85)
 BLACK = mat("Negro", (0.03, 0.03, 0.03), rough=0.35)
 LEATHER = mat("Cuero", (0.04, 0.035, 0.03), rough=0.3)
 METAL = mat("Metal", (0.8, 0.8, 0.82), rough=0.25, metal=1.0)
 GOLD = mat("Dorado", (0.85, 0.68, 0.35), rough=0.25, metal=1.0)
 LANYARD = mat("Cinta_azul", (0.08, 0.38, 0.78), rough=0.6)
 BADGE = mat("Carnet", (0.96, 0.96, 0.96), rough=0.3)
-LOGO = mat("Logo_azul", (0.12, 0.25, 0.62), rough=0.5)
+PHOTO = mat("Carnet_foto", (0.55, 0.6, 0.68), rough=0.5)
 BEADS = mat("Pulsera", (0.08, 0.06, 0.05), rough=0.3)
 VEST = mat("Chaleco_reflectivo", (0.80, 0.95, 0.05), rough=0.6, emit=0.15, emit_color=(0.8, 0.95, 0.05))
 REFLECT = mat("Cinta_reflectiva", (0.75, 0.76, 0.78), rough=0.15, metal=0.6)
@@ -345,155 +362,126 @@ def build_avatar(coll, tag, vest=False, muffs=False):
         parts.append((ob, bone))
         return ob
 
-    # --- piernas / pantalón
+    # --- piernas: pantalón recto y ancho, botas cuadradas
     for s, side in ((1, "L"), (-1, "R")):
         x = 0.1 * s
-        P(seg(coll, f"Muslo.{side}_{tag}", (x, 0, 0.97), (x, 0, 0.5), 0.088, 0.066, PANTS), f"thigh.{side}")
-        P(sphere(coll, f"Rodilla.{side}_{tag}", (x, 0, 0.5), (0.066, 0.068, 0.07), PANTS), f"shin.{side}")
-        P(seg(coll, f"Pierna.{side}_{tag}", (x, 0, 0.5), (x, 0, 0.1), 0.064, 0.058, PANTS), f"shin.{side}")
-        P(seg(coll, f"Basta.{side}_{tag}", (x, 0, 0.16), (x, 0, 0.085), 0.06, 0.062, PANTS), f"shin.{side}")
-        sh = P(box(coll, f"Zapato.{side}_{tag}", (x, -0.045, 0.045), (0.105, 0.28, 0.09), LEATHER, bevel=0.035), f"shin.{side}")
-        P(box(coll, f"Suela.{side}_{tag}", (x, -0.045, 0.008), (0.11, 0.285, 0.016), BLACK, bevel=0.006), f"shin.{side}")
-    P(sphere(coll, f"Cadera_{tag}", (0, 0, 0.97), (0.19, 0.12, 0.13), PANTS), "hips")
-    P(cyl(coll, f"Cinturon_{tag}", (0, 0, 1.03), 1.0, 0.045, LEATHER, scale=(0.197, 0.127, 1)), "hips")
-    P(box(coll, f"Hebilla_{tag}", (0, -0.128, 1.03), (0.045, 0.01, 0.035), METAL, bevel=0.004), "hips")
+        P(seg(coll, f"Muslo.{side}_{tag}", (x, 0, 0.98), (x, 0, 0.5), 0.088, 0.074, PANTS, n=7), f"thigh.{side}")
+        P(seg(coll, f"Pierna.{side}_{tag}", (x, 0, 0.53), (x, 0, 0.12), 0.073, 0.08, PANTS, n=7), f"shin.{side}")
+        P(seg(coll, f"Basta.{side}_{tag}", (x, 0, 0.2), (x, 0, 0.09), 0.082, 0.086, PANTS_D, n=7), f"shin.{side}")
+        P(box(coll, f"Zapato.{side}_{tag}", (x, -0.04, 0.055), (0.11, 0.25, 0.1), LEATHER, bevel=0.025), f"shin.{side}")
+        P(box(coll, f"Puntera.{side}_{tag}", (x, -0.15, 0.04), (0.108, 0.1, 0.07), LEATHER, bevel=0.025), f"shin.{side}")
+        P(box(coll, f"Suela.{side}_{tag}", (x, -0.06, 0.01), (0.116, 0.3, 0.02), BLACK), f"shin.{side}")
+    P(loft(coll, f"Cadera_{tag}", [(0.86, 0.165, 0.105, 0), (0.97, 0.18, 0.115, 0), (1.05, 0.178, 0.112, 0)], PANTS), "hips")
+    P(loft(coll, f"Cinturon_{tag}", [(1.012, 0.184, 0.118, 0), (1.056, 0.182, 0.116, 0)], LEATHER), "hips")
+    P(box(coll, f"Hebilla_{tag}", (0, -0.121, 1.034), (0.06, 0.012, 0.042), METAL), "hips")
+    P(box(coll, f"Hebilla_hueco_{tag}", (0, -0.126, 1.034), (0.036, 0.006, 0.02), LEATHER), "hips")
 
-    # --- torso / camisa
-    torso = P(sphere(coll, f"Torso_{tag}", (0, 0, 1.26), (0.20, 0.128, 0.285), SHIRT), "spine")
-    P(sphere(coll, f"Pecho_{tag}", (0, -0.01, 1.36), (0.205, 0.125, 0.15), SHIRT), "spine")
-    P(box(coll, f"Tapeta_{tag}", (0, -0.126, 1.24), (0.028, 0.012, 0.42), SHIRT_D, bevel=0.004, rot=(-4, 0, 0)), "spine")
-    for i in range(5):
-        z = 1.45 - i * 0.095
-        yb = -0.124 - 0.006 * (1 - abs(z - 1.3) * 3)
-        P(cyl(coll, f"Boton{i}_{tag}", (0, yb - 0.006, z), 0.006, 0.004, BADGE, axis="Y", n=12), "spine")
+    # --- torso: camisa celeste de uniforme (sin logos)
+    P(loft(coll, f"Torso_{tag}", [(1.02, 0.172, 0.11, 0), (1.18, 0.182, 0.118, 0), (1.33, 0.205, 0.13, -0.005),
+                                   (1.44, 0.205, 0.118, 0), (1.5, 0.13, 0.095, 0), (1.53, 0.075, 0.07, 0)], SHIRT), "spine")
+    P(box(coll, f"Tapeta_{tag}", (0, -0.128, 1.25), (0.03, 0.01, 0.42), SHIRT_D, rot=(-3, 0, 0)), "spine")
+    for i in range(4):
+        P(box(coll, f"Boton{i}_{tag}", (0, -0.135, 1.42 - i * 0.1), (0.012, 0.006, 0.012), BADGE), "spine")
+    P(loft(coll, f"Cuello_camisa_{tag}", [(1.49, 0.085, 0.08, 0.005), (1.56, 0.088, 0.083, 0.005)], SHIRT_D, n=8,
+           cap_top=False, cap_bot=False), "spine")
+    for s in (1, -1):
+        P(hexa(coll, f"Punta_cuello{s}_{tag}", [
+            (0.005 * s, -0.09, 1.54), (0.07 * s, -0.07, 1.545), (0.04 * s, -0.11, 1.46), (0.01 * s, -0.12, 1.48),
+            (0.005 * s, -0.1, 1.54), (0.07 * s, -0.08, 1.545), (0.04 * s, -0.12, 1.46), (0.01 * s, -0.13, 1.48)], SHIRT_D), "spine")
     if not vest:
         for s, side in ((1, "L"), (-1, "R")):
             x = 0.095 * s
-            P(box(coll, f"Bolsillo.{side}_{tag}", (x, -0.124, 1.31), (0.085, 0.012, 0.1), SHIRT, bevel=0.006, rot=(-12, 0, 0)), "spine")
-            P(box(coll, f"Solapa.{side}_{tag}", (x, -0.133, 1.355), (0.09, 0.014, 0.035), SHIRT_D, bevel=0.005, rot=(-14, 0, 0)), "spine")
-        lg = P(text(coll, f"Logo_{tag}", "Assist Air", (0.095, -0.142, 1.395), 0.018, LOGO, extrude=0.001, rot=(76, 0, 0)), "spine")
-    # cuello de la camisa
-    P(torus(coll, f"Cuello_camisa_{tag}", (0, -0.005, 1.52), 0.074, 0.02, SHIRT, rot=(-12, 0, 0), scale=(1.15, 1.0, 1.2)), "spine")
-    for s in (1, -1):
-        P(box(coll, f"Punta_cuello{s}_{tag}", (0.035 * s, -0.085, 1.49), (0.05, 0.01, 0.05), SHIRT, bevel=0.004, rot=(-30, 0, 25 * s)), "spine")
-    # hombros + charreteras
+            P(box(coll, f"Bolsillo.{side}_{tag}", (x, -0.128, 1.31), (0.085, 0.012, 0.1), SHIRT, bevel=0.006, rot=(-10, 0, 0)), "spine")
+            P(box(coll, f"Solapa.{side}_{tag}", (x, -0.136, 1.355), (0.09, 0.014, 0.035), SHIRT_D, bevel=0.005, rot=(-12, 0, 0)), "spine")
     for s, side in ((1, "L"), (-1, "R")):
-        P(sphere(coll, f"Hombro.{side}_{tag}", (0.19 * s, 0, 1.43), (0.075, 0.075, 0.07), SHIRT), "spine")
-        P(box(coll, f"Charretera.{side}_{tag}", (0.15 * s, 0, 1.495), (0.11, 0.035, 0.008), SHIRT_D, bevel=0.003, rot=(0, -18 * s, 0)), "spine")
+        P(sphere(coll, f"Hombro.{side}_{tag}", (0.19 * s, 0, 1.43), (0.075, 0.075, 0.068), SHIRT, seg=8, rings=5), "spine")
+        P(box(coll, f"Charretera.{side}_{tag}", (0.15 * s, 0, 1.495), (0.11, 0.035, 0.01), SHIRT_D, rot=(0, -18 * s, 0)), "spine")
 
-    # --- brazos
+    # --- brazos: manga corta con dobladillo
     for s, side in ((1, "L"), (-1, "R")):
         sh = Vector((0.215 * s, 0, 1.45))
         el = Vector((0.255 * s, 0.0, 1.17))
         wr = Vector((0.275 * s, -0.03, 0.93))
-        mid = sh.lerp(el, 0.62)
-        P(seg(coll, f"Manga.{side}_{tag}", sh, mid, 0.068, 0.062, SHIRT), f"upper_arm.{side}")
-        P(seg(coll, f"Brazo.{side}_{tag}", mid, el, 0.046, 0.042, SKIN), f"upper_arm.{side}")
-        P(sphere(coll, f"Codo.{side}_{tag}", el, (0.041, 0.041, 0.041), SKIN), f"forearm.{side}")
-        P(seg(coll, f"Antebrazo.{side}_{tag}", el, wr, 0.041, 0.031, SKIN), f"forearm.{side}")
-        P(sphere(coll, f"Mano.{side}_{tag}", wr + Vector((0.004 * s, -0.003, -0.07)), (0.022, 0.043, 0.065), SKIN), f"hand.{side}")
-        P(seg(coll, f"Pulgar.{side}_{tag}", wr + Vector((0, -0.03, -0.02)), wr + Vector((-0.002 * s, -0.05, -0.07)), 0.011, 0.009, SKIN), f"hand.{side}")
-    # pulsera de cuentas (muñeca izquierda) y anillo
+        mid = sh.lerp(el, 0.6)
+        P(seg(coll, f"Manga.{side}_{tag}", sh, mid, 0.07, 0.064, SHIRT, n=7), f"upper_arm.{side}")
+        P(seg(coll, f"Dobladillo.{side}_{tag}", sh.lerp(el, 0.52), sh.lerp(el, 0.64), 0.07, 0.07, SHIRT_D, n=7), f"upper_arm.{side}")
+        P(seg(coll, f"Brazo.{side}_{tag}", mid, el, 0.046, 0.042, SKIN, n=7), f"upper_arm.{side}")
+        P(seg(coll, f"Antebrazo.{side}_{tag}", el + Vector((0, 0, 0.02)), wr, 0.043, 0.032, SKIN, n=7), f"forearm.{side}")
+        P(box(coll, f"Mano.{side}_{tag}", wr + Vector((0.002 * s, -0.004, -0.065)), (0.034, 0.075, 0.095), SKIN, bevel=0.012), f"hand.{side}")
+        P(box(coll, f"Pulgar.{side}_{tag}", wr + Vector((-0.004 * s, -0.045, -0.05)), (0.022, 0.02, 0.055), SKIN, bevel=0.007, rot=(12, 0, 0)), f"hand.{side}")
     bm = bmesh.new()
     wr = Vector((0.275, -0.03, 0.945))
-    for i in range(18):
-        a = 2 * math.pi * i / 18
-        c = wr + Vector((0.035 * math.cos(a), 0.035 * math.sin(a), 0))
-        bmesh.ops.create_uvsphere(bm, u_segments=8, v_segments=6, radius=0.0075,
-                                  matrix=Matrix.Translation(c))
-    P(_finish(f"Pulsera_{tag}", bm, coll, BEADS, True), "forearm.L")
-    P(torus(coll, f"Anillo_{tag}", (-0.282, -0.04, 0.83), 0.011, 0.004, GOLD, rot=(0, 0, 0)), "hand.R")
+    for i in range(14):
+        a = 2 * math.pi * i / 14
+        bmesh.ops.create_icosphere(bm, subdivisions=1, radius=0.0085,
+                                   matrix=Matrix.Translation(wr + Vector((0.037 * math.cos(a), 0.037 * math.sin(a), 0))))
+    P(_finish(f"Pulsera_{tag}", bm, coll, BEADS, False), "forearm.L")
 
-    # --- cuello y cabeza
-    P(seg(coll, f"Cuello_{tag}", (0, 0, 1.47), (0, 0.005, 1.63), 0.064, 0.058, SKIN), "neck")
+    # --- cuello y cabeza facetada
+    P(seg(coll, f"Cuello_{tag}", (0, 0, 1.47), (0, 0.005, 1.64), 0.06, 0.055, SKIN, n=7), "neck")
     HC = Vector((0, 0.0, 1.705))
-    # cabeza: piezas fusionadas con Remesh + Smooth para una cara orgánica
+    P(loft(coll, f"Cabeza_{tag}", [(HC.z + dz, rx, ry, yo) for dz, rx, ry, yo in (
+        (-0.115, 0.025, 0.02, -0.072), (-0.097, 0.05, 0.05, -0.05), (-0.06, 0.075, 0.08, -0.02),
+        (-0.02, 0.088, 0.098, -0.005), (0.02, 0.092, 0.104, 0), (0.06, 0.088, 0.1, 0.005),
+        (0.10, 0.07, 0.085, 0.008), (0.125, 0.035, 0.045, 0.008))], SKIN, n=10), "head")
+    for s in (1, -1):
+        P(sphere(coll, f"Oreja{s}_{tag}", HC + Vector((0.09 * s, 0.008, -0.005)), (0.014, 0.024, 0.034), SKIN, seg=6, rings=4), "head")
+        P(box(coll, f"Ojo{s}_{tag}", HC + Vector((0.034 * s, -0.093, 0.004)), (0.03, 0.006, 0.0085), EYE, rot=(0, 6 * s, 20 * s)), "head")
+        P(box(coll, f"Ceja{s}_{tag}", HC + Vector((0.035 * s, -0.096, 0.026)), (0.036, 0.008, 0.008), HAIR, rot=(0, 10 * s, 20 * s)), "head")
     bm = bmesh.new()
-    def blob(c, sc_):
-        bmesh.ops.create_uvsphere(bm, u_segments=24, v_segments=14, radius=1.0,
-                                  matrix=Matrix.Translation(HC + Vector(c)) @ Matrix.Diagonal((*sc_, 1)))
-    blob((0, 0, 0), (0.09, 0.105, 0.118))                 # cráneo
-    blob((0, -0.03, -0.065), (0.07, 0.07, 0.06))          # mandíbula
-    blob((0, -0.078, -0.095), (0.028, 0.022, 0.022))      # mentón
-    blob((0, -0.078, -0.058), (0.035, 0.022, 0.025))      # boca
-    blob((0, -0.088, 0.026), (0.07, 0.02, 0.014))         # arco de cejas
-    for s in (1, -1):
-        blob((0.044 * s, -0.06, -0.03), (0.027, 0.021, 0.025))   # mejillas
-        blob((0.09 * s, 0.005, -0.005), (0.012, 0.022, 0.032))    # orejas
-        blob((0.014 * s, -0.102, -0.031), (0.011, 0.01, 0.009))   # aletas nariz
-    blob((0, -0.1, -0.004), (0.011, 0.012, 0.02))         # puente nariz
-    blob((0, -0.111, -0.027), (0.017, 0.014, 0.013))      # punta nariz
-    head = _finish(f"Cabeza_{tag}", bm, coll, SKIN, True)
-    rm = head.modifiers.new("Remesh", "REMESH")
-    rm.mode = "VOXEL"
-    rm.voxel_size = 0.0028
-    sm = head.modifiers.new("Smooth", "SMOOTH")
-    sm.factor = 0.9
-    sm.iterations = 6
-    P(head, "head")
-    for s in (1, -1):
-        e = HC + Vector((0.034 * s, -0.086, 0.008))
-        P(sphere(coll, f"Ojo{s}_{tag}", e, (0.0155, 0.012, 0.0135), EYE_W), "head")
-        P(sphere(coll, f"Iris{s}_{tag}", e + Vector((0, -0.0095, -0.001)), (0.0085, 0.004, 0.0085), IRIS), "head")
-        P(box(coll, f"Parpado{s}_{tag}", e + Vector((0, -0.003, 0.0128)), (0.034, 0.013, 0.006), SKIN, bevel=0.003, rot=(-12, 0, 0)), "head")
-        P(box(coll, f"Ceja{s}_{tag}", HC + Vector((0.036 * s, -0.104, 0.031)), (0.036, 0.008, 0.0065), HAIR, bevel=0.003, rot=(0, 7 * s, 0)), "head")
-    P(sphere(coll, f"Labio_sup_{tag}", HC + Vector((0, -0.097, -0.057)), (0.018, 0.0055, 0.0045), SKIN_D), "head")
-    P(sphere(coll, f"Labio_inf_{tag}", HC + Vector((0, -0.095, -0.066)), (0.016, 0.0055, 0.0052), SKIN_D), "head")
-    P(box(coll, f"Bigote_{tag}", HC + Vector((0, -0.105, -0.047)), (0.034, 0.006, 0.004), HAIR, bevel=0.003), "head")
+    v = [bm.verts.new(HC + Vector(p)) for p in ((0, -0.101, 0.017), (0, -0.122, -0.028), (-0.014, -0.097, -0.032), (0.014, -0.097, -0.032))]
+    for f in ((0, 1, 2), (0, 3, 1), (1, 3, 2), (0, 2, 3)):
+        bm.faces.new([v[i] for i in f])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    P(_finish(f"Nariz_{tag}", bm, coll, SKIN, False), "head")
+    P(box(coll, f"Boca_{tag}", HC + Vector((0, -0.083, -0.062)), (0.026, 0.006, 0.004), SKIN_D), "head")
 
-    # pelo rizado: gorro + rizos (toros) en un solo mesh
-    P(sphere(coll, f"Pelo_base_{tag}", HC + Vector((0, 0.008, 0.022)), (0.097, 0.11, 0.118), HAIR, seg=48, rings=24), "head")
+    # pelo rizado en bloques facetados
+    P(sphere(coll, f"Pelo_base_{tag}", HC + Vector((0, 0.012, 0.045)), (0.097, 0.106, 0.1), HAIR, seg=10, rings=6), "head")
     bm = bmesh.new()
-    rad = Vector((0.097, 0.112, 0.122))
+    rad = Vector((0.095, 0.108, 0.12))
     count = 0
-    while count < 700:
-        v = Vector((random.gauss(0, 1), random.gauss(0, 1), random.gauss(0, 1))).normalized()
-        front = v.y < -0.45
-        side = abs(v.x) > 0.6
-        if front and v.z < 0.3:
+    while count < 150:
+        d = Vector((random.gauss(0, 1), random.gauss(0, 1), random.gauss(0, 1))).normalized()
+        if d.y < -0.45 and d.z < 0.3:
             continue
-        if side and v.z < 0.05:
+        if abs(d.x) > 0.6 and d.z < 0.1:
             continue
-        if v.z < -0.5:
+        if d.z < -0.35:
             continue
-        if not front and not side and v.y > 0 and v.z < -0.5:
-            continue
-        lift = 1.06 + 0.22 * max(0.0, v.z) + random.uniform(0, 0.06)
-        p = HC + Vector((v.x * rad.x, v.y * rad.y, v.z * rad.z)) * lift + Vector((0, 0.008, 0.02))
+        p = HC + Vector((d.x * rad.x, d.y * rad.y, d.z * rad.z)) * (1.05 + 0.2 * max(0.0, d.z)) + Vector((0, 0.01, 0.025))
         rot = Matrix.Rotation(random.uniform(0, 6.28), 4, Vector((random.random(), random.random(), random.random())).normalized())
-        R = random.uniform(0.011, 0.018)
-        add_torus(bm, R, R * 0.5, Matrix.Translation(p) @ rot)
+        bmesh.ops.create_icosphere(bm, subdivisions=1, radius=random.uniform(0.022, 0.034),
+                                   matrix=Matrix.Translation(p) @ rot)
         count += 1
-    # flequillo rizado sobre la frente
-    for i in range(55):
-        x = random.uniform(-0.075, 0.075)
-        z = random.uniform(0.045, 0.09) - 0.1 * (x * x) * 4
-        p = HC + Vector((x, -0.108 + 0.15 * x * x * 4 - random.uniform(0, 0.01), z))
-        rot = Matrix.Rotation(random.uniform(0, 6.28), 4, Vector((random.random(), random.random(), random.random())).normalized())
-        R = random.uniform(0.012, 0.018)
-        add_torus(bm, R, R * 0.45, Matrix.Translation(p) @ rot)
-    P(_finish(f"Pelo_rizos_{tag}", bm, coll, HAIR, True), "head")
+    for i in range(16):
+        x = -0.07 + i * 0.0093 + random.uniform(-0.004, 0.004)
+        p = HC + Vector((x, -0.1 + 0.6 * x * x, 0.062 + random.uniform(-0.008, 0.01) - 2.0 * x * x))
+        rot = Matrix.Rotation(random.uniform(0, 6.28), 4, "Z")
+        bmesh.ops.create_icosphere(bm, subdivisions=1, radius=random.uniform(0.016, 0.022),
+                                   matrix=Matrix.Translation(p) @ rot)
+    P(_finish(f"Pelo_rizos_{tag}", bm, coll, HAIR, False), "head")
 
-    # --- cinta y carnet
+    # --- cinta y carnet (en blanco, sin marcas)
     lan_off = -0.03 if vest else 0.0
-    pts = [Vector((0.05, -0.055, 1.53)), Vector((0.04, -0.142 + lan_off, 1.40)), Vector((0.012, -0.152 + lan_off, 1.15))]
-    pts2 = [Vector((-0.05, -0.055, 1.53)), Vector((-0.02, -0.142 + lan_off, 1.40)), Vector((0.0, -0.152 + lan_off, 1.15))]
-    for k, pl in enumerate((pts, pts2)):
+    for k, pl in enumerate(([Vector((0.05, -0.055, 1.53)), Vector((0.04, -0.142 + lan_off, 1.40)), Vector((0.012, -0.152 + lan_off, 1.15))],
+                            [Vector((-0.05, -0.055, 1.53)), Vector((-0.02, -0.142 + lan_off, 1.40)), Vector((0.0, -0.152 + lan_off, 1.15))])):
         for i in range(2):
-            P(seg(coll, f"Cinta{k}{i}_{tag}", pl[i], pl[i + 1], 0.007, 0.007, LANYARD, n=8), "spine")
-    P(box(coll, f"Carnet_{tag}", (0.006, -0.158 + lan_off, 1.09), (0.058, 0.006, 0.085), BADGE, bevel=0.004), "spine")
+            P(seg(coll, f"Cinta{k}{i}_{tag}", pl[i], pl[i + 1], 0.008, 0.008, LANYARD, n=4), "spine")
+    P(box(coll, f"Carnet_{tag}", (0.006, -0.158 + lan_off, 1.09), (0.058, 0.006, 0.085), BADGE), "spine")
     P(box(coll, f"Carnet_franja_{tag}", (0.006, -0.162 + lan_off, 1.115), (0.058, 0.002, 0.02), LANYARD), "spine")
-    P(box(coll, f"Carnet_foto_{tag}", (-0.008, -0.162 + lan_off, 1.08), (0.018, 0.002, 0.024), LOGO), "spine")
+    P(box(coll, f"Carnet_foto_{tag}", (-0.008, -0.162 + lan_off, 1.08), (0.018, 0.002, 0.024), PHOTO), "spine")
 
     # --- chaleco reflectivo + orejeras (rampa)
     if vest:
-        P(sphere(coll, f"Chaleco_{tag}", (0, 0, 1.27), (0.215, 0.146, 0.235), VEST), "spine")
+        P(loft(coll, f"Chaleco_{tag}", [(1.06, 0.19, 0.13, 0), (1.33, 0.218, 0.146, -0.005), (1.46, 0.205, 0.128, 0)], VEST), "spine")
         for z in (1.17, 1.30):
-            P(cyl(coll, f"Reflectivo{z}_{tag}", (0, 0, z), 1.0, 0.035, REFLECT, scale=(0.219, 0.15, 1)), "spine")
+            P(loft(coll, f"Reflectivo{z}_{tag}", [(z - 0.018, 0.212, 0.146, -0.003), (z + 0.018, 0.216, 0.148, -0.004)], REFLECT,
+                   cap_top=False, cap_bot=False), "spine")
     if muffs:
-        P(torus(coll, f"Diadema_{tag}", HC + Vector((0, 0.005, 0.02)), 0.135, 0.009, BLACK, rot=(90, 0, 90), scale=(1, 0.85, 1.05)), "head")
+        P(torus(coll, f"Diadema_{tag}", HC + Vector((0, 0.005, 0.03)), 0.14, 0.01, BLACK, rot=(90, 0, 90), scale=(1, 0.85, 1.05)), "head")
         for s in (1, -1):
-            P(cyl(coll, f"Orejera{s}_{tag}", HC + Vector((0.11 * s, 0.005, -0.005)), 0.042, 0.045, MUFF, axis="X"), "head")
+            P(cyl(coll, f"Orejera{s}_{tag}", HC + Vector((0.112 * s, 0.008, -0.005)), 0.045, 0.05, MUFF, axis="X", n=8), "head")
 
     # --- emparentar al rig (bone parenting con inversa de reposo)
     for ob, bname in parts:
