@@ -29,12 +29,17 @@ const fin = (r) => { delete r.subir; return r; };
 // ---------------------------------------------------------------- clientes
 // ctx: { texto, catalogo: Map(id → {merchant_id, is_available, requires_prescription, last_verified_at}),
 //        comercios: Map(id → {is_active, category_id}), merchantActual, categoria, precioViejoDias, ahora }
+export const PIDE_MENU = /precio|cu[aá]nto (cuesta|vale|sale|cobran)|a c[oó]mo (est[aá]n?|es|son|sale|venden)|men[uú]|la carta|qu[ée] (\p{L}+ )?(tienen|tienes|hay|venden|ofrecen)|(tienen|tienes|hay|venden) (arepa|pollo|pizza|comida|hamburguesa|empanada|pica ?pollo|medicina|algo)/iu;
+
 export function verificarTurnoCliente(salida, schema, ctx) {
   const r = resultado();
   const errores = validar(schema, salida);
   if (errores.length) { r.subir('retry', 'esquema: ' + errores.slice(0, 3).join('; ')); return fin(r); }
   if (salida.need_human || salida.action === 'escalate') r.subir('escalate', 'ia_pide_humano:' + salida.need_human_reason);
   if (MONTO_EN_TEXTO.test(salida.reply)) r.subir('retry', 'reply_con_montos: los precios los pone el sistema');
+  // Preguntó por el menú/productos y la IA contesta sin haber buscado: podría inventar que hay o que no hay
+  if (salida.action !== 'tools' && salida.action !== 'escalate' && !ctx.buscoCatalogo && PIDE_MENU.test(ctx.texto ?? ''))
+    r.subir('retry', 'debe_buscar: pide search_catalog o list_merchants antes de responder sobre el menú o los productos');
 
   const merchant = salida.order_fields?.merchant_id ?? ctx.merchantActual;
   if (salida.order_fields?.merchant_id) {

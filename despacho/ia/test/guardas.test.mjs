@@ -140,3 +140,11 @@ test('auditoría: descarta observaciones con cifras o pedidos que no existen', (
   assert.equal(r.observations.length, 1);
   assert.equal(r.descartadas.length, 2);
 });
+
+test('cliente: pregunta por el menú y responde sin buscar → reintentar; si ya buscó, pasa', () => {
+  const out = { ...base, action: 'reply', intent: 'browse', reply: 'No tenemos arepas, pero mira lo que hay' };
+  const r = verificarTurnoCliente(out, CLI, ctxCliente('qué arepas tienen?'));
+  assert.equal(r.decision, 'retry');
+  assert.match(r.motivos.join(), /debe_buscar/);
+  assert.equal(verificarTurnoCliente(out, CLI, { ...ctxCliente('qué arepas tienen?'), buscoCatalogo: true }).decision, 'apply');
+});

@@ -105,7 +105,7 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
         continue;
       }
     }
-    v = await verificar(ctx, salida, texto, draft, vistos);
+    v = await verificar(ctx, salida, texto, draft, vistos, resultados.some((x) => ['search_catalog', 'get_merchant', 'list_merchants'].includes(x.tool)));
     await registrarIA(ctx, { conv, orderId: draft?.id, agente: 'cliente', r, motivos: v.motivos,
       valida: v.decision !== 'retry', escalada: v.decision === 'escalate' });
     if (v.decision === 'retry' && !reintento) { reintento = true; nota = 'Tu salida anterior fue rechazada: ' + v.motivos.join('; ') + '. Corrígela.'; continue; }
@@ -143,7 +143,7 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
 }
 
 const sinTilde = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-const PROMETE_BUSCAR = /d[ée]jame (ver|buscar|revisar|chequear)|(un|dame un) (momento|momentito|segundo)|ya te (busco|digo|reviso)|voy a (buscar|revisar|ver)/i;
+const PROMETE_BUSCAR = /d[ée]jame (ver|buscar|revisar|chequear|mostrarte)|te muestro (lo|qu[ée])|(un|dame un) (momento|momentito|segundo)|ya te (busco|digo|reviso)|voy a (buscar|revisar|ver)/i;
 const PIDE_TASA = /(a c[oó]mo|a cu[aá]nto|cu[aá]nto).{0,25}(d[oó]lar|d[oó]lares|us\$|usd)|tasa (del d[ií]a|de cambio|del d[oó]lar)/i;
 const PIDE_MENU = /precio|cu[aá]nto (cuesta|vale|sale|es|son|cobran)|men[uú]|la carta|qu[ée] (tienen|tienes|hay|venden|ofrecen)|opciones/i;
 
@@ -169,13 +169,13 @@ async function textoMenu(ctx, ids) {
   return '\n\n' + bloques.join('\n\n') + (hayViejo ? '\n\n* precio de referencia, se confirma en el resumen' : '') + '\n\n_El delivery se calcula con tu ubicación._';
 }
 
-async function verificar(ctx, salida, texto, draft, vistos) {
+async function verificar(ctx, salida, texto, draft, vistos, buscoCatalogo = false) {
   const ids = [...vistos.items];
   const items = ids.length ? await ctx.db.select('catalog_items', { where: { id: ['in', ids] } }) : [];
   const mids = [...vistos.merchants, ...(draft?.merchant_id ? [draft.merchant_id] : [])];
   const comercios = mids.length ? await ctx.db.select('merchants', { where: { id: ['in', mids] } }) : [];
   return verificarTurnoCliente(salida, SCHEMA(), {
-    texto, ahora: new Date(ahoraIso(ctx)), precioViejoDias: Number(await ajuste(ctx, 'price_stale_days', 7)),
+    texto, buscoCatalogo, ahora: new Date(ahoraIso(ctx)), precioViejoDias: Number(await ajuste(ctx, 'price_stale_days', 7)),
     categoria: salida?.order_fields?.category ?? draft?.category_id, merchantActual: draft?.merchant_id,
     catalogo: new Map(items.map((i) => [i.id, i])), comercios: new Map(comercios.map((m) => [m.id, m])),
   });

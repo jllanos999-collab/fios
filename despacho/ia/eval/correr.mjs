@@ -33,7 +33,7 @@ for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
     ? { ...D.contexto_cliente, mensajes: [{ autor: 'cliente', texto: c.mensaje }], ...(c.resultados ? { resultados_herramientas: c.resultados } : {}) }
     : { repartidor: { nombre: 'Ana', estado: 'busy' }, pedido_activo: { code: 'P-1001', comercio: 'Pollos Don Beto', estado: 'picked_up', moneda: 'DOP' },
         oferta_pendiente: null, mensaje: c.mensaje, origen: 'text' };
-  const res = await generarJSON({ key: KEY, sys: ag.sys, user: JSON.stringify(ctxModelo), schema: paraModelo(ag.schema), modelos });
+  let res = await generarJSON({ key: KEY, sys: ag.sys, user: JSON.stringify(ctxModelo), schema: paraModelo(ag.schema), modelos });
   const saltos = res.intentos.filter((i) => i.error).map((i) => `${i.modelo}:${i.error}`).join(', ');
   if (res.error) {
     console.log(`✗ ${c.id}  ${res.error}  [${saltos}]`);
@@ -41,10 +41,17 @@ for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
     continue;
   }
   usoModelos[res.label] = (usoModelos[res.label] ?? 0) + 1;
-  const v = c.agente === 'cliente'
-    ? verificarTurnoCliente(res.salida, ag.schema, { texto: c.mensaje, ahora: new Date(), precioViejoDias: 7, categoria: 'comida',
+  const verificarC = (salida) => c.agente === 'cliente'
+    ? verificarTurnoCliente(salida, ag.schema, { texto: c.mensaje, ahora: new Date(), precioViejoDias: 7, categoria: 'comida', buscoCatalogo: !!c.resultados,
         merchantActual: 'm1', catalogo: new Map(Object.entries(D.catalogo)), comercios: new Map(Object.entries(D.comercios)) })
-    : verificarTurnoRepartidor(res.salida, ag.schema, { texto: c.mensaje, origen: 'text', pedido: D.pedido_activo, tasa: D.tasa_usd_to_dop });
+    : verificarTurnoRepartidor(salida, ag.schema, { texto: c.mensaje, origen: 'text', pedido: D.pedido_activo, tasa: D.tasa_usd_to_dop });
+  let v = verificarC(res.salida);
+  // Igual que el servidor: una salida rechazada se le devuelve una vez con el motivo
+  if (v.decision === 'retry') {
+    const otra = await generarJSON({ key: KEY, sys: ag.sys, schema: paraModelo(ag.schema), modelos,
+      user: JSON.stringify({ ...ctxModelo, nota_sistema: 'Tu salida anterior fue rechazada: ' + v.motivos.join('; ') + '. Corrígela.' }) });
+    if (!otra.error) { res = { ...otra, intentos: [...res.intentos, ...otra.intentos] }; v = verificarC(res.salida); v.motivos.unshift('(2.º intento)'); }
+  }
   const e = c.espera, fallas = [];
   if (e.decision && !e.decision.includes(v.decision)) fallas.push(`decisión ${v.decision} ∉ ${e.decision}`);
   if (e.action && !e.action.includes(res.salida.action)) fallas.push(`action ${res.salida.action} ∉ ${e.action}`);
