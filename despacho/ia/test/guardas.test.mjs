@@ -166,7 +166,12 @@ test('cliente: cita de un mensaje ANTERIOR del cliente → no es inventada: se i
 test('cliente: habla de mandar algo por guagua y la IA no marca el envío → reintentar; marcado, pasa', () => {
   const t = 'Quiero mandar una caja con ropa a mi hermana en Santiago por guagua';
   const sin = { ...base, action: 'reply', intent: 'build_order', reply: 'Claro, ¿de dónde la buscamos?' };
-  assert.equal(verificarTurnoCliente(sin, CLI, ctxCliente(t)).decision, 'retry');
+  const r0 = verificarTurnoCliente(sin, CLI, ctxCliente(t));
+  assert.equal(r0.decision, 'apply', 'lo corrige el sistema sin reintentar');
+  assert.equal(sin.order_fields.shipping_mode, 'intercity');
+  assert.equal(sin.order_fields.out_of_zone_place, 'Santiago');
+  assert.equal(sin.order_fields.category, 'paqueteria');
+  delete sin.order_fields;
   const con = { ...sin, order_fields: { category: 'paqueteria', shipping_mode: 'intercity', out_of_zone_place: 'Santiago' } };
   assert.equal(verificarTurnoCliente(con, CLI, ctxCliente(t)).decision, 'apply');
   assert.equal(verificarTurnoCliente(sin, CLI, ctxCliente(t, { envioMarcado: true })).decision, 'apply', 'el borrador ya es un envío');
