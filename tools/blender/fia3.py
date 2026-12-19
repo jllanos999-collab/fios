@@ -92,19 +92,126 @@ def head3(mat):
         x, y, z = v.co
         if z < 0.02:
             t = min(1.0, (0.02 - z) / 0.5); front = max(0.0, min(1.0, (-y + 0.1) / 0.35))
-            k = 1 - (0.42 * t ** 1.7) * (0.3 + 0.7 * front)
+            k = 1 - (0.38 * t ** 1.9) * (0.3 + 0.7 * front)
             v.co.x = x * k
-            v.co.z = 0.02 - (0.02 - z) * (1 + 0.1 * front)
+            v.co.z = 0.02 - (0.02 - z) * (1 + 0.05 * front)
             if y < 0: v.co.y = y * (1 - 0.1 * t) - 0.015 * t * front
         if y < -0.27: v.co.y = -0.27 + (y + 0.27) * 0.75
         # mejillas un poco llenas
-        if y < -0.2 and -0.35 < v.co.z < -0.1: v.co.x *= 1.03
+        if y < -0.2 and -0.36 < v.co.z < -0.08: v.co.x *= 1.0 + 0.05 * math.sin(math.pi * (v.co.z + 0.36) / 0.28)
         v.co.x *= 0.95
         # naricita
         d = math.hypot(v.co.x / 0.03, (v.co.z + 0.27) / 0.05)
         if v.co.y < -0.2 and d < 1: v.co.y -= 0.012 * (1 - d) ** 2
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     o = mesh_obj('head3', bm); setmat(o, mat); smooth(o, 2); o.location = (0, 0, HZ); return o
+
+# ------------------------------------------------------------------ ojos con volumen
+import face_tex as FT
+
+def _proj_tool(head):
+    """Copia evaluada de la cabeza (con subdivisión) para proyectar puntos sobre la piel real."""
+    dg = bpy.context.evaluated_depsgraph_get(); me = bpy.data.meshes.new_from_object(head.evaluated_get(dg))
+    tmp = bpy.data.objects.new('head_tmp', me); bpy.context.scene.collection.objects.link(tmp); tmp.matrix_world = head.matrix_world.copy()
+    bpy.context.view_layer.update()
+    def surf(x, z, off=0.0):
+        ok, loc, nor, _ = tmp.ray_cast(Vector((x, -2.0, z)), Vector((0, 1, 0)))
+        if not ok: return None, None
+        n = nor.normalized()
+        if n.y > 0: n = -n
+        return tmp.matrix_world @ (loc + n * off), (tmp.matrix_world.to_3x3() @ n).normalized()
+    return tmp, surf
+
+def resample(pts, n):
+    L = [0.0]
+    for a, b in zip(pts, pts[1:]): L.append(L[-1] + math.dist(a, b))
+    out = []; j = 0
+    for i in range(n):
+        t = L[-1] * i / (n - 1)
+        while j < len(L) - 2 and L[j + 1] < t: j += 1
+        f = (t - L[j]) / max(1e-9, L[j + 1] - L[j])
+        out.append((pts[j][0] + (pts[j + 1][0] - pts[j][0]) * f, pts[j][1] + (pts[j + 1][1] - pts[j][1]) * f))
+    return out
+
+def lash_strip(name, surf, curve, widths, lift, mat, up=(0, 1)):
+    """Pestaña en 3D: franja que sale de la piel siguiendo el párpado."""
+    bm = bmesh.new(); rows = []
+    for (x, z), w, lf in zip(curve, widths, lift):
+        p0, n0 = surf(x, z, 0.002); p1, n1 = surf(x + up[0] * w, z + up[1] * w, 0.002)
+        if p0 is None or p1 is None: continue
+        rows.append([bm.verts.new(p0 + n0 * 0.001), bm.verts.new(p1 + n1 * lf)])
+    for a, b in zip(rows, rows[1:]): bm.faces.new((a[0], b[0], b[1], a[1]))
+    o = mesh_obj(name, bm); setmat(o, mat)
+    o.modifiers.new('th', 'SOLIDIFY').thickness = 0.004; smooth(o, 1); return o
+
+def inside(pt, poly):
+    x, y = pt; c = False
+    for (x1, y1), (x2, y2) in zip(poly, poly[1:] + poly[:1]):
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1 + 1e-12) + x1: c = not c
+    return c
+
+def cornea(name, surf, top, bot, ic, ir, mat, res=34):
+    """Capa curva y brillante sobre el ojo: refleja las luces y da profundidad."""
+    shape = top + bot; xs = [p[0] for p in shape]; zs = [p[1] for p in shape]
+    x0, x1, z0, z1 = min(xs), max(xs), min(zs), max(zs)
+    bm = bmesh.new(); grid = {}
+    for i in range(res + 1):
+        for j in range(res + 1):
+            x = x0 + (x1 - x0) * i / res; z = z0 + (z1 - z0) * j / res
+            if not inside((x, z), shape): continue
+            d = 1 - ((x - ic[0]) / ir[0]) ** 2 - ((z - ic[1]) / ir[1]) ** 2
+            p, n = surf(x, z, 0.0025 + 0.009 * max(0.0, d) ** 0.7 + 0.002)
+            if p is not None: grid[(i, j)] = bm.verts.new(p)
+    for (i, j), v in grid.items():
+        q = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
+        if all(k in grid for k in q): bm.faces.new([grid[k] for k in q])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    o = mesh_obj(name, bm)
+    if o.data.polygons and o.data.polygons[0].normal.y > 0:
+        for pl in o.data.polygons: pl.flip()
+    setmat(o, mat); smooth(o, 1); return o
+
+def m_cornea():
+    if 'cornea' in F.MATS: return F.MATS['cornea']
+    m = bpy.data.materials.new('cornea'); m.use_nodes = True; N = m.node_tree.nodes; Lk = m.node_tree.links; N.clear()
+    o = N.new('ShaderNodeOutputMaterial'); g = N.new('ShaderNodeBsdfGlossy'); g.inputs['Roughness'].default_value = 0.05
+    t = N.new('ShaderNodeBsdfTransparent'); fr = N.new('ShaderNodeFresnel'); fr.inputs[0].default_value = 1.6
+    mx = N.new('ShaderNodeMixShader'); Lk.new(fr.outputs[0], mx.inputs[0]); Lk.new(t.outputs[0], mx.inputs[1]); Lk.new(g.outputs[0], mx.inputs[2])
+    ad = N.new('ShaderNodeAddShader'); g2 = N.new('ShaderNodeBsdfGlossy'); g2.inputs['Roughness'].default_value = 0.08
+    mx2 = N.new('ShaderNodeMixShader'); mx2.inputs[0].default_value = 0.22; Lk.new(t.outputs[0], mx2.inputs[1]); Lk.new(g2.outputs[0], mx2.inputs[2])
+    mx3 = N.new('ShaderNodeMixShader'); mx3.inputs[0].default_value = 0.5; Lk.new(mx.outputs[0], mx3.inputs[1]); Lk.new(mx2.outputs[0], mx3.inputs[2])
+    Lk.new(mx3.outputs[0], o.inputs[0])
+    m.surface_render_method = 'BLENDED'; m.use_backface_culling = True; F.MATS['cornea'] = m; return m
+
+def eyes3d(head, expr):
+    lash = pbr('lash3', '#120c1e', 0.35, coat=0.4)
+    tmp, surf = _proj_tool(head); P = []
+    for side in (-1, 1):
+        cx, cz = FT.EX * side, FT.EZ
+        closed = expr == 'closed' or (expr == 'wink' and side == -1)
+        if closed:
+            arc = resample(FT.eye_closed_curve(cx, cz, side, True), 22)
+            n = len(arc); ws = [0.008 + 0.01 * math.sin(math.pi * i / (n - 1)) for i in range(n)]
+            P.append(lash_strip('lid_closed', surf, arc, ws, [0.006 + 0.006 * (i / (n - 1)) for i in range(n)], lash, up=(0, -1)))
+            # pestañas que salen por la esquina exterior
+            ox, oz = arc[-1]
+            for k in range(3):
+                c = [(ox - side * 0.02 * (2 - k), oz - 0.004 * k), (ox + side * (0.012 + 0.008 * k), oz - 0.02 - 0.006 * k)]
+                c = resample(c, 5); P.append(lash_strip('flick', surf, c, [0.006, 0.005, 0.004, 0.003, 0.001], [0.008, 0.01, 0.012, 0.014, 0.016], lash, up=(0, 1)))
+            continue
+        top, bot, ic, ir = FT.eye_open_curves(cx, cz, side)
+        P.append(cornea('cornea', surf, top, bot, ic, ir, m_cornea()))
+        t = resample(top, 26); n = len(t)
+        ws = [0.006 + 0.016 * (i / (n - 1)) ** 1.3 * (1 if side * (t[i][0] - cx) > -1 else 1) for i in range(n)]
+        # el lado exterior es el final de la curva (de dentro hacia fuera)
+        lf = [0.004 + 0.016 * (i / (n - 1)) ** 2 for i in range(n)]
+        P.append(lash_strip('lash_up', surf, t, ws, lf, lash, up=(0, 1)))
+        # ala de la pestaña en la esquina exterior
+        ox, oz = top[-1]
+        wing = resample([(ox - side * 0.01, oz - 0.005), (ox + side * 0.02, oz + 0.012), (ox + side * 0.045, oz + 0.035)], 8)
+        P.append(lash_strip('wing', surf, wing, [0.016, 0.014, 0.012, 0.01, 0.008, 0.006, 0.004, 0.001], [0.01 + 0.004 * i for i in range(8)], lash, up=(0, 1)))
+    bpy.data.objects.remove(tmp)
+    return P
 
 # ------------------------------------------------------------------ cabello con volumen
 def strand(name, pts, widths, mat, center=None, thick=0.022, bulge=0.45, normals=None):
@@ -166,13 +273,13 @@ def hair3(mat):
     smooth(cap, 2); P.append(cap)
     rnd = random.Random(4)
     # flequillo peinado hacia un lado (raya a la izquierda de la pantalla), mechones gruesos y afilados
-    bangs = [(-70, -60, 2, .2), (-55, -40, -6, .22), (-42, -18, -2, .22), (-30, 2, -10, .24), (-18, 18, -14, .24),
-             (-8, 30, -8, .22), (5, 42, -18, .2), (16, 50, -24, .2), (28, 60, -20, .2), (40, 70, -12, .2),
-             (52, 78, -6, .19), (-24, -2, -20, .13), (2, 26, -30, .12)]
+    bangs = [(-70, -60, 2, .2), (-55, -40, -6, .22), (-42, -18, -2, .22), (-30, 2, -10, .24), (-18, 14, -3, .24),
+             (-8, 28, -2, .22), (5, 44, -8, .2), (16, 50, -12, .2), (28, 60, -14, .2), (40, 70, -12, .2),
+             (52, 78, -6, .19), (-24, -2, -20, .13), (2, 22, -16, .12)]
     for a0, a1, e1, w in bangs:
         P.append(lock3('bang3', -35 + a0 * 0.25, 82, a1, e1, R * 1.07, R * 1.1, w * 1.05, mat, curl=8, sway=0.0))
     # mechón largo entre los ojos (como en la referencia)
-    P.append(lock3('bangc', -20, 84, 8, -32, R * 1.07, R * 1.115, 0.13, mat, curl=6))
+    P.append(lock3('bangc', -24, 84, -6, -30, R * 1.07, R * 1.115, 0.13, mat, curl=6))
     # laterales y parte de atrás: bob con puntas hacia fuera
     for k, az in enumerate(list(range(70, 291, 11))):
         e1 = -40 - (k % 3) * 6 + (8 if 120 < az < 240 else 0)
@@ -372,7 +479,8 @@ def build3(expr='wink'):
         import subprocess; subprocess.run([sys.executable, os.path.join(HERE, 'face_tex.py'), TEX], check=True)
     root = link(bpy.data.objects.new('Fia3', None))
     hp = link(bpy.data.objects.new('head3_piv', None)); hp.location = (0, 0.03, HZ - 0.55)
-    hparts = [head3(m_skin_face(img))] + hair3(Mt['hair']) + headphones3(Mt)
+    head = head3(m_skin_face(img))
+    hparts = [head] + eyes3d(head, expr) + hair3(Mt['hair']) + headphones3(Mt)
     for sx in (-1, 1): hparts.append(F.sphere('ear3', (0.455 * sx, 0.03, HZ - 0.1), (0.035, 0.06, 0.08), Mt['skin'], sub=1))
     for p in hparts: parent(p, hp)
     bparts = torso3(Mt)
@@ -391,11 +499,14 @@ def build3(expr='wink'):
 if __name__ == '__main__':
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]
     ap = argparse.ArgumentParser(); ap.add_argument('--out', default='/tmp/fia3.png'); ap.add_argument('--res', default='1080x1080')
-    ap.add_argument('--samples', type=int, default=64); ap.add_argument('--expr', default='wink'); ap.add_argument('--blend')
+    ap.add_argument('--samples', type=int, default=64); ap.add_argument('--expr', default='wink'); ap.add_argument('--blend'); ap.add_argument('--cam', default='selfie')
     a = ap.parse_args(argv)
     F.reset(); F.MATS.clear()
     build3(a.expr); bg_panels(); lights3()
-    F2.camera((-0.08, -2.55, HZ - 0.62), (0.02, 0, HZ - 0.42), lens=30, focus=(0.0, -0.4, HZ - 0.15), fstop=1.6)
+    if a.cam == 'cara':
+        F2.camera((0.0, -1.9, HZ - 0.1), (0.0, 0, HZ - 0.18), lens=55, focus=(0.0, -0.45, HZ - 0.15), fstop=2.8)
+    else:
+        F2.camera((-0.08, -2.55, HZ - 0.62), (0.02, 0, HZ - 0.42), lens=30, focus=(0.0, -0.4, HZ - 0.15), fstop=1.6)
     render3(tuple(int(x) for x in a.res.split('x')), a.out, a.samples)
     if a.blend: bpy.ops.wm.save_as_mainfile(filepath=a.blend)
     bpy.ops.render.render(write_still=True); print('RENDER OK', a.out)

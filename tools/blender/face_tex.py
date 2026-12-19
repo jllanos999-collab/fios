@@ -53,6 +53,22 @@ def mask(shape_pts):
 LASH = (28, 18, 48, 255)
 LINE = (60, 34, 52, 255)
 
+EZ, EX = -0.12, 0.18          # altura y separación de los ojos (los usa también el modelo 3D)
+
+def eye_open_curves(cx, cz, side):
+    """Contorno del ojo abierto: párpado superior, inferior y el iris (centro y radios)."""
+    w, h = 0.122, 0.135
+    inn, out = cx - side * w, cx + side * w
+    top = bez((inn, cz + 0.01), (inn + side * 0.03, cz + h * 1.05), (out - side * 0.04, cz + h * 1.1), (out, cz + h * 0.55))
+    bot = bez((out, cz + h * 0.55), (out - side * 0.01, cz - h * 0.7), (inn + side * 0.06, cz - h * 0.95), (inn, cz + 0.01))
+    return top, bot, (cx - side * 0.004, cz - 0.004), (0.088, 0.116)
+
+def eye_closed_curve(cx, cz, side, smile=True):
+    w = 0.1; inn, out = cx - side * w, cx + side * w
+    if smile:
+        return bez((inn, cz - 0.01), (inn + side * 0.05, cz + 0.06), (out - side * 0.05, cz + 0.06), (out, cz - 0.005), 30)
+    return bez((inn, cz + 0.01), (inn + side * 0.05, cz - 0.04), (out - side * 0.05, cz - 0.04), (out, cz + 0.015), 30)
+
 def eye_open(img, cx, cz, side, look=(0, 0)):
     """side=+1 ojo derecho de la pantalla, -1 izquierdo."""
     w, h = 0.122, 0.135
@@ -168,9 +184,9 @@ def nose(img):
 def make(expr, mouth_kind=None):
     img = Image.new('RGBA', (S, S), (0, 0, 0, 0))
     blush(img)
-    ez = -0.12
+    ez = EZ
     for side in (-1, 1):
-        cx = 0.18 * side
+        cx = EX * side
         if expr == 'closed' or (expr == 'wink' and side == -1):
             eye_closed(img, cx, ez, side, smile=True)
         elif expr == 'sleepy':
