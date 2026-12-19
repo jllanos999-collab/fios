@@ -2,3 +2,4 @@ tools/video/out/
 tools/video/fr_*/
 tools/video/dbg_*.png
 tools/blender/tex/
+__pycache__/
