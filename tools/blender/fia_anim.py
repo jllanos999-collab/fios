@@ -131,6 +131,20 @@ def _():
     arm(1, (0.58, -0.45, -0.1), (0.42, -0.5, 0.75), (0.45, -0.45, 0.77), (0, -1, 0)); fingers(1, 'point')
     idle_arms(-1)
 
+@P('present')
+def _():
+    # mano izquierda abierta, palma arriba, presentando lo que está a la derecha de la pantalla (el teléfono)
+    legs(); torso(yaw=7, side=-1.5); head(10, 1, 3)
+    arm(1, (0.7, -0.32, -0.64), (0.74, -0.62, 0.22), (0.78, -0.55, 0.28), (0, 0.15, 1)); fingers(1, 'open')
+    idle_arms(-1)
+
+@P('point_side')
+def _():
+    # índice izquierdo señalando a media altura hacia la derecha de la pantalla
+    legs(); torso(yaw=9, side=-2); head(14, -1, 2)
+    arm(1, (0.78, -0.36, -0.5), (0.84, -0.46, 0.28), (0.86, -0.42, 0.29), (0, -0.45, -0.89)); fingers(1, 'point')
+    idle_arms(-1)
+
 @P('think')
 def _():
     legs(); torso(yaw=-4, side=1.5); head(-8, -6, -9)

@@ -14,6 +14,9 @@ export const GESTURES = {
   cheer: [[0, 'cheer'], [0.45, 'cheer'], [1.6, 'cheer']],
   peace: [[0, 'peace'], [2.2, 'peace']],
   selfie: [[0, 'selfie'], [2.6, 'selfie']],
+  // presentar con la mano abierta y señalar de lado (hacia la derecha de la pantalla: ahí va el teléfono en los tutoriales)
+  present: [[0, 'present'], [2.0, 'present']],
+  pointSide: [[0, 'point_side'], [1.8, 'point_side']],
 };
 
 // expresiones de la app (worker.js -> expression) -> expresiones del VRM con su peso
@@ -27,6 +30,8 @@ export const EXPRESSIONS = {
 };
 // expresión que acompaña a cada gesto si no se pide otra
 const GESTURE_FACE = { wave: 'happy', cheer: 'happy', surprise: 'surprise', think: 'think', peace: 'wink', selfie: 'wink', heart: 'happy' };
+// hacia dónde mira en cada pose (metros, sumados a la posición de la cámara)
+const LOOK_OFFSET = { point: [1.2, 0, 0], think: [0, 0.6, 0], present: [0.9, -0.15, 0], point_side: [1.1, -0.2, 0] };
 
 const ease = (u) => u * u * (3 - 2 * u);
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
@@ -62,9 +67,11 @@ export class FiaAnimator {
   }
 
   /** Reproduce un gesto (wave, explain, point, think, surprise, cheer, heart, peace, selfie). */
-  play(name, { face } = {}) {
+  play(name, { face, hold } = {}) {
     if (!GESTURES[name]) return Promise.resolve();
-    this.seq = GESTURES[name]; this.seqName = name; this.seqT = 0; this.seqStep = -1;
+    // hold: segundos que se mantiene la última pose (para alargar un gesto mientras habla)
+    const g = GESTURES[name], last = g[g.length - 1];
+    this.seq = hold ? [...g.slice(0, -1), [Math.max(last[0], hold), last[1]]] : g; this.seqName = name; this.seqT = 0; this.seqStep = -1;
     const f = face || GESTURE_FACE[name];
     if (f) { this.setExpression(f); this._faceLock = this.seq[this.seq.length - 1][0] + 0.8; }
     return new Promise((res) => (this._seqDone = res));
@@ -97,6 +104,7 @@ export class FiaAnimator {
 
   // ---------------------------------------------------------------- habla
   say(text, opts) { return this.lip.say(text, opts); }
+  sayAligned(al, opts) { return this.lip.sayAligned(al, opts); }
   attachAudio(el) { return this.lip.attachAudio(el); }
 
   // ---------------------------------------------------------------- cuadro a cuadro
@@ -136,8 +144,9 @@ export class FiaAnimator {
     if (this.camera) {
       if (t > this.saccNext) { this.sacc.set((Math.random() - 0.5) * 0.18, (Math.random() - 0.5) * 0.1, 0); this.saccNext = t + 0.8 + Math.random() * 2.2; }
       this.lookTarget.position.copy(this.camera.position).add(this.sacc);
-      if (this.poseName === 'point') this.lookTarget.position.x += 1.2;
-      if (this.poseName === 'think') this.lookTarget.position.y += 0.6;
+      const lo = LOOK_OFFSET[this.poseName];
+      if (lo) { this.lookTarget.position.x += lo[0]; this.lookTarget.position.y += lo[1]; this.lookTarget.position.z += lo[2]; }
+      if (this.gaze) this.lookTarget.position.add(this.gaze); // mirada extra pedida desde fuera (p. ej. mirar el teléfono)
     }
 
     // expresiones (fundido)

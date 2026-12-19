@@ -22,7 +22,24 @@ export class LipSync {
       else if (/[mbp]/.test(ch)) q.push({ t0: t, t1: t + d, k: null, a: 0 }); // labiales: boca cerrada
       t += d;
     }
-    this.queue = q; this.t = 0; this.end = t + 0.15; this.talking = q.length > 0;
+    this.queue = q; this.t = 0; this.end = t + 0.15; this.talking = q.length > 0; this.start = 0;
+    return new Promise((res) => (this._done = res));
+  }
+
+  /**
+   * Habla con tiempos exactos por letra (p. ej. la respuesta "with-timestamps" de ElevenLabs:
+   * {characters, character_start_times_seconds, character_end_times_seconds}). delay: segundos hasta que empieza el audio.
+   */
+  sayAligned(al, { delay = 0 } = {}) {
+    this.stopAudio(); this.stopText();
+    const ch = al.characters, t0 = al.character_start_times_seconds, t1 = al.character_end_times_seconds;
+    const q = [];
+    for (let i = 0; i < ch.length; i++) {
+      const c = ch[i].toLowerCase(), a = delay + t0[i], b = delay + Math.max(t1[i], t0[i] + 0.04);
+      if (VOWEL[c]) q.push({ t0: a, t1: b, k: VOWEL[c], a: 0.78 + 0.22 * ((i * 7919) % 13) / 12 });
+      else if (/[mbp]/.test(c)) q.push({ t0: a, t1: b, k: null, a: 0 });
+    }
+    this.queue = q; this.t = 0; this.end = delay + (t1[t1.length - 1] || 0) + 0.15; this.talking = false; this.start = delay;
     return new Promise((res) => (this._done = res));
   }
 
@@ -58,6 +75,7 @@ export class LipSync {
       this.talking = vol > 0.05;
     } else if (this.queue.length) {
       this.t += dt;
+      this.talking = this.t >= (this.start || 0) - 0.05;
       for (const s of this.queue) {
         if (this.t < s.t0 - 0.06 || this.t > s.t1 + 0.06 || !s.k) continue;
         const u = Math.min(1, (this.t - s.t0 + 0.06) / 0.08) * Math.min(1, (s.t1 + 0.06 - this.t) / 0.1);

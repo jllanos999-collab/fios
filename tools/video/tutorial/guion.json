@@ -1,0 +1,32 @@
+{
+  "voz": {"voice_id": "cgSgspJ2msm6clMCkdW9", "nombre": "Jessica", "model_id": "eleven_multilingual_v2",
+          "voice_settings": {"stability": 0.42, "similarity_boost": 0.78, "style": 0.32, "use_speaker_boost": true, "speed": 1.0}},
+  "escenas": [
+    {"id": "00-hola", "chip": "TUTORIAL · FUNDADORES BETA", "titulo": "Cómo usar <b>Fi.OS</b>",
+     "texto": "¡Hola! Soy Fia, tu asistente en Fi.OS. En unos minutos te enseño a instalar la app y a usarla, paso a paso."},
+    {"id": "01-solicitud", "chip": "PASO 1", "titulo": "Pide tu <b>acceso</b>",
+     "texto": "Todo empieza con tu solicitud. Abre el enlace que te enviamos y toca *Quiero ser fundador*. Llena tus datos y toca *Continuar al acuerdo*. Léelo hasta el final, marca las casillas, escribe tu nombre y firma con el dedo. Por último, toca *Firmar y enviar solicitud*."},
+    {"id": "02-android", "chip": "PASO 2 · ANDROID", "titulo": "Instala la <b>app</b>",
+     "texto": "Cuando te aprobemos, te llega un mensaje con tu ID y el enlace de la app. En Android, abre el enlace, toca *Descargar* y luego *Instalar*. Si el teléfono te pregunta, permite instalar desde esa fuente."},
+    {"id": "03-iphone", "chip": "PASO 2 · IPHONE", "titulo": "Instálala desde <b>Safari</b>",
+     "texto": "¿Tienes iPhone? Abre el enlace en *Safari*. Toca *Compartir*, luego *Agregar a pantalla de inicio* y *Agregar*. Desde ahí, entra siempre por el ícono, no por Safari."},
+    {"id": "04-id", "chip": "PASO 3", "titulo": "Entra con tu <b>ID</b>",
+     "texto": "Al abrir Fi.OS, escribe tu ID de fundador. Marca las tres casillas y toca *Continuar*."},
+    {"id": "05-registro", "chip": "PASO 4", "titulo": "Crea tu <b>perfil</b>",
+     "texto": "Toca *Registrarme* y elige *Cuenta Personal*. Escoge tu moneda y escribe lo que recibes al mes. Luego anota tus deudas, si tienes, y lo que gastas en lo esencial, para calcular tu fondo de emergencia. Usa cifras realistas, pero nunca datos del banco. Al final, crea tu usuario y tu contraseña, y toca *Crear cuenta y entrar*."},
+    {"id": "06-cobro", "chip": "PASO 5", "titulo": "¿Ya <b>cobraste</b>?",
+     "texto": "Ahora te pregunto si ya cobraste este mes. Si me dices que sí, sumo tu ingreso a tu efectivo una sola vez."},
+    {"id": "07-inicio", "chip": "TU INICIO", "titulo": "Todo en <b>una pantalla</b>",
+     "texto": "Esta es tu pantalla de inicio. Arriba están tu patrimonio, tu salud financiera y tus saldos. Abajo tienes cuatro botones rápidos: *Depositar*, *Tarjeta*, *Ahorrar* y *Mover*. Y en esta línea te dejo tu siguiente paso. Recuerda que todo es de práctica: aquí no se mueve dinero real."},
+    {"id": "08-tarjeta", "chip": "TRUCO", "titulo": "Tu tarjeta, <b>al deslizar</b>",
+     "texto": "¿Quieres ver tu tarjeta? Desliza hacia abajo desde arriba. Ahí puedes pagar, ver los detalles o bloquearla. Para cerrarla, desliza hacia arriba."},
+    {"id": "09-gastos", "chip": "PASO 6", "titulo": "Anota tus <b>gastos fijos</b>",
+     "texto": "Para tus gastos fijos, ve a *Cuentas* y luego a *Efectivo*. Toca *Añadir gasto fijo* y ponle nombre, monto y día de pago. Si te cobran dos veces al mes, como un préstamo, elige *Quincenal* y marca las dos fechas."},
+    {"id": "10-fia", "chip": "PASO 7", "titulo": "Pregúntale a <b>Fia</b>",
+     "texto": "¿Tienes una duda con tu dinero? Ve a *Más* y toca *Fia*. Escríbeme tu pregunta y te respondo con tus propios números. Y no te preocupes: nunca muevo tu dinero sin tu permiso."},
+    {"id": "11-misiones", "chip": "PASO 8", "titulo": "Misiones y <b>reportes</b>",
+     "texto": "En *Misiones* están tus retos de la semana. Y si algo falla o no se entiende, toca *Reportar un bug*, cuéntanos qué pasó y envíalo. ¡Eso nos ayuda muchísimo!"},
+    {"id": "12-cierre", "chip": "¡LISTO!", "titulo": "Nos vemos <b>en la app</b>",
+     "texto": "¡Eso es todo! Te damos la bienvenida al Programa Fundadores. Nos vemos dentro de la app."}
+  ]
+}

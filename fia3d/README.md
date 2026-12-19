@@ -34,7 +34,8 @@ Página de prueba: `fia3d/index.html` (en GitHub Pages: `/fios/fia3d/`).
     y mirada que sigue a la cámara con pequeños saltos de ojos.
   - Expresiones con fundido; cada gesto trae su cara si no se pide otra.
 - **`lipsync.js` · boca.** Sin audio, la boca sigue las vocales del texto (A, I, U, E, O). Con audio
-  (por ejemplo la voz de ElevenLabs), la boca sigue el volumen y el timbre de la voz en vivo.
+  (por ejemplo la voz de ElevenLabs), la boca sigue el volumen y el timbre de la voz en vivo. Con los
+  tiempos por letra de ElevenLabs (`with-timestamps`), cada vocal cae en su milisegundo (`sayAligned`).
 - **`avatar.js` · API pública** (`createFia`, `FiaAvatar`).
 - La física secundaria (falda, mangas, corbata, mechones) y los huesos de giro (antebrazos, brazos,
   hombros, muslos) vienen dentro del VRM y los mueve three-vrm (`VRMC_springBone`, `VRMC_node_constraint`).
@@ -54,13 +55,20 @@ Página de prueba: `fia3d/index.html` (en GitHub Pages: `/fios/fia3d/`).
 | Llamada | Qué hace |
 |---|---|
 | `fia.react({reply, expression})` | Cara + gesto que combina + boca hablando el texto. |
-| `fia.play(gesto)` | `wave`, `explain`, `point`, `think`, `surprise`, `cheer`, `heart`, `peace`, `selfie`. Devuelve una promesa que termina con el gesto. |
+| `fia.play(gesto, {hold})` | `wave`, `explain`, `point`, `think`, `surprise`, `cheer`, `heart`, `peace`, `selfie`, `present` (mano abierta hacia la derecha de la pantalla) y `pointSide` (señala de lado). `hold`: segundos que mantiene la pose final. Devuelve una promesa que termina con el gesto. |
 | `fia.setExpression(cara)` | `neutral`, `happy`, `wink`, `think`, `concern`, `surprise` (las mismas que manda `worker.js`). |
 | `fia.say(texto)` | Mueve la boca sin audio. |
 | `fia.attachAudio(audio)` | Mueve la boca con un `<audio>` que está sonando. |
+| `fia.sayAligned(alignment, {delay})` | Mueve la boca con los tiempos por letra de ElevenLabs (`characters`, `character_start_times_seconds`, `character_end_times_seconds`). |
 | `fia.stage.setShot('bust')` | Plano de medio cuerpo (por ejemplo en la pantalla del chat). |
 | `fia.look = { neon, rim, hairSpec }` | Ajuste del acabado en vivo. |
 | `fia.stats()` | FPS, draw calls, triángulos, resolución y si el bloom está activo. |
+
+**Video cuadro a cuadro.** `createFia(canvas, { manual: true })` no arranca su propio bucle: cada
+`fia.step(1 / 30)` avanza exactamente un cuadro y lo dibuja (`{ draw: false }` solo avanza).
+`fia.stage.setCamera(pos, target, fov)` fija la cámara. `THREE` (exportado por la librería) trae las
+clases básicas de three.js para añadir objetos a la escena sin cargar otra copia. Así se hizo el
+video tutorial (`tools/video/tutorial/`).
 
 Parámetros de la página de prueba: `?demo` (guion automático), `?fijo` (sin ajuste automático de
 calidad), `?plano=busto`.

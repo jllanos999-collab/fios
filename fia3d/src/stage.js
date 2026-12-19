@@ -136,7 +136,7 @@ export class Stage {
     this.renderer.setSize(w, h, false); this.composer.setSize(w, h);
     this.bloom.resolution.set(Math.max(128, w / 2), Math.max(128, h / 2));
     this.camera.aspect = w / h;
-    this._frame(w, h);
+    if (this.manualCamera) this.camera.updateProjectionMatrix(); else this._frame(w, h);
   }
 
   /**
@@ -178,20 +178,39 @@ export class Stage {
     const loop = () => {
       this._raf = requestAnimationFrame(loop);
       this.timer.update();
-      const dt = Math.min(this.timer.getDelta(), 1 / 20), t = this.timer.getElapsed();
-      this.renderer.info.reset();
-      fn && fn(dt, t);
-      for (const f of this.onUpdate) f(dt, t);
-      if (this.dust) this.dust.rotation.y = Math.sin(t * 0.05) * 0.08;
-      if (this.rings) this.rings.forEach((m, i) => (m.material.opacity = 0.65 + 0.3 * Math.sin(t * 1.4 + i * 1.7)));
-      // la cámara se desliza al nuevo encuadre (cambio de plano o de interfaz)
-      const k = 1 - Math.exp(-dt * 4);
-      this.camera.position.lerp(this._camGoal.pos, k); this.target.lerp(this._camGoal.tgt, k);
-      this.camera.lookAt(this.target);
-      this.composer.render(dt);
-      this._tune(dt, t);
+      this.step(Math.min(this.timer.getDelta(), 1 / 20), this.timer.getElapsed(), fn);
     };
     loop();
+  }
+
+  /**
+   * Un cuadro: actualiza (fn), mueve la cámara y dibuja. Sirve también para renderizar video
+   * cuadro a cuadro con un paso fijo (sin start), p. ej. stage.step(1 / 30, t, fn).
+   */
+  step(dt, t, fn, draw = true) {
+    this.renderer.info.reset();
+    fn && fn(dt, t);
+    for (const f of this.onUpdate) f(dt, t);
+    if (this.dust) this.dust.rotation.y = Math.sin(t * 0.05) * 0.08;
+    if (this.rings) this.rings.forEach((m, i) => (m.material.opacity = 0.65 + 0.3 * Math.sin(t * 1.4 + i * 1.7)));
+    // la cámara se desliza al nuevo encuadre (cambio de plano o de interfaz)
+    if (!this.manualCamera) {
+      const k = 1 - Math.exp(-dt * 4);
+      this.camera.position.lerp(this._camGoal.pos, k); this.target.lerp(this._camGoal.tgt, k);
+    }
+    this.camera.lookAt(this.target);
+    // solo avanzar (p. ej. para llegar rápido a un cuadro al renderizar por partes): las matrices se
+    // actualizan igual que al dibujar, así la física sigue idéntica
+    if (!draw) { this.scene.updateMatrixWorld(); return; }
+    this.composer.render(dt);
+    this._tune(dt, t);
+  }
+
+  /** Cámara manual (videos): posición, punto al que mira y apertura en grados. Desactiva el encuadre automático. */
+  setCamera(pos, target, fov) {
+    this.manualCamera = true;
+    this.camera.position.copy(pos); this.target.copy(target);
+    if (fov && fov !== this.camera.fov) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
   }
 
   /** Mantiene los cuadros por segundo: baja la resolución interna si el teléfono no llega, la sube si sobra. */

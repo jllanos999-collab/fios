@@ -33,18 +33,24 @@ export async function createFia(canvas, opts = {}) {
   const looks = tuneMaterials(vrm);
   const anim = new FiaAnimator(vrm, poses, stage.camera);
   const fia = new FiaAvatar(stage, vrm, anim, looks);
-  stage.start((dt) => { anim.update(dt); vrm.update(dt); });
+  fia._tick = (dt) => { anim.update(dt); vrm.update(dt); };
+  // manual: sin bucle propio; quien la usa llama fia.step(dt) (render de video cuadro a cuadro)
+  if (!opts.manual) stage.start(fia._tick);
   return fia;
 }
 
 export class FiaAvatar {
   constructor(stage, vrm, anim, looks) { this.stage = stage; this.vrm = vrm; this.anim = anim; this.looks = looks; }
-  /** Gesto: wave, explain, point, think, surprise, cheer, heart, peace, selfie */
+  /** Gesto: wave, explain, point, think, surprise, cheer, heart, peace, selfie, present, pointSide */
   play(gesture, opts) { return this.anim.play(gesture, opts); }
   /** Expresión de la app: neutral, happy, wink, think, concern, surprise */
   setExpression(name) { this.anim.setExpression(name); this.anim._faceLock = 0; }
   /** Habla sin audio (la boca sigue el texto). */
   say(text, opts) { return this.anim.say(text, opts); }
+  /** Habla con tiempos exactos por letra (ElevenLabs with-timestamps). */
+  sayAligned(alignment, opts) { return this.anim.sayAligned(alignment, opts); }
+  /** Avanza dt segundos y dibuja (solo con createFia(..., {manual: true})); draw=false solo avanza. */
+  step(dt, { draw = true } = {}) { this._t = (this._t || 0) + dt; this.stage.step(dt, this._t, this._tick, draw); }
   /** Habla con audio real: un <audio> que ya está sonando (p. ej. voz de ElevenLabs). */
   attachAudio(el) { return this.anim.attachAudio(el); }
   /** Respuesta completa de la API de Fia ({reply, expression}): cara + gesto + boca. */

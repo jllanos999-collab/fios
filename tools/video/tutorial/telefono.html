@@ -1,0 +1,17 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0}html,body{width:390px;height:844px;overflow:hidden;background:#050b18}
+#fr{position:absolute;inset:0;border:0;width:390px;height:844px;background:#050b18}
+#tap{position:absolute;z-index:9;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;pointer-events:none;opacity:0;border:3px solid #8fd8ff;background:radial-gradient(#8fd8ff77,#1a6dff22 60%,transparent 70%);box-shadow:0 0 20px #4fb0ff,inset 0 0 12px #4fb0ff}
+#tap.on{animation:tp .7s ease-out}@keyframes tp{0%{opacity:0;transform:scale(1.7)}25%{opacity:1;transform:scale(.78)}60%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.5)}}
+#hl{position:absolute;z-index:8;pointer-events:none;border:2.5px solid #8fd8ff;border-radius:16px;box-shadow:0 0 18px #3f9bff,inset 0 0 14px #3f9bff66;opacity:0;transition:opacity .25s,left .35s,top .35s,width .35s,height .35s}
+#hl.on{opacity:1}
+#fing{position:absolute;z-index:9;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;pointer-events:none;opacity:0;background:radial-gradient(#ffffffcc,#8fd8ff88 45%,transparent 70%);box-shadow:0 0 22px #4fb0ff}
+</style></head><body><iframe id="fr"></iframe><div id="hl"></div><div id="tap"></div><div id="fing"></div>
+<script>
+const $=s=>document.querySelector(s);
+window.tapAt=(x,y)=>{const t=$('#tap');t.style.left=x+'px';t.style.top=y+'px';t.classList.remove('on');void t.offsetWidth;t.classList.add('on')};
+window.hlRect=(r)=>{const h=$('#hl');if(!r){h.classList.remove('on');return}const p=6;Object.assign(h.style,{left:(r.x-p)+'px',top:(r.y-p)+'px',width:(r.w+2*p)+'px',height:(r.h+2*p)+'px'});h.classList.add('on')};
+window.swipe=(x0,y0,x1,y1,ms)=>new Promise(res=>{const f=$('#fing');f.style.transition='none';f.style.left=x0+'px';f.style.top=y0+'px';f.style.opacity=1;void f.offsetWidth;
+ f.style.transition=`left ${ms}ms cubic-bezier(.4,0,.2,1),top ${ms}ms cubic-bezier(.4,0,.2,1)`;f.style.left=x1+'px';f.style.top=y1+'px';
+ setTimeout(()=>{f.style.transition='opacity .3s';f.style.opacity=0;res()},ms)});
+</script></body></html>

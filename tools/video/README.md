@@ -10,3 +10,5 @@ NODE_PATH=$(npm root -g) node cards.mjs               # portada y cierre
 ```
 
 Necesita Playwright y ffmpeg. Los videos salen en tools/video/out/ (no se suben al repositorio). Guion y pasos en docs/TUTORIAL-VIDEO.md.
+
+**Tutorial nuevo con Fia en 3D y voz:** ver `tools/video/tutorial/README.md`.
