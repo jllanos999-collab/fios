@@ -117,3 +117,43 @@ Ojo con la memoria: cada cuadro deja unos 250 MB ocupados dentro de Blender (se 
 de cada línea `FRAME`). Con 16 GB conviene un solo proceso a la vez y tandas de unos 12 cuadros
 (por ejemplo `--start 1 --end 23 --step 2`, luego `--start 25 --end 47 --step 2`...), lanzando un
 proceso nuevo por tanda. A 540x960 con 3 muestras cada cuadro tarda unos 20 segundos.
+
+## Fia en tiempo real (fia_rt.py, vrm_pack.py, fia_poses.py)
+
+Versión de Fia para la web y la app, con el mismo diseño que los renders pero ligera. El
+resultado vive en `fia3d/` (ver `fia3d/README.md`).
+
+1. `fia_rt.py` arma a Fia con fia4 en pose de reposo y la deja lista para tiempo real:
+   - **Proporciones de la referencia de cuerpo entero:**
+     - caderas y muslos más finos que en v7;
+     - mangas separadas del hombro que pasan la muñeca y abren en campana grande;
+     - "Fi.OS" del pecho más grande y con las letras separadas, para que no se lea "FLOS";
+     - pinza "Fi" en el mechón del lado izquierdo de ella.
+   - **Mallas limpias:** sin subdivisión y con menos polígonos en las piezas que no se notan (ribetes,
+     cordones, luces). Los mechones finos van en una sola capa.
+   - **Piezas separadas por lógica y pegadas al esqueleto con pesos** (nada rígido). Se juntan por
+     material en 4 mallas: cuerpo, cara, pelo y ropa. Toda la ropa va en un solo material con atlas:
+     una paleta de colores con su mapa de emisión aparte para neones y logos, y su mapa de sombra toon.
+   - **Física nueva:**
+     - falda: 12 cadenas de 3 huesos, que chocan con las piernas y la cadera;
+     - mangas: 4 cadenas de 2 huesos por brazo, que chocan con el antebrazo;
+     - corbata: 3 huesos que chocan con el pecho.
+   - Los huesos de giro de la base (antebrazos, brazos, hombros y muslos) conservan sus pesos.
+   - Exporta `fia_rt.glb`, `fia_rt_springs.json` (huesos y colisionadores) y la textura de sombra del atlas.
+2. `vrm_pack.py` lo convierte en VRM 1.0 sobre el esqueleto ORIGINAL de la base, así siguen
+   funcionando sus restricciones de giro. Le pone materiales MToon:
+   - piel cálida con sombra suave;
+   - pelo con borde azul;
+   - ropa con luz de borde azul eléctrico y emisión.
+
+   Además agrega la física nueva y las caras propias de Fia (`fiaWink`, `think`, `concern`, `smileSoft`).
+3. `fia_poses.py` pasa las poses de `fia_anim.py` (saludo, explicar, señalar, pensar, V…) a
+   cuaterniones del humanoide VRM, en `fia3d/poses.json`.
+
+```
+FIA_BASE=base.glb python3 fia_rt.py --out rt/fia_rt.glb --blend rt/fia_rt.blend
+python3 vrm_pack.py --base sample.vrm --rt rt/fia_rt.glb --out ../../fia3d/fia.vrm
+FIA_BASE=base.glb python3 fia_poses.py --vrm ../../fia3d/fia.vrm --out ../../fia3d/poses.json
+```
+
+Resultado: 91 mil triángulos y 11 materiales en un VRM de 8 MB.

@@ -376,6 +376,7 @@ def thick_legs(body, gain=LEG_GAIN, w_in=0.75):
     Solo se mueve lo que pesa en caderas/piernas (las manos y la cintura no cambian)."""
     me = body.data; mw = body.matrix_world; inv = mw.inverted()
     legs = {'J_Bip_C_Hips'} | {f'J_Bip_{s}_{b}' for s in 'LR' for b in ('UpperLeg', 'LowerLeg', 'Foot')}
+    legs |= {f'J_{k}_{s}_UpperLeg' for s in 'LR' for k in ('Aim', 'Roll')}      # huesos de giro (si no se fusionaron)
     gi = {g.index for g in body.vertex_groups if g.name in legs}
     bones = ARM.data.bones; am = ARM.matrix_world
     def line(b):
@@ -995,6 +996,9 @@ def collar(body, top, M):
         P.append(bind(tube_line('fia_collartrim', smooth_pts(trim, 1), 0.0015, M['trim'], closed=False), body))
     return P
 
+FIOS_SIZE = 0.02            # tamaño del texto Fi.OS del pecho
+FIOS_SPACE = None           # separación entre letras de Fi.OS (None = la de la fuente)
+
 def tie(top, body, M):
     """Corbata: nudo de verdad (trapecio redondeado) y hoja lisa que cuelga por delante del pecho."""
     P = []
@@ -1042,11 +1046,12 @@ def tie(top, body, M):
     def label(txt, x, z, size, mat, dy=-0.0075, surf=top, rotz=0.0):
         p, n = ray_front(surf, x, z)
         if p is None: return None
-        t = F.text('fia_lbl', txt, p + Vector((0, dy, 0)), size, mat, rot=(math.pi / 2 - 0.25 * (n.z if n else 0), 0, rotz))
+        t = F.text('fia_lbl', txt, p + Vector((0, dy, 0)), size, mat, rot=(math.pi / 2 - 0.25 * (n.z if n else 0), 0, rotz),
+                   space=FIOS_SPACE if txt == 'Fi.OS' else None)
         t = F.to_mesh(t) if hasattr(F, 'to_mesh') else t
         return bind(t, top, k=10)
     for it in (label('Fi', 0.0, 1.112, 0.024, M['white'], surf=o, dy=-0.004),
-               label('Fi.OS', 0.06, 1.18, 0.02, M['white'], dy=-0.012)):
+               label('Fi.OS', 0.06, 1.18, FIOS_SIZE, M['white'], dy=-0.012)):
         if it: P.append(it)
     for k in range(3):
         p, n = ray_front(top, -0.077 + k * 0.0068, 1.179)
@@ -1054,6 +1059,9 @@ def tie(top, body, M):
         b = F.box('fia_mark', p + Vector((0, -0.0025, 0)), (0.0042, 0.001, 0.0064), M['trim'], bev=0)
         P.append(bind(b, top))
     return P
+
+SLEEVE_XE = (0.55, 0.46)    # largo de cada manga (derecha, izquierda) en x
+SLEEVE_FL = 0.035           # cuánto se abre la campana al final
 
 def sleeve(body, sx, M):
     """Manga suelta acampanada desde la mitad del brazo hasta pasar la muñeca."""
@@ -1064,7 +1072,7 @@ def sleeve(body, sx, M):
     pts = [body.matrix_world @ me.vertices[i].co for i in vs]
     arm_pts = [p for p in pts if p.x * sx > 0.17 and abs(p.z - 1.274) < 0.07 and abs(p.y - 0.025) < 0.07]
     # la del brazo levantado (izquierdo) queda más corta: cae hacia el codo y se ve el antebrazo
-    x0, xe, xw = 0.175, (0.55 if sx < 0 else 0.46), 0.53
+    x0, xe, xw = 0.175, SLEEVE_XE[0 if sx < 0 else 1], 0.53
     rings, nseg, nr = [], 28, 22
     bm = bmesh.new()
     for i in range(nr):
@@ -1075,7 +1083,7 @@ def sleeve(body, sx, M):
             ra = max(math.hypot(p.y - cy_, p.z - cz) for p in sl)
         else:
             cy_, cz, ra = 0.025, 1.274, 0.03
-        fl = 0.006 + 0.035 * max(0.0, (t - 0.2) / 0.8) ** 1.8
+        fl = 0.006 + SLEEVE_FL * max(0.0, (t - 0.2) / 0.8) ** 1.8
         r = ra + fl
         ring = []
         for k in range(nseg):

@@ -110,8 +110,9 @@ def box(name, loc, size, mat, bev=0.02, rot=(0, 0, 0)):
         b = o.modifiers.new('bev', 'BEVEL'); b.width = bev; b.segments = 3; b.limit_method = 'NONE'
     return o
 
-def text(name, body, loc, size, mat, rot=(math.pi / 2, 0, 0), align='CENTER', bold=True):
+def text(name, body, loc, size, mat, rot=(math.pi / 2, 0, 0), align='CENTER', bold=True, space=None):
     cu = bpy.data.curves.new(name, 'FONT'); cu.body = body; cu.size = size
+    if space: cu.space_character = space        # separación entre letras
     cu.align_x = align; cu.align_y = 'CENTER'
     f = os.path.join(HERE, 'font-bold.otf')
     if bold and os.path.exists(f): cu.font = bpy.data.fonts.load(f, check_existing=True)

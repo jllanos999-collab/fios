@@ -4,3 +4,4 @@ tools/video/dbg_*.png
 tools/blender/tex/
 __pycache__/
 tools/blender/base/
+fia3d/node_modules/

@@ -1,0 +1,547 @@
+"""Fia en tiempo real: reconstruye el modelo de fia4 para la web (Three.js / VRM 1.0).
+
+Pasos:
+  1. Proporciones de la referencia de cuerpo entero (caderas y muslos más finos, mangas en campana
+     grande, texto Fi.OS legible) y construcción con fia4 en pose de reposo (T).
+  2. Cada pieza pasa a malla limpia, sin subdivisión, pegada al esqueleto con pesos (nada rígido).
+  3. Se juntan por material: Body (piel), Face (cara y ojos), Hair (pelo base + mechones) y
+     Outfit (toda la ropa y accesorios en un solo material con atlas de colores).
+  4. Huesos secundarios nuevos (física): falda, mangas y corbata, con pesos suaves.
+  5. Se exporta un GLB; vrm_pack.py lo convierte en VRM 1.0 con el esqueleto original.
+
+Uso:
+  FIA_BASE=base.glb python3 fia_rt.py --out fia_rt.glb [--blend fia_rt.blend]
+"""
+import os, sys, math, json, argparse
+import bpy, bmesh
+import numpy as np
+from mathutils import Vector, Matrix
+from mathutils.kdtree import KDTree
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import fia_build as F
+import fia4 as A
+
+# ------------------------------------------------------------------ 1. proporciones
+LEG_SCALE = 0.55          # muslos y caderas: un poco más finos que v7 (como la referencia)
+A.SLEEVE_XE = (0.565, 0.565)   # las dos mangas pasan la muñeca
+A.SLEEVE_FL = 0.072            # campana grande al final
+A.FIOS_SIZE = 0.026            # Fi.OS del pecho más grande
+A.FIOS_SPACE = 1.12            # y con las letras separadas (no se lee "FLOS")
+
+REG = {}                  # material -> parámetros con los que se creó (para el atlas y el MToon)
+
+def rt_twist_map():
+    """Solo se fusionan los huesos de la ropa original. Los de giro (J_Roll / J_Aim) se quedan:
+    en el VRM los mueven sus restricciones (antebrazo, brazo, hombro y muslo sin torceduras)."""
+    m = {}
+    for s in ('L', 'R'):
+        m.update({
+            f'J_Aim_{s}_TopsUpperArm': [(f'J_Bip_{s}_UpperArm', 1.0)],
+            f'J_Sec_{s}_TopsUpperArmInside': [(f'J_Bip_{s}_UpperArm', 1.0)],
+            f'J_Sec_{s}_TopsUpperArmOutside': [(f'J_Bip_{s}_UpperArm', 1.0)],
+            f'J_Sec_{s}_TopsUpperLegFront': [(f'J_Bip_{s}_UpperLeg', 1.0)],
+            f'J_Sec_{s}_TopsUpperLegBack': [(f'J_Bip_{s}_UpperLeg', 1.0)],
+            f'J_Sec_{s}_TopsUpperLegSide': [(f'J_Bip_{s}_UpperLeg', 1.0)],
+        })
+    return m
+
+def patch():
+    A.twist_map = rt_twist_map
+    thick = A.thick_legs
+    A.thick_legs = lambda body, gain=None, w_in=0.75: thick(body, [(z, g * LEG_SCALE) for z, g in A.LEG_GAIN], w_in)
+    toon = A.toon
+    def rec_toon(name, img=None, col=None, **kw):
+        m = toon(name, img, col, **kw); REG[m.name] = dict(kind='toon', img=img, col=col, **kw); return m
+    A.toon = rec_toon
+    glow = F.glow
+    def rec_glow(name, c, s=4.0):
+        m = glow(name, c, s); REG[m.name] = dict(kind='glow', col=c, s=s); return m
+    F.glow = rec_glow
+
+# ------------------------------------------------------------------ utilidades
+def upd(): bpy.context.view_layer.update()
+
+def rest_pose():
+    arm = A.ARM
+    for pb in arm.pose.bones:
+        pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = (1, 0, 0, 0)
+        pb.location = (0, 0, 0); pb.scale = (1, 1, 1)
+    arm.scale = (1, 1, 1); arm.location = (0, 0, 0); arm.rotation_euler = (0, 0, 0)
+    upd()
+
+def tris(o):
+    dg = bpy.context.evaluated_depsgraph_get(); e = o.evaluated_get(dg); m = e.to_mesh()
+    m.calc_loop_triangles(); n = len(m.loop_triangles); e.to_mesh_clear(); return n
+
+def inspect(tag=''):
+    rows = []
+    for o in bpy.data.objects:
+        if o.type not in ('MESH', 'CURVE', 'FONT') or o.hide_render: continue
+        rows.append((o.name, o.type, o.parent_type if o.parent else '-', o.parent_bone or '-',
+                     [m.type for m in o.modifiers], [s.material.name if s.material else None for s in o.material_slots]))
+    print('INSPECT', tag, len(rows))
+    for r in rows: print('  ', r)
+
+# ------------------------------------------------------------------ 2. texturas (el recoloreado de Blender, horneado)
+def srgb2lin(c):
+    c = np.clip(c, 0, 1); return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+def lin2srgb(c):
+    c = np.clip(c, 0, 1); return np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)
+
+def img_array(img):
+    """Imagen de Blender -> arreglo (alto, ancho, 4) en sRGB, con la fila de arriba primero."""
+    w, h = img.size; px = np.empty(w * h * 4, np.float32); img.pixels.foreach_get(px)
+    return px.reshape(h, w, 4)[::-1].copy()
+
+def new_image(name, arr):
+    h, w = arr.shape[:2]
+    img = bpy.data.images.new(name, w, h, alpha=True)
+    img.pixels.foreach_set(np.ascontiguousarray(arr[::-1], dtype=np.float32).ravel())
+    img.file_format = 'PNG'; img.pack(); return img
+
+def ramp(x, stops):
+    """Rampa de color (interpolación EASE como la de Blender); devuelve color lineal."""
+    P = np.array([p for p, _ in stops], np.float32); C = np.array([F.hexc(c)[:3] for _, c in stops], np.float32)
+    idx = np.clip(np.searchsorted(P, x, side='right') - 1, 0, len(P) - 2)
+    t = np.clip((x - P[idx]) / np.maximum(P[idx + 1] - P[idx], 1e-6), 0, 1); t = t * t * (3 - 2 * t)
+    out = C[idx] * (1 - t)[..., None] + C[idx + 1] * t[..., None]
+    out[x <= P[0]] = C[0]; out[x >= P[-1]] = C[-1]
+    return out
+
+def bake(mat):
+    r = REG.get(mat.name, {}); img = A.tex_of(mat); a = img_array(img); lin = srgb2lin(a[..., :3])
+    if r.get('recolor'):
+        lo, hi, stops = r['recolor']
+        bw = lin @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+        lin = ramp(np.clip((bw - lo) / (hi - lo), 0, 1), stops)
+    if r.get('tint'): lin = lin * np.array(r['tint'], np.float32)
+    a[..., :3] = lin2srgb(lin)
+    return a
+
+# nombre final de cada material (los de la base conservan su nombre VRoid: vrm_pack copia su modo de transparencia)
+EXPORT_NAME = {
+    'fia_skin': 'Body_00_SKIN', 'fia_hairback': 'HairBack_00_HAIR', 'fia_face': 'Face_00_SKIN',
+    'fia_iris': 'EyeIris_00_EYE', 'fia_EyeWhite_00_EYE': 'EyeWhite_00_EYE', 'fia_FaceEyeline_00_FACE': 'FaceEyeline_00_FACE',
+    'fia_FaceBrow_00_FACE': 'FaceBrow_00_FACE', 'fia_EyeHighlight_00_EYE': 'EyeHighlight_00_EYE',
+    'fia_FaceMouth_00_FACE': 'FaceMouth_00_FACE', 'fia_hair': 'Hair_00_HAIR',
+}
+
+def export_material(name, base, emissive=None):
+    """Material simple (Principled) que el exportador glTF entiende: color base (+ alfa) y emisivo."""
+    if name in bpy.data.materials: bpy.data.materials[name].name = name + '_orig'      # el nombre exacto es para el nuevo
+    m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree; N = nt.nodes; L = nt.links
+    bsdf = next(n for n in N if n.type == 'BSDF_PRINCIPLED')
+    t = N.new('ShaderNodeTexImage'); t.image = new_image(name, base)
+    L.new(t.outputs['Color'], bsdf.inputs['Base Color'])
+    if base[..., 3].min() < 0.99: L.new(t.outputs['Alpha'], bsdf.inputs['Alpha'])
+    if emissive is not None:
+        te = N.new('ShaderNodeTexImage'); te.image = new_image(name + '_emissive', emissive)
+        L.new(te.outputs['Color'], bsdf.inputs['Emission Color']); bsdf.inputs['Emission Strength'].default_value = 1.0
+    return m
+
+# ------------------------------------------------------------------ 3. atlas de colores de la ropa
+CELL, GRID = 16, 8
+EMAX = 6.0                 # brillo emisivo máximo (el visor lo multiplica por esto)
+
+def cell_colors(name):
+    """Color base, de sombra y emisivo (lineales) de un material de la ropa."""
+    r = REG.get(name, {})
+    if r.get('kind') == 'glow':
+        b = np.array(F.hexc(r['col'])[:3], np.float32)
+        return b, b * 0.9, b * min(r['s'], EMAX) / EMAX
+    b = np.array(F.hexc(r.get('col') or '#808080')[:3], np.float32)
+    if r.get('tint'): b = b * np.array(r['tint'], np.float32)
+    sh = b * np.array(r.get('shade') or (0.82, 0.72, 0.85), np.float32)
+    e = np.zeros(3, np.float32)
+    if r.get('emit'): e = np.array(F.hexc(r['emit'])[:3], np.float32) * r.get('emit_s', 0.0) / EMAX
+    return b, sh, e
+
+def outfit_atlas(o):
+    """Un solo material para toda la ropa: cada material viejo es un cuadrito de color del atlas."""
+    names = [s.material.name for s in o.material_slots]
+    assert len(names) <= GRID * GRID
+    size = CELL * GRID
+    base = np.zeros((size, size, 4), np.float32); base[..., 3] = 1
+    shade = base.copy(); emis = base.copy(); emis[..., :3] = 0
+    uv_of = []
+    for i, n in enumerate(names):
+        cx, cy = i % GRID, i // GRID
+        b, sh, e = cell_colors(n)
+        sl = (slice(cy * CELL, (cy + 1) * CELL), slice(cx * CELL, (cx + 1) * CELL))
+        base[sl[0], sl[1], :3] = lin2srgb(b); shade[sl[0], sl[1], :3] = lin2srgb(sh); emis[sl[0], sl[1], :3] = lin2srgb(e)
+        uv_of.append(((cx + 0.5) / GRID, 1 - (cy + 0.5) / GRID))
+    me = o.data
+    if not me.uv_layers: me.uv_layers.new(name='UVMap')
+    uvl = me.uv_layers.active.data
+    for p in me.polygons:
+        u = uv_of[p.material_index]
+        for li in p.loop_indices: uvl[li].uv = u
+    mat = export_material('Fia_Outfit', base, emis)
+    mat['fia_shade'] = 'Fia_Outfit_shade'; new_image('Fia_Outfit_shade', shade)
+    me.materials.clear(); me.materials.append(mat)
+    for p in me.polygons: p.material_index = 0
+    return {n: uv_of[i] for i, n in enumerate(names)}
+
+# ------------------------------------------------------------------ 4. piezas -> mallas limpias con pesos
+TAGS = (('_skirt', ('fia_skirt', 'fia_skirt_under', 'fia_skirtband', 'fia_skirt_underband', 'fia_skmark')),
+        ('_sleeve', ('fia_sleeve', 'fia_sleevetrim')),
+        ('_tie', ('fia_tie',)))
+
+# simplificación por pieza (fracción de triángulos que se queda); los ribetes en tubo eran muy densos
+DECIM = (('fia_toptrim', 0.2), ('fia_seam', 0.35), ('fia_sleevetrim', 0.35), ('fia_collartrim', 0.4),
+         ('fia_boottrim', 0.5), ('fia_lace', 0.5), ('hp_led', 0.3), ('hp_cupring', 0.4),
+         ('fia_skirt_under', 0.45), ('fia_skirt', 0.6), ('fia_vest', 0.7))
+SINGLE = ('lock', 'bang_lock', 'ahoge')      # mechones de una sola capa (el material del pelo es de doble cara)
+
+def to_skinned_mesh(o):
+    """Copia de la pieza en malla (modificadores aplicados salvo subdivisión y esqueleto), en coordenadas
+    del mundo y pegada a los huesos con pesos (las piezas rígidas pesan 1 en su hueso)."""
+    for md in o.modifiers:
+        if md.type in ('SUBSURF', 'ARMATURE'): md.show_viewport = False
+        if md.type == 'SOLIDIFY' and o.name.startswith(SINGLE): md.show_viewport = False
+    for pre, r in DECIM:
+        if o.name.startswith(pre) and o.type == 'MESH':
+            d = o.modifiers.new('rt_dec', 'DECIMATE'); d.ratio = r
+            o.modifiers.move(len(o.modifiers) - 1, 0); break
+    upd(); dg = bpy.context.evaluated_depsgraph_get(); e = o.evaluated_get(dg)
+    me = bpy.data.meshes.new_from_object(e, preserve_all_data_layers=True, depsgraph=dg)
+    me.transform(e.matrix_world)
+    n = bpy.data.objects.new(o.name + '_rt', me); bpy.context.scene.collection.objects.link(n)
+    if o.type == 'MESH' and o.vertex_groups and not (o.parent_type == 'BONE'):
+        for g in o.vertex_groups: n.vertex_groups.new(name=g.name)
+    if o.parent and o.parent_type == 'BONE':
+        g = n.vertex_groups.new(name=o.parent_bone); g.add(range(len(me.vertices)), 1.0, 'REPLACE')
+    if not me.uv_layers: me.uv_layers.new(name='UVMap')
+    for i, l in enumerate(me.uv_layers): l.name = 'UVMap' if i == 0 else l.name
+    while len(me.uv_layers) > 1: me.uv_layers.remove(me.uv_layers[1])
+    for tag, prefixes in TAGS:
+        if o.name.startswith(prefixes):
+            g = n.vertex_groups.new(name=tag); g.add(range(len(me.vertices)), 1.0, 'REPLACE')
+    if o.name.startswith('fia_lbl_m'):       # el "Fi" de la corbata cuelga con ella
+        c = sum((v.co for v in me.vertices), Vector()) / len(me.vertices)
+        if abs(c.x) < 0.02:
+            g = n.vertex_groups.new(name='_tie'); g.add(range(len(me.vertices)), 1.0, 'REPLACE')
+    if o.name.startswith('fia_skirt') and not o.name.startswith(('fia_skirtband', 'fia_skirt_')):
+        g = n.vertex_groups.new(name='_skirt_outer'); g.add(range(len(me.vertices)), 1.0, 'REPLACE')
+    return n
+
+def join(objs, name):
+    for o in bpy.context.selected_objects: o.select_set(False)
+    for o in objs: o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    bpy.ops.object.join(); o = bpy.context.view_layer.objects.active; o.name = name; o.data.name = name
+    return o
+
+def copy_weights(dst, src, k=4, only=None):
+    """Pesos de dst = promedio de los k vértices más cercanos de src (p. ej. mechones <- pelo base)."""
+    kd = KDTree(len(src.data.vertices))
+    for v in src.data.vertices: kd.insert(src.matrix_world @ v.co, v.index)
+    kd.balance(); names = [g.name for g in src.vertex_groups]
+    groups = {g.name: g for g in dst.vertex_groups}
+    for v in dst.data.vertices:
+        if only is not None and v.index not in only: continue
+        acc = {}; tot = 0.0
+        for _, i, d in kd.find_n(dst.matrix_world @ v.co, k):
+            wd = 1.0 / (d + 0.003); tot += wd
+            for g in src.data.vertices[i].groups: acc[g.group] = acc.get(g.group, 0.0) + g.weight * wd
+        for g in list(v.groups): dst.vertex_groups[g.group].remove([v.index])
+        for gi, w in acc.items():
+            w /= tot
+            if w < 0.01: continue
+            n = names[gi]
+            if n not in groups: groups[n] = dst.vertex_groups.new(name=n)
+            groups[n].add([v.index], w, 'REPLACE')
+
+# ------------------------------------------------------------------ 5. huesos secundarios (física ligera)
+SPR = {'bones': [], 'springs': [], 'colliders': []}
+
+def sstep(a, b, x):
+    t = min(1.0, max(0.0, (x - a) / (b - a))); return t * t * (3 - 2 * t)
+
+def add_bones(defs):
+    """defs: [(nombre, padre, cabeza, cola)] en coordenadas del mundo (el esqueleto está en el origen)."""
+    arm = A.ARM
+    for o in bpy.context.selected_objects: o.select_set(False)
+    bpy.context.view_layer.objects.active = arm; arm.select_set(True)
+    bpy.ops.object.mode_set(mode='EDIT'); eb = arm.data.edit_bones
+    for name, parent, head, tail in defs:
+        b = eb.new(name); b.head = head; b.tail = tail; b.parent = eb[parent]; b.use_connect = False
+        SPR['bones'].append({'name': name, 'parent': parent, 'head': [round(c, 6) for c in head]})
+    bpy.ops.object.mode_set(mode='OBJECT')
+
+def chain(prefix, parent, joints):
+    """Cadena por los puntos joints (raíz -> punta). El último hueso es el final (sin peso)."""
+    defs, names = [], []
+    for i, p in enumerate(joints):
+        last = i == len(joints) - 1
+        nm = f'{prefix}_end' if last else f'{prefix}_{i + 1:02d}'
+        tail = (p + (p - joints[i - 1]).normalized() * 0.02) if last else joints[i + 1]
+        defs.append((nm, parent if i == 0 else names[-1], p.copy(), tail.copy())); names.append(nm)
+    return defs, names
+
+def spring(name, names, stiff, grav, drag, hit, groups):
+    SPR['springs'].append({'name': name, 'joints': names, 'stiffness': stiff, 'gravityPower': grav,
+                           'dragForce': drag, 'hitRadius': hit, 'colliderGroups': groups})
+
+def collider(group, bone, shape, offset, radius, tail=None):
+    """offset/tail: desde la cabeza del hueso, en coordenadas del mundo (Blender)."""
+    c = {'group': group, 'bone': bone, 'shape': shape, 'offset': [round(x, 5) for x in offset], 'radius': round(radius, 5)}
+    if tail is not None: c['tail'] = [round(x, 5) for x in tail]
+    SPR['colliders'].append(c)
+
+def set_weights(o, v, ws):
+    for g in list(v.groups): o.vertex_groups[g.group].remove([v.index])
+    tot = sum(ws.values()) or 1.0
+    for n, w in ws.items():
+        if w / tot < 0.005: continue
+        if n not in o.vertex_groups: o.vertex_groups.new(name=n)
+        o.vertex_groups[n].add([v.index], w / tot, 'REPLACE')
+
+def tagged(o, tag):
+    if tag not in o.vertex_groups: return []
+    gi = o.vertex_groups[tag].index
+    return [v for v in o.data.vertices if any(g.group == gi and g.weight > 0.5 for g in v.groups)]
+
+def hats(s, n):
+    """Reparte s (0..1) entre n huesos seguidos, con transición suave en las uniones."""
+    w = [max(0.0, 1 - abs(s - (i + 0.5) / n) * n) for i in range(n)]
+    if s < 0.5 / n: w[0] = 1.0
+    if s > 1 - 0.5 / n: w[-1] = 1.0
+    return w
+
+def wrap(a): return (a + math.pi) % (2 * math.pi) - math.pi
+
+def skirt_rig(o, K=12, NB=3):
+    """12 cadenas alrededor de la falda (3 huesos cada una) colgando de la cadera."""
+    outer = [v.co.copy() for v in tagged(o, '_skirt_outer')]
+    ztop = max(p.z for p in outer)
+    top = [p for p in outer if p.z > ztop - 0.012]
+    cx = sum(p.x for p in top) / len(top); cy = sum(p.y for p in top) / len(top)
+    ang = lambda p: math.atan2(p.x - cx, -(p.y - cy))       # 0 = delante, positivo hacia +x
+    chains = []; defs = []
+    for k in range(K):
+        th = wrap(2 * math.pi * k / K)
+        sec = [p for p in outer if abs(wrap(ang(p) - th)) < math.pi / K]
+        zh = min(p.z for p in sec); J = []
+        for s in [i / NB for i in range(NB + 1)]:
+            z = ztop + (zh - ztop) * s
+            near = sorted(sec, key=lambda p: abs(p.z - z))[:12]
+            r = sum(math.hypot(p.x - cx, p.y - cy) for p in near) / len(near)
+            J.append(Vector((cx + r * math.sin(th), cy - r * math.cos(th), z)))
+        d, names = chain(f'J_Sec_Skirt{k:02d}', 'J_Bip_C_Hips', J); defs += d
+        chains.append((zh, names))
+        spring(f'Skirt{k:02d}', names, 0.9, 0.12, 0.42, 0.018, ['Legs'])
+    add_bones(defs)
+    for v in tagged(o, '_skirt'):
+        p = v.co; f = (ang(p) % (2 * math.pi)) / (2 * math.pi / K)
+        k0 = int(math.floor(f)) % K; k1 = (k0 + 1) % K; t = f - math.floor(f)
+        zh = chains[k0][0] * (1 - t) + chains[k1][0] * t
+        s = min(1.0, max(0.0, (ztop - p.z) / max(ztop - zh, 1e-4)))
+        h = max(0.0, 1 - s / 0.14); wv = hats(s, NB)
+        ws = {'J_Bip_C_Hips': h * 2.0}
+        for i in range(NB):
+            ws[chains[k0][1][i]] = ws.get(chains[k0][1][i], 0) + (1 - t) * wv[i] * (1 - h)
+            ws[chains[k1][1][i]] = ws.get(chains[k1][1][i], 0) + t * wv[i] * (1 - h)
+        set_weights(o, v, ws)
+    # colisionadores: piernas (cápsulas) y cadera
+    B = A.ARM.data.bones; body = bpy.data.objects['Body']
+    for S_ in 'LR':
+        up, lo, ft = B[f'J_Bip_{S_}_UpperLeg'], B[f'J_Bip_{S_}_LowerLeg'], B[f'J_Bip_{S_}_Foot']
+        r_up = leg_radius(body, up.head_local.lerp(lo.head_local, 0.35))
+        r_lo = leg_radius(body, lo.head_local.lerp(ft.head_local, 0.3))
+        collider('Legs', up.name, 'capsule', (0, 0, -0.04), r_up, tuple(lo.head_local - up.head_local))
+        collider('Legs', lo.name, 'capsule', (0, 0, 0), r_lo, tuple((ft.head_local - lo.head_local) * 0.6))
+    hp = B['J_Bip_C_Hips']
+    collider('Legs', hp.name, 'sphere', (0, 0.01, -0.03), 0.085)
+    return ztop
+
+def leg_radius(body, c):
+    """Radio de la pierna del cuerpo a la altura de c (percentil 85 de la distancia al eje)."""
+    sx = 1 if c.x > 0 else -1
+    ds = sorted(math.hypot(v.co.x - c.x, v.co.y - c.y) for v in body.data.vertices
+                if abs(v.co.z - c.z) < 0.01 and v.co.x * sx > 0.005 and math.hypot(v.co.x - c.x, v.co.y - c.y) < 0.15)
+    return ds[int(len(ds) * 0.85)] if ds else 0.07
+
+def sleeve_rig(o, NB=2, NA=4):
+    """Cada manga: 4 cadenas (arriba, delante, abajo, detrás) desde la mitad del antebrazo hasta el puño."""
+    B = A.ARM.data.bones
+    for S_, sx in (('L', 1), ('R', -1)):
+        V = [v for v in tagged(o, '_sleeve') if v.co.x * sx > 0.17]
+        lo, hd = B[f'J_Bip_{S_}_LowerArm'], B[f'J_Bip_{S_}_Hand']
+        x0 = lo.head_local.x * sx + 0.3 * (hd.head_local.x * sx - lo.head_local.x * sx)
+        x1 = max(v.co.x * sx for v in V)
+        def ring(x):
+            sl = [v.co for v in V if abs(v.co.x * sx - x) < 0.012] or sorted((v.co for v in V), key=lambda p: abs(p.x * sx - x))[:40]
+            cy = sum(p.y for p in sl) / len(sl); cz = sum(p.z for p in sl) / len(sl)
+            return cy, cz, sl
+        XS = [x0 + (x1 - x0) * i / 40 for i in range(41)]; RC = [ring(x)[:2] for x in XS]
+        def center(x):
+            f = min(39.999, max(0.0, (x - x0) / (x1 - x0) * 40)); i = int(f); t = f - i
+            return RC[i][0] * (1 - t) + RC[i + 1][0] * t, RC[i][1] * (1 - t) + RC[i + 1][1] * t
+        defs = []; chains = []
+        for j in range(NA):
+            a = 2 * math.pi * j / NA + math.pi / 2          # empieza arriba
+            J = []
+            for s in [i / NB for i in range(NB + 1)]:
+                x = x0 + (x1 - 0.006 - x0) * s; cy, cz, sl = ring(x)
+                r = sum(math.hypot(p.y - cy, p.z - cz) for p in sl
+                        if abs(wrap(math.atan2(p.z - cz, p.y - cy) - a)) < math.pi / NA) / max(1, sum(
+                        1 for p in sl if abs(wrap(math.atan2(p.z - cz, p.y - cy) - a)) < math.pi / NA))
+                J.append(Vector((x * sx, cy + r * math.cos(a), cz + r * math.sin(a))))
+            d, names = chain(f'J_Sec_{S_}_Sleeve{j}', lo.name, J); defs += d; chains.append((a, names))
+            spring(f'Sleeve{S_}{j}', names, 1.1, 0.35, 0.45, 0.02, [f'{S_}Arm'])
+        add_bones(defs)
+        for v in V:
+            x = v.co.x * sx
+            if x < x0 - 0.01: continue
+            s = min(1.0, max(0.0, (x - x0) / (x1 - x0))); g = sstep(-0.04, 0.3, s)
+            cy, cz = center(x)
+            a = math.atan2(v.co.z - cz, v.co.y - cy) - math.pi / 2
+            f = (a % (2 * math.pi)) / (2 * math.pi / NA); j0 = int(f) % NA; j1 = (j0 + 1) % NA; t = f - int(f)
+            ws = {o.vertex_groups[gr.group].name: gr.weight * (1 - g) for gr in v.groups if not o.vertex_groups[gr.group].name.startswith('_')}
+            wv = hats(s, NB)
+            for i in range(NB):
+                for jj, tt in ((j0, 1 - t), (j1, t)):
+                    n = chains[jj][1][i]; ws[n] = ws.get(n, 0) + g * tt * wv[i]
+            set_weights(o, v, ws)
+    # colisionadores de los brazos: los del VRM original (antebrazo y mano), ver vrm_pack.py
+
+def tie_rig(o, NB=3):
+    """Corbata: 3 huesos desde debajo del nudo hasta la punta, colgando del pecho."""
+    V = tagged(o, '_tie'); zt = max(v.co.z for v in V); zb = min(v.co.z for v in V)
+    def mid(z):
+        sl = [v.co for v in V if abs(v.co.z - z) < 0.006] or [min((v.co for v in V), key=lambda p: abs(p.z - z))]
+        return Vector((sum(p.x for p in sl) / len(sl), sum(p.y for p in sl) / len(sl), z))
+    s0 = 0.06
+    J = [mid(zt + (zb - zt) * (s0 + (1 - s0) * i / NB)) for i in range(NB + 1)]
+    J[-1].z = zb
+    defs, names = chain('J_Sec_Tie', 'J_Bip_C_UpperChest', J); add_bones(defs)
+    spring('Tie', names, 1.6, 0.25, 0.5, 0.012, ['Bust'])
+    for v in V:
+        s = min(1.0, max(0.0, (zt - v.co.z) / (zt - zb)))
+        g = sstep(s0 * 0.5, s0 + 0.12, s)
+        if g <= 0: continue
+        ws = {o.vertex_groups[gr.group].name: gr.weight * (1 - g) for gr in v.groups if not o.vertex_groups[gr.group].name.startswith('_')}
+        u = min(1.0, max(0.0, (s - s0) / (1 - s0))); wv = hats(u, NB)
+        for i in range(NB): ws[names[i]] = ws.get(names[i], 0) + g * wv[i]
+        set_weights(o, v, ws)
+    # pecho: la corbata no se mete dentro
+    uc = A.ARM.data.bones['J_Bip_C_UpperChest'].head_local
+    for sx in (-1, 1):
+        c = Vector((0.058 * sx, -0.045, 1.17))
+        collider('Bust', 'J_Bip_C_UpperChest', 'sphere', tuple(c - uc), 0.072)
+
+def hair_clip(hairs, M):
+    """Pasador "Fi" en el mechón del lado izquierdo de Fia (derecha de la pantalla), como en la referencia."""
+    from mathutils.bvhtree import BVHTree
+    dg = bpy.context.evaluated_depsgraph_get(); best = None
+    for h in hairs:
+        e = h.evaluated_get(dg); me = e.to_mesh(); mw = e.matrix_world
+        bvh = BVHTree.FromPolygons([mw @ v.co for v in me.vertices], [tuple(p.vertices) for p in me.polygons])
+        e.to_mesh_clear()
+        for x in (0.068, 0.072, 0.076):
+            hit = bvh.ray_cast(Vector((x, -0.4, A.EYEZ + 0.045)), Vector((0, 1, 0)), 1.0)
+            if hit[0] is not None and (best is None or hit[0].y < best[0].y): best = hit
+    p, n = (best[0], best[1]) if best else (Vector((0.07, -0.1, A.EYEZ + 0.045)), Vector((0.3, -1, 0)).normalized())
+    n = Vector((n.x, n.y, 0)).normalized() if abs(n.z) < 0.9 else Vector((0.3, -1, 0)).normalized()
+    rot = (math.pi / 2, 0, math.atan2(n.x, -n.y))
+    P = []
+    brot = (0, 0, rot[2])
+    plate = F.box('fia_clip', p + n * 0.003, (0.016, 0.003, 0.019), M['dark'], bev=0.0015, rot=brot)
+    rim = F.box('fia_cliprim', p + n * 0.002, (0.0185, 0.0025, 0.0215), M['glow'], bev=0.0015, rot=brot)
+    t = F.text('fia_clipfi', 'Fi', p + n * 0.0049, 0.0135, M['white'], rot=rot)
+    for o in (plate, rim, t):
+        o.parent = A.ARM; o.parent_type = 'BONE'; o.parent_bone = 'J_Bip_C_Head'
+        upd(); pb = A.ARM.pose.bones['J_Bip_C_Head']
+        o.matrix_parent_inverse = (A.ARM.matrix_world @ pb.matrix @ Matrix.Translation((0, A.ARM.data.bones['J_Bip_C_Head'].length, 0))).inverted()
+        P.append(o)
+    return P
+
+# ------------------------------------------------------------------ 6. todo junto
+def convert(objs, M):
+    arm = A.ARM; body, face, hair = objs['Body'], objs['Face'], objs['Hair']
+    clip = hair_clip([hair] + [o for o in bpy.data.objects if o.name.startswith(('lock', 'bang_lock'))], M)
+    # textura de cada material de la base, ya recoloreada
+    for o in (body, face, hair):
+        for i, sl in enumerate(o.material_slots):
+            m = sl.material
+            if m is None or m.name not in EXPORT_NAME: continue
+            if A.tex_of(m) is None: continue
+            o.material_slots[i].material = export_material(EXPORT_NAME[m.name], bake(m))
+    # piezas
+    hair_parts, outfit_parts = [], []
+    for o in list(bpy.data.objects):
+        if o.type not in ('MESH', 'CURVE', 'FONT') or o in (body, face, hair) or o.name.endswith('_rt'): continue
+        if o.hide_render or o.name.startswith(('floor', 'bg', 'haze')): continue
+        n = to_skinned_mesh(o)
+        if o.name.startswith(('lock', 'bang_lock')): hair_parts.append(n)
+        else: outfit_parts.append(n)
+    # mechones: pesos del pelo base (se mueven con sus cadenas de física) y mismo material
+    for n in hair_parts:
+        copy_weights(n, hair, k=4)
+        n.data.materials.clear(); n.data.materials.append(hair.material_slots[0].material)
+    hair = join([hair] + hair_parts, 'Hair')
+    outfit = join(outfit_parts, 'Outfit')
+    atlas = outfit_atlas(outfit)
+    skirt_rig(outfit); sleeve_rig(outfit); tie_rig(outfit)
+    for o in (outfit,):
+        for g in list(o.vertex_groups):
+            if g.name.startswith('_'): o.vertex_groups.remove(g)
+    # borrar todo lo demás
+    keep = {body, face, hair, outfit, arm}
+    for o in list(bpy.data.objects):
+        if o not in keep: bpy.data.objects.remove(o)
+    for o in (body, face, hair, outfit):
+        o.parent = arm
+        if not any(m.type == 'ARMATURE' for m in o.modifiers):
+            md = o.modifiers.new('arm', 'ARMATURE'); md.object = arm
+        for md in o.modifiers:
+            if md.type == 'ARMATURE': md.object = arm; md.show_viewport = True
+        if o.data.shape_keys:
+            for kb in o.data.shape_keys.key_blocks: kb.value = 0.0
+    return {'Body': body, 'Face': face, 'Hair': hair, 'Outfit': outfit}, atlas
+
+def report(final):
+    tot = 0
+    for n, o in final.items():
+        t = tris(o); tot += t
+        print('RT', n, 'tris', t, 'verts', len(o.data.vertices), 'mats', [s.material.name for s in o.material_slots])
+    print('RT total tris', tot)
+
+def export(final, out):
+    for o in bpy.context.selected_objects: o.select_set(False)
+    for o in list(final.values()) + [A.ARM]: o.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', use_selection=True, export_skins=True,
+                              export_morph=True, export_morph_normal=False, export_animations=False, export_apply=False,
+                              export_yup=True, export_influence_nb=4, export_def_bones=False, export_extras=True,
+                              export_materials='EXPORT', export_image_format='AUTO', export_try_sparse_sk=False,
+                              export_lights=False, export_cameras=False, export_leaf_bone=False)
+    side = os.path.splitext(out)[0] + '_springs.json'
+    json.dump(SPR, open(side, 'w'), indent=1)
+    # texturas extra (sombra del atlas) para vrm_pack
+    for img in bpy.data.images:
+        if img.name.endswith('_shade'):
+            img.filepath_raw = os.path.splitext(out)[0] + '_' + img.name + '.png'; img.file_format = 'PNG'; img.save()
+
+def main():
+    argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]
+    ap = argparse.ArgumentParser(); ap.add_argument('--out', default='/tmp/fia_rt.glb'); ap.add_argument('--blend')
+    ap.add_argument('--inspect', action='store_true')
+    a = ap.parse_args(argv)
+    F.reset(); F.MATS.clear(); patch()
+    objs, M = A.build4('wink', pose=False)
+    rest_pose()
+    if not a.inspect:
+        final, atlas = convert(objs, M); report(final)
+        export(final, a.out)
+    if a.inspect:
+        inspect('built')
+        print('REG', {k: v['kind'] for k, v in REG.items()})
+        print('IMAGES', [(i.name, tuple(i.size)) for i in bpy.data.images])
+    if a.blend: bpy.ops.wm.save_as_mainfile(filepath=a.blend)
+
+if __name__ == '__main__':
+    main()
