@@ -14,6 +14,10 @@ Reglas:
 - Textos cortos. Nada de enlaces.`;
 
 const TTL_MS = 6 * 3600e3;
+const SIN_CUPO_MS = 30 * 60e3;
+let sinCupoDesde = 0;
+const NO_DISPONIBLE = 'No se pudo buscar en internet ahora. NO digas si está abierto o cerrado: sigue como mandado normal ' +
+  '(category "mandados", el negocio en pickup_text) y pide lo que falte.';
 const clave = (q) => String(q ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
 
 // Hora local de la zona (RD no tiene horario de verano: UTC−4)
@@ -41,11 +45,14 @@ export async function buscarNegocio(ctx, conv, consulta, zonaNombre) {
   const ahora = Date.parse(ahoraIso(ctx));
   let info = cache[k] && ahora - Date.parse(cache[k].t) < TTL_MS ? cache[k].info : null;
   if (!info) {
-    if (!ctx.llm?.web) return { encontrado: false, disponible: false, nota: 'búsqueda en internet no disponible' };
+    if (!ctx.llm?.web || Date.now() - sinCupoDesde < SIN_CUPO_MS) return { encontrado: false, disponible: false, nota: NO_DISPONIBLE };
     const zona = zonaNombre || 'Higüey, La Altagracia, República Dominicana';
     const r = await ctx.llm.web({ sys: SYS_LUGARES, user: `Negocio: ${String(consulta).slice(0, 100)}\nZona: ${zona}, República Dominicana\nHora local ahora: ${horaLocal(ahoraIso(ctx))}` });
     await registrarIA(ctx, { conv, agente: 'buscar_negocio', r, motivos: r.error ? ['web_fallo'] : [], valida: !r.error });
-    if (r.error) return { encontrado: false, disponible: false, nota: 'no se pudo buscar en internet ahora' };
+    if (r.error) {
+      if ((r.intentos ?? []).some((i) => i.error === 'http_429')) sinCupoDesde = Date.now();   // sin cupo: no se insiste por un rato
+      return { encontrado: false, disponible: false, nota: NO_DISPONIBLE };
+    }
     info = limpiar(r.salida) ?? { encontrado: false, menu: [] };
     const nuevo = { ...cache, [k]: { t: ahoraIso(ctx), consulta: String(consulta).slice(0, 100), info } };
     const recientes = Object.fromEntries(Object.entries(nuevo).sort((a, b) => Date.parse(b[1].t) - Date.parse(a[1].t)).slice(0, 8));
