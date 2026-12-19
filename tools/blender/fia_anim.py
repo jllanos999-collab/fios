@@ -283,6 +283,8 @@ def apply(t, lib, face):
 def camera_at(cam, t):
     u = ease(min(1.0, t / DUR))
     dx = 0.02 * math.sin(2 * math.pi * t / 14.0) + (0.09 * ease(min(1.0, max(0.0, (t - 9.6) / 0.8))) * (1 - ease(min(1.0, max(0.0, (t - 12.8) / 0.8)))))
+    # en la despedida la cámara se corre a la izquierda para que la mano que saluda no se corte
+    dx -= 0.07 * ease(min(1.0, max(0.0, (t - 25.2) / 0.8))) * (1 - ease(min(1.0, max(0.0, (t - 27.4) / 0.8))))
     loc = A.W((0.05 + dx * 0.6, -1.95 + 0.3 * u, 1.2 - 0.03 * u)); tgt = A.W((dx, 0, 1.13 + 0.03 * u))
     cam.location = loc; cam.rotation_euler = (tgt - loc).to_track_quat('-Z', 'Y').to_euler()
     cam.data.dof.focus_distance = (A.W((0, -0.05, 1.35)) - loc).length
