@@ -148,3 +148,17 @@ test('cliente: pregunta por el menú y responde sin buscar → reintentar; si ya
   assert.match(r.motivos.join(), /debe_buscar/);
   assert.equal(verificarTurnoCliente(out, CLI, { ...ctxCliente('qué arepas tienen?'), buscoCatalogo: true }).decision, 'apply');
 });
+
+test('cliente: cita de un mensaje ANTERIOR del cliente → no es inventada: se ignora sin escalar (no se duplica)', () => {
+  const out = { ...base, action: 'reply', intent: 'build_order', reply: 'Anoto efectivo',
+    cart_ops: [{ op: 'add', free_text: 'dulce de leche', qty: 1, evidence: '150 pesos de dulce de leche' }],
+    order_fields: { category: 'mandados', payment_method: 'cash', money_mentions: [{ kind: 'budget', evidence: '150 pesos de dulce de leche' }] } };
+  const ctx = { ...ctxCliente('Efectivos mi rey', { categoria: 'mandados' }), textosPrevios: ['traeme 150 pesos de dulce de leche donde Miguel Repostería'] };
+  const r = verificarTurnoCliente(out, CLI, ctx);
+  assert.equal(r.decision, 'apply');
+  assert.ok(out.cart_ops[0]._repetida && out.order_fields.money_mentions[0]._repetida);
+  assert.equal(r.montos.length, 0, 'el monto ya se anotó en su turno');
+  // sin ese mensaje anterior, sigue siendo inventado
+  const limpia = JSON.parse(JSON.stringify(out, (k, v) => (k === '_repetida' ? undefined : v)));
+  assert.equal(verificarTurnoCliente(limpia, CLI, ctxCliente('Efectivos mi rey', { categoria: 'mandados' })).decision, 'escalate');
+});

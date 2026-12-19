@@ -561,6 +561,38 @@ t('23. temas cerrados no se mezclan: fuera de zona descarta el borrador vacío; 
   assert.equal((await uno('select status from orders where id = $1', [d3])).status, 'cancelled');
 });
 
+t('24. mandado: al decir cómo paga, la IA repite el presupuesto dicho antes → no se escala ni se duplica', async () => {
+  const C = '18097770024';
+  guion('cliente', cli({ intent: 'build_order', reply: 'Claro, ¿tu ubicación? 📍',
+    cart_ops: [{ op: 'add', free_text: 'dulce de leche', qty: 1, evidence: 'traeme 150 pesos de dulce de leche' }],
+    order_fields: { category: 'mandados', pickup_text: 'Miguel Repostería', money_mentions: [{ kind: 'budget', evidence: '150 pesos' }] } }));
+  await texto(C, 'traeme 150 pesos de dulce de leche donde Miguel Repostería');
+  guion('cliente', cli({ intent: 'build_order', reply: '¿Cómo pagas?',
+    cart_ops: [{ op: 'add', free_text: 'dulce de leche', qty: 1, evidence: 'traeme 150 pesos de dulce de leche' }],
+    order_fields: { payment_method: 'cash', payment_currency: 'DOP', money_mentions: [{ kind: 'budget', evidence: '150 pesos de dulce de leche' }] } }));
+  await texto(C, 'Efectivos mi rey');
+  const conv = await uno(`select mode from conversations where wa_id = $1`, [C]);
+  assert.equal(conv.mode, 'bot', 'no se pasó a humano');
+  const o = await pedidoDe(C);
+  const items = (await db.pool.query('select qty from order_items where order_id = $1', [o.id])).rows;
+  assert.equal(items.length, 1, 'no se duplicó');
+  assert.equal(Number(o.product_amount_estimated_minor), 15000);
+  assert.equal(o.payment_plan.method, 'cash');
+  await bandeja(C);
+});
+
+t('25. alarma de pedido sin repartidor: trae qué es, dónde recoger y el mapa de entrega', async () => {
+  const { textoAlarma } = await import('../src/alertas.js');
+  const o = await pedidoDe('18097770024');
+  await db.pool.query(`update orders set dropoff_lat = 18.62, dropoff_lng = -68.71, dropoff_reference = 'fuera del auto aire' where id = $1`, [o.id]);
+  const t = await textoAlarma(db, { id: 'x', kind: 'no_rider', severity: 'critical', order_id: o.id, summary: `${o.code}: ningún repartidor aceptó`, context: {} });
+  assert.match(t, new RegExp(`Pedido ${o.code} sin repartidor`));
+  assert.match(t, /809-777-0024/);
+  assert.match(t, /1 dulce de leche/);
+  assert.match(t, /Recoger: Miguel Repostería/);
+  assert.match(t, /maps\.google\.com\/\?q=18\.62,-68\.71 \(fuera del auto aire\)/);
+});
+
 t('12. no quedó guion sin usar ni errores de sistema', async () => {
   for (const [k, v] of Object.entries(cola)) assert.equal(v.length, 0, 'sobró guion de ' + k);
   const err = await db.pool.query(`select summary from incidents where kind = 'error_sistema'`);

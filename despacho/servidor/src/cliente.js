@@ -104,6 +104,9 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
   let draft = await borrador(ctx, conv);
   let r, salida, v, nota = null, reintento = false;
   const z = await zona(ctx);
+  // Mensajes anteriores del cliente (sin el actual): una cita de ahí es real, no inventada
+  const previos = (await historial(ctx, conv, 12)).filter((x) => x.autor === 'cliente').map((x) => x.texto);
+  if (previos.at(-1) === texto) previos.pop();
 
   for (let paso = 0; paso < 5; paso++) {
     const ctxModelo = {
@@ -139,7 +142,7 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
         continue;
       }
     }
-    v = await verificar(ctx, salida, texto, draft, vistos, resultados.some((x) => ['search_catalog', 'get_merchant', 'list_merchants'].includes(x.tool)));
+    v = await verificar(ctx, salida, texto, draft, vistos, resultados.some((x) => ['search_catalog', 'get_merchant', 'list_merchants'].includes(x.tool)), previos);
     await registrarIA(ctx, { conv, orderId: draft?.id, agente: 'cliente', r, motivos: v.motivos,
       valida: v.decision !== 'retry', escalada: v.decision === 'escalate' });
     // No buscó en el catálogo antes de hablar del menú: el sistema busca por las palabras del cliente y se lo da
@@ -210,13 +213,13 @@ async function textoMenu(ctx, ids) {
   return '\n\n' + bloques.join('\n\n') + (hayViejo ? '\n\n* precio de referencia, se confirma en el resumen' : '') + '\n\n_El delivery se calcula con tu ubicación._';
 }
 
-async function verificar(ctx, salida, texto, draft, vistos, buscoCatalogo = false) {
+async function verificar(ctx, salida, texto, draft, vistos, buscoCatalogo = false, previos = []) {
   const ids = [...vistos.items];
   const items = ids.length ? await ctx.db.select('catalog_items', { where: { id: ['in', ids] } }) : [];
   const mids = [...vistos.merchants, ...(draft?.merchant_id ? [draft.merchant_id] : [])];
   const comercios = mids.length ? await ctx.db.select('merchants', { where: { id: ['in', mids] } }) : [];
   return verificarTurnoCliente(salida, SCHEMA(), {
-    texto, buscoCatalogo, ahora: new Date(ahoraIso(ctx)), precioViejoDias: Number(await ajuste(ctx, 'price_stale_days', 7)),
+    texto, buscoCatalogo, textosPrevios: previos, ahora: new Date(ahoraIso(ctx)), precioViejoDias: Number(await ajuste(ctx, 'price_stale_days', 7)),
     categoria: salida?.order_fields?.category ?? draft?.category_id, merchantActual: draft?.merchant_id,
     catalogo: new Map(items.map((i) => [i.id, i])), comercios: new Map(comercios.map((m) => [m.id, m])),
   });
@@ -275,6 +278,7 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
       await ctx.db.rpc('fn_transition_order', { p_order: d.id, p_to: 'draft', p_actor: 'ai', p_actor_id: null, p_reason: 'cliente cambia' });
     }
     for (const op of ops) {
+      if (op._repetida) continue;   // ya se aplicó cuando el cliente lo dijo
       if (op.op === 'clear') { await ctx.db.borrar('order_items', { order_id: d.id }); d.items = []; continue; }
       const existente = d.items.find((i) => (op.catalog_item_id && i.catalog_item_id === op.catalog_item_id) ||
         (op.free_text && i.description === op.free_text));

@@ -31,6 +31,9 @@ const fin = (r) => { delete r.subir; return r; };
 //        comercios: Map(id → {is_active, category_id}), merchantActual, categoria, precioViejoDias, ahora }
 export const PIDE_MENU = /precio|cu[aá]nto (cuesta|vale|sale|cobran)|a c[oó]mo (est[aá]n?|es|son|sale|venden)|men[uú]|la carta|qu[ée] (\p{L}+ )?(tienen|tienes|hay|venden|ofrecen)|(tienen|tienes|hay|venden) (arepa|pollo|pizza|comida|hamburguesa|empanada|pica ?pollo|medicina|algo)/iu;
 
+// ¿La cita está en algún mensaje anterior del cliente? (ctx.textosPrevios: los últimos mensajes del cliente, sin el actual)
+const enPrevios = (evidencia, ctx) => (ctx.textosPrevios ?? []).some((t) => anclada(evidencia, t));
+
 export function verificarTurnoCliente(salida, schema, ctx) {
   const r = resultado();
   const errores = validar(schema, salida);
@@ -51,7 +54,11 @@ export function verificarTurnoCliente(salida, schema, ctx) {
   const permiteTextoLibre = ['farmacia', 'supermercado', 'mandados', 'paqueteria'].includes(categoria);
 
   for (const op of salida.cart_ops ?? []) {
-    if (!anclada(op.evidence, ctx.texto)) { r.subir('escalate', 'ai_guard:cita_inventada:' + op.evidence); continue; }
+    if (!anclada(op.evidence, ctx.texto)) {
+      // Cita de un mensaje ANTERIOR del cliente: ya se aplicó en su turno; repetirla duplicaría el producto → se ignora
+      if (enPrevios(op.evidence, ctx)) { op._repetida = true; r.motivos.push('op_repetida_ignorada'); continue; }
+      r.subir('escalate', 'ai_guard:cita_inventada:' + op.evidence); continue;
+    }
     if (op.op === 'clear') continue;
     if (op.catalog_item_id) {
       const it = ctx.catalogo.get(op.catalog_item_id);
@@ -67,7 +74,11 @@ export function verificarTurnoCliente(salida, schema, ctx) {
   }
 
   for (const mm of salida.order_fields?.money_mentions ?? []) {
-    if (!anclada(mm.evidence, ctx.texto)) { r.subir('escalate', 'ai_guard:monto_inventado:' + mm.evidence); continue; }
+    if (!anclada(mm.evidence, ctx.texto)) {
+      // Monto que el cliente dijo en un mensaje anterior: es real; volver a anotarlo no cambia nada → se ignora sin escalar
+      if (enPrevios(mm.evidence, ctx)) { mm._repetida = true; r.motivos.push('monto_repetido_ignorado'); continue; }
+      r.subir('escalate', 'ai_guard:monto_inventado:' + mm.evidence); continue;
+    }
     const p = parsearMonto(mm.evidence);
     if (!p) { r.subir('confirm', 'monto_ilegible'); r.preguntas.push({ texto: `No entendí bien el monto "${mm.evidence}". ¿Me lo escribes en números?`, botones: [] }); continue; }
     r.montos.push({ kind: mm.kind, ...p });

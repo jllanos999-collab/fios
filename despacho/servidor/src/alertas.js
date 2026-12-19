@@ -74,6 +74,22 @@ export async function partesAlarma(db, i) {
     case 'fuera_de_zona':
       Object.assign(p, { emoji: '📍', titulo: 'Cliente fuera de la zona', porque: String(i.summary).replace(/^.*?:\s*/, '') });
       break;
+    case 'no_rider': case 'despacho_trabado': {
+      const o = i.order_id ? (await db.select('orders', { where: { id: i.order_id }, limit: 1 }))[0] : null;
+      const items = o ? await db.select('order_items', { where: { order_id: o.id } }) : [];
+      const cli = o?.customer_id ? (await db.select('customers', { where: { id: o.customer_id }, limit: 1 }))[0] : null;
+      const com = o?.merchant_id ? (await db.select('merchants', { where: { id: o.merchant_id }, limit: 1 }))[0] : null;
+      const que = items.map((x) => `${Number(x.qty)} ${x.description}`).join(', ') || o?.notes || 'sin detalle';
+      const recoger = com?.name ?? o?.pickup_text ?? (o?.pickup_lat != null ? `pin https://maps.google.com/?q=${o.pickup_lat},${o.pickup_lng}` : '—');
+      const entregar = o?.dropoff_lat != null ? `https://maps.google.com/?q=${o.dropoff_lat},${o.dropoff_lng}` : (o?.dropoff_text ?? '—');
+      Object.assign(p, { emoji: '🛵', titulo: `Pedido ${o?.code ?? ''} sin repartidor`.replace('  ', ' '),
+        quien: cli ? `Cliente: ${cli.name ? cli.name + ' · ' : ''}${telefono(cli.wa_id)}` : p.quien,
+        porque: i.kind === 'no_rider' ? 'Ningún repartidor lo tomó (o no hay repartidores disponibles).' : 'Lleva más de 10 min en despacho.',
+        ultimo: null,
+        nota: [`📦 ${que}`, `🏪 Recoger: ${recoger}`, `📍 Entregar: ${entregar}${o?.dropoff_reference ? ` (${o.dropoff_reference})` : ''}`,
+          'Asígnalo en el panel → Pedidos, o abre tu turno de repartidor escribiendo "disponible".'].join('\n') });
+      break;
+    }
     case 'aprobacion_envio':
       Object.assign(p, { emoji: '🚌', titulo: 'Envío por guagua para aprobar', porque: i.summary, nota: 'Apruébalo y ponle el costo en el panel → Pedidos.' });
       break;
