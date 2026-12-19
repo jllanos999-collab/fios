@@ -6,9 +6,10 @@ modificación y redistribución permitidas, sin obligación de dar crédito.
 El script lo descarga solo la primera vez (tools/blender/base/, ignorado por git).
 
 Sobre esa base el script hace a Fia: pelo corto azul tipo bob, ojos azules, rubor,
-uniforme negro sin mangas con cuello, corbata azul, mangas sueltas acampanadas con
-borde azul, logos Fi / Fi.OS, audífonos hexagonales con micrófono, pose de selfie
-con guiño y fondo de la app.
+cuerpo con pecho, cintura y muslos como la referencia, blusa negra entallada sin mangas
+con cuello, faldón, costuras azules y botones, corbata azul, falda plisada en campana,
+medias largas, botines, mangas sueltas acampanadas con borde azul, logos Fi / Fi.OS,
+audífonos con micrófono, pose de selfie con guiño y fondo de la app.
 
   python3 fia4.py --out fia4.png [--res 1080x1080] [--samples 64] [--cam selfie|cara|cuerpo] [--blend fia4.blend]
 """
@@ -361,6 +362,7 @@ def import_base():
     tm = twist_map()
     for n in ('Body', 'Face', 'Hair'): merge_groups(objs[n], tm)
     thick_legs(objs['Body'])
+    bust(objs['Body'])
     bob_hair(objs['Hair'])
     face_reshape(objs['Face'])
     return objs
@@ -396,6 +398,25 @@ def thick_legs(body, gain=LEG_GAIN, w_in=0.75):
         nx = p.x + dx * g_ * wx
         if nx * s < min(p.x * s, 0.005): nx = s * min(p.x * s, 0.005)
         v.co = inv @ Vector((nx, p.y + dy * g_ * wy, p.z))
+    me.update()
+
+def bust(body, g=0.72, R=0.13, drop=0.013):
+    """Pecho más grande (como la referencia). Mueve la piel y la camiseta de la base a la vez, así la
+    camiseta queda ajustada al pecho nuevo. Cada lado crece alrededor de un centro dentro del pecho,
+    solo por delante; entre los dos casi no crece (sin 'monopecho') y cae un poco por su peso."""
+    me = body.data; mw = body.matrix_world; inv = mw.inverted()
+    chest = {'J_Bip_C_UpperChest', 'J_Bip_C_Chest', 'J_Bip_C_Spine'} | {f'J_Sec_{s}_Bust{k}' for s in 'LR' for k in (1, 2)}
+    gi = {g_.index for g_ in body.vertex_groups if g_.name in chest}
+    for v in me.vertices:
+        wm = sum(g_.weight for g_ in v.groups if g_.group in gi)
+        if wm < 0.05: continue
+        p = mw @ v.co; dsp = Vector()
+        for s in (-1, 1):
+            C = Vector((0.058 * s, -0.06, 1.178)); r = p - C; d = r.length
+            if d >= R: continue
+            w = (1 - (d / R) ** 2) ** 1.5 * _sstep(-0.04, -0.09, p.y) * _sstep(-0.01, 0.03, p.x * s) * min(1.0, wm)
+            dsp += r * g * w + Vector((0.006 * s, 0.0, -drop)) * w
+        if dsp.length_squared > 0: v.co = inv @ (p + dsp)
     me.update()
 
 def face_reshape(face, eye_s=(1.19, 1.29), chin=0.93, cheek=0.04, nose=0.006):
@@ -441,6 +462,8 @@ def body_kd(body):
 def bind(o, body, clamp=None, k=1):
     """Copia los pesos de hueso del cuerpo cercano, para que la pieza se doble con la pose.
     Con k > 1 promedia varios vértices (la pieza se dobla suave, sin escalones)."""
+    if o.parent is None and o.type == 'MESH' and o.matrix_basis != Matrix.Identity(4):
+        o.data.transform(o.matrix_basis); o.matrix_basis = Matrix.Identity(4)      # posición real antes de copiar pesos
     kd = body_kd(body); names = [g.name for g in body.vertex_groups]
     groups = {}
     for v in o.data.vertices:
@@ -562,7 +585,7 @@ def outfit(objs, M):
         return x < 0.118 - (z - 1.17) / (1.326 - 1.17) * 0.07
     def keep_top(p):
         x, z = abs(p.x), p.z
-        if z < 0.93 or z > 1.326 or x > 0.21: return False
+        if z < 0.975 or z > 1.326 or x > 0.21: return False
         if z < 1.115: return x < 0.2
         if halter(x, z): return True
         return not covered.get((round(p.x, 5), round(p.y, 5), round(p.z, 5)), False)
@@ -578,6 +601,7 @@ def outfit(objs, M):
     for k, li in enumerate(boundary_loops(top, idx=True)):
         lp = [mw @ tv[i].co for i in li]
         if len(lp) < 8: continue
+        if sum(q.z for q in lp) / len(lp) < 1.05: continue          # borde de abajo: queda bajo el faldón
         S = smooth_pts(resample_loop(lp, 0.004), 40)
         kd = KDTree(len(S))
         for j, q in enumerate(S): kd.insert(q, j)
@@ -590,7 +614,8 @@ def outfit(objs, M):
     # falda plisada, medias largas y botines (como la referencia de cuerpo entero)
     under = region_copy(body, 'fia_under', lambda p: 0.82 < p.z < 0.99, lambda co: 0.0015, M['cloth2'])
     smooth(under, 0); P.append(under)
-    P += skirt(body, M)
+    sk = skirt(body, M); P += sk
+    P += vest(top, body, [o for o in sk if o.name.startswith(('fia_skirt', 'fia_waistband'))], M)
     P += stockings(body, M)
     P += boots(body, M)
     # cuello de camisa
@@ -630,9 +655,11 @@ def leg_center(body, sx, z):
     return (sum(p.x for p in sl) / len(sl), sum(p.y for p in sl) / len(sl)) if sl else (0.09 * sx, 0.0)
 
 def skirt(body, M):
-    """Falda negra plisada (pliegues marcados), con banda azul abajo, línea azul más arriba,
-    marcas azules delante, una segunda capa debajo y pretina con ribete."""
-    P = []; cy = 0.0; zw = 1.0; N = 30
+    """Falda plisada que cae con peso: pliegues anchos tipo cuchillo (panel liso + pliegue hacia dentro),
+    silueta de campana (se abre rápido sobre la cadera y luego cae casi recta, no en cono), el bajo se
+    abre un poco donde la rodilla derecha empuja, banda azul ancha y línea fina abajo, segunda capa debajo
+    que asoma con su borde azul, pretina y marcas azules delante."""
+    P = []; cy = 0.0; zw = 1.0; N = 22; CP = 4
     dg = bpy.context.evaluated_depsgraph_get(); be = body.evaluated_get(dg)
     def body_r(th, z):
         d = Vector((math.sin(th), -math.cos(th), 0)); st = Vector((0, cy, z)) + d * 0.4
@@ -640,7 +667,7 @@ def skirt(body, M):
         if not ok: return None
         v = Vector((loc.x, loc.y - cy))
         return v.length if v.dot(d.xy) > 0 else None
-    cols = 2 * N; ths = [2 * math.pi * j / cols for j in range(cols)]
+    cols = N * CP; ths = [2 * math.pi * j / cols for j in range(cols)]
     zs = [zw - 0.005 * k for k in range(50)]
     base = []
     for th in ths:                         # radio de la cadera hacia abajo (nunca se estrecha)
@@ -650,17 +677,35 @@ def skirt(body, M):
             if r: m = max(m, r)
             col.append(m)
         base.append(col)
+    for _ in range(4):                     # sin escalones entre columnas
+        base = [[(base[j - 1][k] + 2 * base[j][k] + base[(j + 1) % cols][k]) / 4 for k in range(len(zs))] for j in range(cols)]
     def rb(j, z):
         k = min(len(zs) - 1, max(0, int((zw - z) / 0.005))); return base[j % cols][k]
-    def layer(name, zhem, flare, amp, mat, shift=0.0, ztop=zw, rows=16, hems=((0.0, 0.009), (0.022, 0.0035))):
+    PROF = (1.0, 0.42, -0.25, -0.9)        # panel que baja de la arista hacia dentro y vuelve de golpe (pliegue)
+    FL = 0.088; AMP = 0.016; ZH = 0.795
+    def ang(th): return ((th + math.pi) % (2 * math.pi)) - math.pi
+    def knee(th): return math.exp(-((ang(th) + 0.42) / 0.55) ** 2)      # delante a su derecha (rodilla adelantada)
+    def amp_at(amp, s_): return amp * (0.12 + 0.88 * _sstep(0.12, 1.0, s_))      # pliegues cosidos arriba, abiertos abajo
+    def R(j, z, zh, flare, amp, under=False):
+        s_ = min(1.0, max(0.0, (zw - z) / (zw - zh)))
+        # pegada a la cadera bajo la blusa, se abre desde ahí y abajo cae casi recta (peso de la tela)
+        th = ths[j]; r0 = rb(j, z) + 0.006 + flare * _sstep(0.26, 1.05, s_) + 0.011 * s_ * knee(th)
+        if under:          # la capa de abajo siempre por dentro de los pliegues de la de arriba
+            so = min(1.0, max(0.0, (zw - z) / (zw - hem_z(th, ZH))))
+            r0 = min(r0, rb(j, z) + 0.006 + FL * _sstep(0.26, 1.05, so) + 0.011 * so * knee(th) - amp_at(AMP, so) * 0.95 - 0.0028)
+        return r0 + amp_at(amp, s_) * PROF[j % CP]
+    def hem_z(th, zhem):
+        a = ang(th)
+        return zhem + 0.007 * (1 - math.cos(a)) / 2 + 0.006 * knee(th)      # detrás cubre más; la rodilla la levanta
+    def layer(name, zhem, flare, amp, mat, under=False, ztop=zw, rows=18, hems=((0.0, 0.0095), (0.021, 0.0032))):
+        shift = 0.0
         bm = bmesh.new(); grid = []
         for i in range(rows + 1):
             s_ = i / rows; row = []
             for j in range(cols):
-                th = ths[j] + shift; zh = zhem + 0.006 * (1 - math.cos(th)) / 2
+                th = ths[j] + shift; zh = hem_z(th, zhem)
                 z = ztop - (ztop - zh) * s_
-                pl = (amp if j % 2 == 0 else -0.6 * amp) * min(1.0, s_ * 1.6) ** 0.9
-                R_ = rb(j, z) + 0.007 + flare * s_ ** 1.35 + pl
+                R_ = R(j, z, zh, flare, amp, under)
                 row.append(Vector((math.sin(th) * R_, cy - math.cos(th) * R_, z)))
             grid.append(row)
         V = [[bm.verts.new(p) for p in row] for row in grid]
@@ -669,43 +714,111 @@ def skirt(body, M):
                 bm.faces.new((V[i][j], V[i][(j + 1) % cols], V[i + 1][(j + 1) % cols], V[i + 1][j]))
         bm.normal_update()
         if sum((f.normal.xy.dot(f.calc_center_median().xy) for f in bm.faces)) < 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
-        vert_e = [e for e in bm.edges if abs(e.verts[0].co.z - e.verts[1].co.z) > 1e-5 and len(e.link_faces) == 2]
-        bmesh.ops.split_edges(bm, edges=vert_e)          # pliegues marcados
+        # aristas de los pliegues marcadas (solo las verticales de cada pliegue); los paneles quedan lisos
+        sharp = [bm.edges.get((V[i][j], V[i + 1][j])) for i in range(rows) for j in range(cols) if j % CP in (0, CP - 1)]
+        sharp = [e for e in sharp if e is not None]
+        bmesh.ops.split_edges(bm, edges=sharp)
         o = mesh_obj(name, bm); setmat(o, mat); smooth(o, 0); P.append(o)
+        o.modifiers.new('sol', 'SOLIDIFY').thickness = 0.0016
         # bandas azules (siguen los pliegues)
         for k, (up, hgt) in enumerate(hems):
-            bm = bmesh.new(); lo_r = []; hi_r = []
+            lo_r = []; hi_r = []
             for j in range(cols):
-                th = ths[j] + shift; zh = zhem + 0.006 * (1 - math.cos(th)) / 2
-                pl = (amp if j % 2 == 0 else -0.6 * amp)
+                th = ths[j] + shift; zh = hem_z(th, zhem)
                 for z_, lst in ((zh + up, lo_r), (zh + up + hgt, hi_r)):
-                    s_ = (ztop - z_) / (ztop - zh)
-                    R_ = rb(j, z_) + 0.007 + flare * s_ ** 1.35 + pl * min(1.0, s_ * 1.6) ** 0.9 + 0.0012
+                    R_ = R(j, z_, zh, flare, amp, under) + 0.0019
                     lst.append(Vector((math.sin(th) * R_, cy - math.cos(th) * R_, z_)))
             P.append(band_mesh(name + 'band%d' % k, lo_r, hi_r, M['trim']))
         return o
-    FL = 0.08                               # vuelo de la falda (abierta como la referencia)
-    layer('fia_skirt_under', 0.786, FL * 0.88, 0.006, M['cloth2'], shift=math.pi / cols, ztop=0.9, rows=8, hems=((0.0, 0.004),))
-    layer('fia_skirt', 0.8, FL, 0.011, M['skirt'])
-    # pretina con ribete arriba
-    lo_r = []; hi_r = []
-    for j in range(cols):
-        th = ths[j]
-        for z_, lst in ((zw - 0.02, lo_r), (zw + 0.002, hi_r)):
-            s_ = (zw - z_) / (zw - 0.8)
-            R_ = rb(j, z_) + max(0.0085, 0.007 + FL * max(0.0, s_) ** 1.35 + 0.011 * min(1.0, max(0.0, s_) * 1.6) ** 0.9 + 0.0018)
-            lst.append(Vector((math.sin(th) * R_, cy - math.cos(th) * R_, z_)))
-    P.append(band_mesh('fia_waistband', lo_r, hi_r, M['skirt']))
-    P.append(tube_line('fia_waisttrim', smooth_pts(hi_r, 2), 0.0018, M['trim']))
-    # marcas azules delante: tres barras a un lado, tres rayitas al otro
+    layer('fia_skirt_under', 0.776, FL, 0.005, M['cloth2'], under=True, ztop=0.9, rows=10, hems=((0.0, 0.0045),))
+    layer('fia_skirt', ZH, FL, AMP, M['skirt'])
+    # marcas azules delante: tres barras a un lado, cuatro rayitas al otro (sobre la arista del pliegue más cercano)
     def mark(th, z, w, h):
-        j = int(round(th / (2 * math.pi) * cols)) % cols
-        s_ = (zw - z) / (zw - 0.8); R_ = rb(j, z) + 0.007 + FL * s_ ** 1.35 + 0.011 + 0.002
+        j = int(round(th / (2 * math.pi) * cols / CP)) * CP % cols; th = ths[j] + 0.5 * 2 * math.pi / cols
+        R_ = (R(j, z, ZH, FL, AMP) + R((j + 1) % cols, z, ZH, FL, AMP)) / 2 + 0.0026
         c = Vector((math.sin(th) * R_, cy - math.cos(th) * R_, z))
         P.append(F.box('fia_skmark', c, (w, 0.0015, h), M['trim'], bev=0, rot=(0, 0, th)))
-    for k in range(3): mark(math.radians(-38 + k * 4.2), 0.845, 0.0045, 0.009)
-    for k in range(3): mark(math.radians(30 + k * 4.5), 0.84, 0.0075, 0.003)
+    for k in range(3): mark(math.radians(-42 + k * 5.0), 0.829, 0.0062, 0.015)
+    for k in range(4): mark(math.radians(26 + k * 5.2), 0.822, 0.0085, 0.0042)
     for o in P: bone_parent(o, 'J_Bip_C_Hips')
+    return P
+
+def outer_r(objs, th, z, cy=0.0, far=0.45):
+    """Radio de la superficie más exterior de varios objetos en un ángulo y altura (rayo de fuera hacia dentro)."""
+    d = Vector((math.sin(th), -math.cos(th), 0.0)); st = Vector((0, cy, z)) + d * far; best = 0.0
+    for oe, mw, inv in objs:
+        ok, loc, nor, _ = oe.ray_cast(inv @ st, inv.to_3x3() @ (-d), distance=far)
+        if ok:
+            w = mw @ loc; best = max(best, math.hypot(w.x, w.y - cy))
+    return best
+
+def front_hit(objs, x, z):
+    """El punto más delantero de varios objetos visto de frente."""
+    best = (None, None)
+    for o in objs:
+        p, n = ray_front(o, x, z)
+        if p is not None and (best[0] is None or p.y < best[0].y): best = (p, n)
+    return best
+
+def vest(top, body, sk, M):
+    """Faldón de la blusa entallada: baja desde la cintura sobre la falda y acaba en punta delante
+    (como un chaleco a la medida), con ribete azul abajo, costuras azules delante que bajan por el
+    lado del pecho hasta el borde, y tres botones."""
+    P = []; dg = bpy.context.evaluated_depsgraph_get()
+    ev = lambda objs: [(o.evaluated_get(dg), o.matrix_world.copy(), o.matrix_world.inverted()) for o in objs]
+    T = ev([top]); SK = ev(sk)
+    n = 96; rows = 16; z_top = 1.065
+    ths = [2 * math.pi * k / n for k in range(n)]
+    def ang(th): return ((th + math.pi) % (2 * math.pi)) - math.pi
+    def hem(th):
+        a = ang(th); return 0.914 - 0.03 * math.exp(-(a / 0.3) ** 2) + 0.004 * (1 - math.cos(a)) / 2
+    Z = [[z_top - (z_top - hem(th)) * i / rows for th in ths] for i in range(rows + 1)]
+    Rin = []
+    for i in range(rows + 1):
+        row = []
+        for k, th in enumerate(ths):
+            z = Z[i][k]; r = 0.0
+            if z >= 0.983: r = max(r, outer_r(T, th, z))
+            if z <= 1.004: r = max(r, outer_r(SK, th, z))
+            row.append(r if r > 0 else (row[-1] if row else 0.12))
+        if Z[i][0] <= 1.004: row = [max(row[(k + d) % n] for d in range(-3, 4)) for k in range(n)]   # por encima de los pliegues
+        for _ in range(4): row = [(row[k - 1] + 2 * row[k] + row[(k + 1) % n]) / 4 for k in range(n)]
+        Rin.append(row)
+    bm = bmesh.new(); V = []
+    for i in range(rows + 1):
+        rv = []
+        for k, th in enumerate(ths):
+            z = Z[i][k]; t = max(0.0, (1.0 - z) / (1.0 - hem(th)))
+            R_ = Rin[i][k] + 0.0006 + 0.0034 * _sstep(0.0, 4.0, i) + 0.005 * t ** 1.6      # nace pegada a la blusa; se abre apenas abajo
+            rv.append(bm.verts.new(Vector((math.sin(th) * R_, -math.cos(th) * R_, z))))
+        V.append(rv)
+    for i in range(rows):
+        for k in range(n): bm.faces.new((V[i][k], V[i][(k + 1) % n], V[i + 1][(k + 1) % n], V[i + 1][k]))
+    bm.normal_update()
+    if sum((f.normal.xy.dot(f.calc_center_median().xy) for f in bm.faces)) < 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+    hem_pts = [v.co.copy() for v in V[-1]]
+    vs = mesh_obj('fia_vest', bm); setmat(vs, M['cloth']); vs.modifiers.new('sol', 'SOLIDIFY').thickness = 0.0018; smooth(vs, 1)
+    clamp = lambda p: Vector((p.x * 0.8, p.y * 0.8, max(p.z, 1.02)))            # pesos de la cintura (no de las piernas)
+    P.append(bind(vs, body, clamp, k=6)); upd()
+    # costuras azules delante (del lado del pecho hasta el borde)
+    for s in (-1, 1):
+        pts = []; z = 1.215
+        while True:
+            x = s * lerp_tab(z, [(0.9, 0.076), (1.0, 0.066), (1.08, 0.067), (1.15, 0.084), (1.215, 0.104)])
+            th = math.atan2(x, 0.12)
+            if z < hem(th) + 0.003: break
+            p, nn = front_hit([top, vs], x, z)
+            if p is not None: pts.append(p + nn * 0.0012)
+            z -= 0.005
+        if len(pts) > 4:
+            for _ in range(3): pts = [pts[0]] + [(pts[i - 1] + 2 * pts[i] + pts[i + 1]) / 4 for i in range(1, len(pts) - 1)] + [pts[-1]]
+            P.append(bind(tube_line('fia_seam', pts, 0.0015, M['trim'], closed=False), top, k=3))
+    # botones bajo la corbata
+    for z in (1.028, 0.982, 0.936):
+        p, nn = front_hit([top, vs], 0.0, z)
+        if p is None: continue
+        b = F.cyl('fia_button', p + nn * 0.001, 0.0044, 0.0044, 0.0024, M['dark'], seg=16, rot=(math.pi / 2, 0, 0), sub=0)
+        P.append(bind(b, body, clamp, k=6))
     return P
 
 def cut_above(o, z):
@@ -938,7 +1051,7 @@ def tie(top, body, M):
     for k in range(3):
         p, n = ray_front(top, -0.077 + k * 0.0068, 1.179)
         if p is None: continue
-        b = F.box('fia_mark', p + Vector((0, -0.0025, 0)), (0.0048, 0.001, 0.0034), M['trim'], bev=0)
+        b = F.box('fia_mark', p + Vector((0, -0.0025, 0)), (0.0042, 0.001, 0.0064), M['trim'], bev=0)
         P.append(bind(b, top))
     return P
 

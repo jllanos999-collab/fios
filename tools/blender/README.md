@@ -85,3 +85,12 @@ cruzados y placa "Fi" delante. Pose de cuerpo entero con la rodilla derecha haci
 pie hacia fuera, de puntillas. Pelo con más contraste entre mechones (sombras más marcadas),
 ribete azul de las sisas pegado a la propia camiseta (sin ondas al levantar los brazos) y el
 "Fi" del brazo extendido se lee de frente.
+
+**Cuerpo, falda y traje a la medida (v7).** Pecho más grande como en la referencia: la piel y la
+camiseta de la base crecen juntas, solo por delante y sin juntarse en el centro, y caen un poco
+por su peso. La blusa queda entallada: acaba en la cintura y sigue con un faldón que baja sobre la
+falda y termina en punta delante, con costuras azules que bajan por el lado del pecho hasta el
+borde y tres botones bajo la corbata. La falda se rehizo: 22 pliegues anchos tipo cuchillo (panel
+liso y doblez marcado), pegada a la cadera bajo el faldón y abierta en campana desde ahí (abajo
+cae casi recta por el peso), un poco levantada donde empuja la rodilla, con la capa de abajo
+siempre por dentro de los pliegues. Las marcas azules de la falda y del pecho son más grandes.
