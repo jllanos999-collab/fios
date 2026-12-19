@@ -41,3 +41,15 @@ test('errores de Postgres llegan con su código legible', async () => {
     fetchImpl: async () => new Response(JSON.stringify({ message: 'TARIFF_ONLY_OWNER: solo el dueño' }), { status: 400 }) });
   await assert.rejects(db.rpc('fn_set_delivery_tariff', {}), /^Error: TARIFF_ONLY_OWNER/);
 });
+
+test('pedidoCompleto: una sola llamada con las partes embebidas y las claves foráneas por nombre', async () => {
+  const urls = [];
+  const db = crearDbPostgrest({ url: 'https://x.supabase.co', key: 'k', fetchImpl: async (u) => { urls.push(u); return new Response(JSON.stringify([{ id: 'o1', items: [] }])); } });
+  const o = await db.pedidoCompleto('o1');
+  assert.equal(o.id, 'o1');
+  assert.equal(urls.length, 1);
+  const u = decodeURIComponent(urls[0]);
+  assert.match(u, /orders\?select=\*,items:order_items!order_items_order_id_fkey\(\*\),merchant:merchants!orders_merchant_id_fkey/);
+  assert.match(u, /id=eq\.o1/);
+  assert.match(u, /items\.order=created_at\.asc/);
+});

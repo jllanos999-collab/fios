@@ -34,21 +34,23 @@ function crearCtx(env) {
 const ESPERA_MS = 2500;      // silencio que se espera después del último mensaje
 const ESPERA_MAX_MS = 8000;  // nunca se espera más que esto desde el primero
 export class ConversationActor extends DurableObject {
-  constructor(state, env) { super(state, env); this.cola = Promise.resolve(); this.lote = []; this.timer = null; this.desde = 0; }
-  entrada(m) {
-    return new Promise((resolver, fallar) => {
-      if (!this.lote.length) this.desde = Date.now();
-      this.lote.push({ m, resolver, fallar });
-      clearTimeout(this.timer);
-      this.timer = setTimeout(() => this.soltar(), Math.max(0, Math.min(ESPERA_MS, this.desde + ESPERA_MAX_MS - Date.now())));
-    });
-  }
-  soltar() {
-    const lote = this.lote;
-    this.lote = []; this.timer = null;
-    const r = this.cola.then(() => procesarLote(crearCtx(this.env), lote.map((x) => x.m)));
-    this.cola = r.catch(() => {});
-    r.then((rs) => lote.forEach((x, i) => x.resolver(rs[i])), (e) => lote.forEach((x) => x.fallar(e)));
+  constructor(state, env) { super(state, env); this.cola = Promise.resolve(); this.lote = []; this.desde = 0; }
+  // Cada mensaje espera un momento. El ÚLTIMO en llegar (o el que agota la espera máxima) atiende todo el lote,
+  // dentro de su propia solicitud: así cada lote tiene su propio cupo de llamadas en Cloudflare.
+  async entrada(m) {
+    let resolver, fallar;
+    const yo = { m, p: new Promise((a, b) => { resolver = a; fallar = b; }) };
+    Object.assign(yo, { resolver, fallar });
+    if (!this.lote.length) this.desde = Date.now();
+    this.lote.push(yo);
+    await new Promise((r) => setTimeout(r, Math.max(0, Math.min(ESPERA_MS, this.desde + ESPERA_MAX_MS - Date.now()))));
+    if (this.lote.includes(yo) && (this.lote.at(-1) === yo || Date.now() - this.desde >= ESPERA_MAX_MS)) {
+      const lote = this.lote.splice(0);
+      const r = this.cola.then(() => procesarLote(crearCtx(this.env), lote.map((x) => x.m)));
+      this.cola = r.catch(() => {});
+      try { const rs = await r; lote.forEach((x, k) => x.resolver(rs[k])); } catch (e) { lote.forEach((x) => x.fallar(e)); }
+    }
+    return yo.p;
   }
 }
 

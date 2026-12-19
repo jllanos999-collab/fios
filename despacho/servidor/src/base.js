@@ -6,7 +6,14 @@ export const ahoraIso = (ctx) => new Date(ctx.reloj ? ctx.reloj() : Date.now()).
 export const ACTIVOS = ['assigned', 'at_pickup', 'picked_up', 'at_dropoff'];
 export const primerNombre = (n) => String(n || '').trim().split(/\s+/)[0] || '';
 
+// Dentro de un turno (ctx._turno) los ajustes se leen UNA vez: cada lectura es una llamada externa
+// y Cloudflare limita cuántas se pueden hacer por mensaje.
 export async function ajuste(ctx, clave, porDefecto) {
+  if (ctx._turno) {
+    ctx._turno.ajustes ??= ctx.db.select('settings').then((f) => new Map(f.map((x) => [x.key, x.value])));
+    const m = await ctx._turno.ajustes;
+    return m.has(clave) ? m.get(clave) : porDefecto;
+  }
   const [r] = await ctx.db.select('settings', { where: { key: clave }, limit: 1 });
   return r ? r.value : porDefecto;
 }
@@ -44,8 +51,18 @@ export async function enviarA(ctx, wa_id, salida, orderId = null) {
   return enviar(ctx, await obtenerConversacion(ctx, wa_id), salida, orderId);
 }
 
+// Dentro de un turno se juntan y se guardan todas al final (una sola llamada); ver guardarRegistrosIA
 export async function registrarIA(ctx, { conv, orderId, agente, r, motivos = [], valida = true, escalada = false }) {
-  await ctx.db.insert('ai_decisions', {
+  const fila = filaIA({ conv, orderId, agente, r, motivos, valida, escalada });
+  if (ctx._turno) { ctx._turno.ia.push(fila); return; }
+  await ctx.db.insert('ai_decisions', fila);
+}
+export async function guardarRegistrosIA(ctx) {
+  const filas = ctx._turno?.ia.splice(0) ?? [];
+  if (filas.length) await ctx.db.insert('ai_decisions', filas);
+}
+function filaIA({ conv, orderId, agente, r, motivos, valida, escalada }) {
+  return ({
     conversation_id: conv?.id ?? null, order_id: orderId ?? null, agent: agente, prompt_version: r?.version ?? '-',
     model: r?.modelo ?? 'ninguno', output: r?.salida ?? { error: r?.error, intentos: r?.intentos }, schema_valid: valida,
     validation_errors: motivos, escalated: escalada, latency_ms: r?.ms ?? null,

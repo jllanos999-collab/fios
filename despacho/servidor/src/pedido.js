@@ -3,7 +3,16 @@
 import { equivalente } from '../../ia/lib/numeros.js';
 import { formatear, enviarA, primerNombre, crearIncidente } from './base.js';
 
+let sinEmbebido = false;
 export async function cargarPedido(ctx, id) {
+  if (ctx.db.pedidoCompleto && !sinEmbebido) {
+    try {
+      const o = await ctx.db.pedidoCompleto(id);
+      if (!o) return null;
+      o.merchant ??= undefined; o.rider ??= undefined;   // misma forma que la versión por partes
+      return o;
+    } catch (e) { if (!/relationship|PGRST/i.test(e.message)) throw e; sinEmbebido = true; }   // sin relación: por partes
+  }
   const [o] = await ctx.db.select('orders', { where: { id }, limit: 1 });
   if (!o) return null;
   o.items = await ctx.db.select('order_items', { where: { order_id: id }, order: 'created_at.asc' });

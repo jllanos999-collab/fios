@@ -2,7 +2,7 @@
 // m = { canal, id_externo, wa_id, nombre?, tipo: 'text'|'audio'|'location'|'button'|'image',
 //       texto?, boton_id?, boton_titulo?, lat?, lng?, media?: {mime, base64} }
 // ctx = { db, llm, canal, programar(orderId, ms), reloj?, alAlertar? }
-import { ahoraIso, crearIncidente, enviar, guardarEstado, obtenerConversacion, registrarIA } from './base.js';
+import { ahoraIso, crearIncidente, enviar, guardarEstado, guardarRegistrosIA, obtenerConversacion, registrarIA } from './base.js';
 import { procesarBoton, resolverPendiente, respuestaCorta } from './botones.js';
 import { turnoCliente, ubicacionCliente } from './cliente.js';
 import { riderDe, turnoRepartidor, pedidoActivo } from './repartidor.js';
@@ -15,7 +15,12 @@ import { validar } from '../../ia/lib/esquema.js';
 const PRUEBA_META = '16315551181';
 const ATRASO_MAX_MS = 15 * 60e3;
 
+// Un turno = un ctx propio: ajustes leídos una vez y registros de IA guardados juntos al final
+// (Cloudflare limita las llamadas externas por mensaje).
+const deTurno = (ctx) => (ctx._turno ? ctx : { ...ctx, _turno: { ia: [] } });
+
 export async function procesarEntrada(ctx, m) {
+  ctx = deTurno(ctx);
   const reg = await registrar(ctx, m);
   return reg.fin ?? ejecutar(ctx, m, () => despachar(ctx, reg.conv, m, reg.msg));
 }
@@ -27,6 +32,7 @@ export async function procesarEntrada(ctx, m) {
  */
 export async function procesarLote(ctx, lista) {
   if (lista.length <= 1) return Promise.all(lista.map((m) => procesarEntrada(ctx, m)));
+  ctx = deTurno(ctx);
   const regs = [];
   for (const m of lista) regs.push(await registrar(ctx, m));
   const vivos = lista.map((m, i) => ({ m, ...regs[i] })).filter((x) => !x.fin);
@@ -88,14 +94,19 @@ async function ejecutar(ctx, m, trabajo, todos = [m]) {
     { source: x.canal ?? 'sim', external_id: String(x.id_externo), kind: 'message' }, cambios)));
   try {
     await trabajo();
+    await guardarRegistrosIA(ctx).catch(() => {});
     await marcar({ processed_at: ahoraIso(ctx) });
     return { ok: true };
   } catch (e) {
-    const conv = await obtenerConversacion(ctx, m.wa_id);
-    await marcar({ error: String(e.message).slice(0, 500) });
-    await crearIncidente(ctx, { severidad: 'critical', tipo: 'error_sistema', conv, resumen: `Error procesando mensaje de ${m.wa_id}: ${String(e.message).slice(0, 160)}`,
-      contexto: { mensaje: sinMedia(m), stack: String(e.stack).slice(0, 1500) } });
-    await enviar(ctx, conv, { texto: 'Tuvimos un problema procesando tu mensaje. Ya avisé al equipo 🙏' }).catch(() => {});
+    // Primero lo que menos llamadas cuesta: anotar el error. Cada paso por separado, para que un fallo no tape al siguiente.
+    await marcar({ error: String(e.message).slice(0, 500) }).catch(() => {});
+    await guardarRegistrosIA(ctx).catch(() => {});
+    try {
+      const conv = await obtenerConversacion(ctx, m.wa_id);
+      await crearIncidente(ctx, { severidad: 'critical', tipo: 'error_sistema', conv, resumen: `Error procesando mensaje de ${m.wa_id}: ${String(e.message).slice(0, 160)}`,
+        contexto: { mensaje: sinMedia(m), stack: String(e.stack).slice(0, 1500) } });
+      await enviar(ctx, conv, { texto: 'Tuvimos un problema procesando tu mensaje. Ya avisé al equipo 🙏' });
+    } catch { /* sin más llamadas disponibles: queda el error anotado */ }
     return { ok: false, error: e.message };
   }
 }

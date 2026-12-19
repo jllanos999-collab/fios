@@ -43,6 +43,13 @@ export function crearDbPostgrest({ url, key, fetchImpl = fetch }) {
       if (limit) q.push('limit=' + limit);
       return pedir(`${tabla}?${q.join('&')}`);
     },
+    // Pedido con sus partes en UNA llamada (en vez de 4–5): los nombres de las claves foráneas evitan ambigüedades
+    pedidoCompleto: async (id) => {
+      const sel = '*,items:order_items!order_items_order_id_fkey(*),merchant:merchants!orders_merchant_id_fkey(*),' +
+        'customer:customers!orders_customer_id_fkey(*),rider:riders!orders_rider_id_fkey(*)';
+      const [o] = await pedir(`orders?select=${enc(sel)}&id=eq.${enc(String(id))}&items.order=created_at.asc&limit=1`);
+      return o ?? null;
+    },
     // PostgREST solo ignora duplicados de la restricción que se nombra en on_conflict (si no, usa la clave primaria)
     insert: (tabla, filas, { ignorarDuplicados } = {}) => pedir(tabla + (typeof ignorarDuplicados === 'string' ? '?on_conflict=' + enc(ignorarDuplicados) : ''),
       { method: 'POST', body: filas, prefer: 'return=representation' + (ignorarDuplicados ? ',resolution=ignore-duplicates' : '') }),

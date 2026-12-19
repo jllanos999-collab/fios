@@ -80,6 +80,15 @@ export function crearDbPg(config) {
       if (!wh) throw new Error('borrar sin filtro');
       return (await pool.query(`delete from ${ident(tabla)}${wh} returning *`, vals).catch(fail)).rows;
     },
+    // Igual que PostgREST con recursos embebidos: el pedido con sus partes (una "llamada")
+    async pedidoCompleto(id) {
+      const o = (await pool.query('select * from orders where id = $1', [id])).rows[0];
+      if (!o) return null;
+      o.items = (await pool.query('select * from order_items where order_id = $1 order by created_at asc', [id])).rows;
+      const uno = async (t, v) => (v == null ? null : (await pool.query(`select * from ${t} where id = $1`, [v])).rows[0] ?? null);
+      o.merchant = await uno('merchants', o.merchant_id); o.customer = await uno('customers', o.customer_id); o.rider = await uno('riders', o.rider_id);
+      return o;
+    },
     cerrar: () => pool.end(),
   };
 }

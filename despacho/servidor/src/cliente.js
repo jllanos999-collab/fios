@@ -115,6 +115,9 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
   const previos = (await historial(ctx, conv, 12)).filter((x) => x.autor === 'cliente').map((x) => x.texto);
   if (previos.at(-1) === texto) previos.pop();
 
+  // Lo que no cambia dentro del turno se lee una sola vez
+  const mensajes = await historial(ctx, conv);
+  const enCurso = draft ? null : await pedidoEnCurso(ctx, cliente).then((o) => (o ? { code: o.code, status: o.status } : null));
   for (let paso = 0; paso < 5; paso++) {
     const ctxModelo = {
       cliente: { nombre: cliente.name },
@@ -122,8 +125,8 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
       borrador: draft ? resumenParaIA(draft) : null,
       ...(!draft && conv.state?.pin ? { ubicacion_recibida: true } : {}),
       hora_local: horaLocal(ahoraIso(ctx)),
-      pedido_en_curso: !draft ? await pedidoEnCurso(ctx, cliente).then((o) => (o ? { code: o.code, status: o.status } : null)) : null,
-      resultados_herramientas: resultados, mensajes: await historial(ctx, conv), origen,
+      pedido_en_curso: enCurso,
+      resultados_herramientas: resultados, mensajes, origen,
       ...(nota ? { nota_sistema: nota } : {}),
     };
     r = await ctx.llm.json({ agente: 'cliente', user: JSON.stringify(ctxModelo) });
