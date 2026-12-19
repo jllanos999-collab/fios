@@ -264,6 +264,7 @@ function resumenParaIA(d) {
 // ---------------------------------------------------------------- aplicar al borrador
 export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegida = null) {
   let d = await borrador(ctx, conv);
+  const faltabaAntes = d ? faltantes(d).length : null;
   const f = salida.order_fields ?? {};
   const ops = salida.cart_ops ?? [];
   const idsItems = ops.map((o) => o.catalog_item_id).filter(Boolean);
@@ -332,6 +333,8 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
     if (d.shipping_mode === 'intercity' && ['approved', 'pending'].includes(d.owner_approval?.status) &&
         (ops.length || (f.out_of_zone_place && f.out_of_zone_place !== d.destination_place))) cambios.owner_approval = null;
     if (f.dropoff_reference) cambios.dropoff_reference = f.dropoff_reference;
+    // Le pedimos la referencia y contestó con ella, pero la IA no la anotó: la guarda el sistema
+    else if (!d.dropoff_reference && conv.state?.pide_ref === d.id && esReferencia(textoCliente, ops, f)) cambios.dropoff_reference = textoCliente.trim().slice(0, 200);
     if (f.pickup_text) cambios.pickup_text = f.pickup_text;
     if (f.notes) cambios.notes = f.notes;
     if (f.recipient_name) cambios.customer_name_snapshot = f.recipient_name;
@@ -353,6 +356,10 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
   }
 
   if (salida.intent === 'ready_for_summary' && d) return intentarResumen(ctx, conv, d, salida.reply);
+  // Con este mensaje se completó lo que faltaba (aunque la IA no lo diga): va el resumen para confirmar
+  if (d && d.status === 'draft' && faltabaAntes > 0 && !faltantes(d).length && ['build_order', 'modify_order', 'other'].includes(salida.intent) &&
+      !/\?/.test(textoCliente)) return intentarResumen(ctx, conv, d, salida.reply);
+  if (d && !d.dropoff_reference && /referencia/i.test(salida.reply ?? '') && conv.state?.pide_ref !== d.id) await guardarEstado(ctx, conv, { pide_ref: d.id });
   const tasa = salida.show_rate ? await tasaActual(ctx) : null;
   const lineaTasa = tasa ? `\n\n💵 Tasa de hoy: US$1 = ${formatear(Math.round(tasa * 100), 'DOP')}. Puedes pagar en pesos o en dólares.` : '';
   const lineaLugar = salida._lugar ? textoLugar(conv, salida._lugar) : '';
@@ -369,18 +376,34 @@ async function recalcularEstimado(ctx, orderId) {
 }
 
 // ---------------------------------------------------------------- resumen (lo arma el sistema)
-export async function intentarResumen(ctx, conv, d, replyIA) {
-  if (d.shipping_mode === 'intercity') return pedirAprobacionEnvio(ctx, conv, d, replyIA);
+// Lo que falta para poder mostrar el resumen (la moneda no: sin decirla, es la del pedido, pesos)
+function faltantes(d) {
+  if (d.shipping_mode === 'intercity') return ['envio'];   // ese camino lo maneja pedirAprobacionEnvio
   const falta = [];
   if (['catalog', 'shopping'].includes(d.kind) && !d.merchant) falta.push('el comercio');
   if (d.kind !== 'parcel' && !d.items.length) falta.push('qué productos quieres');
   if (['shopping', 'errand'].includes(d.kind) && d.product_amount_estimated_minor == null) falta.push('un tope de gasto para la compra');
   if (d.dropoff_lat == null) falta.push('tu ubicación (envíame el pin 📍)');
   if (!d.dropoff_reference) falta.push('una referencia para encontrarte');
+  if (!(d.payment_plan || {}).method) falta.push('cómo pagas (efectivo o transferencia)');
+  return falta;
+}
+
+// "espérenme afuera del auto aire", "casa verde frente al colmado": no es pregunta, ni saludo, ni trae otros cambios
+function esReferencia(texto, ops, f) {
+  const t = String(texto ?? '').trim();
+  if (!t || t.length > 200 || /\?/.test(t) || ops.length) return false;
+  if (f.payment_method && f.payment_method !== 'unknown') return false;
+  return !/^(hola|buenas?|ok|okay|dale|gracias|s[ií]|no|listo|perfecto)\W*$/i.test(t);
+}
+export async function intentarResumen(ctx, conv, d, replyIA) {
+  if (d.shipping_mode === 'intercity') return pedirAprobacionEnvio(ctx, conv, d, replyIA);
+  const falta = faltantes(d);
+  if (falta.length) {
+    if (!d.dropoff_reference && conv.state?.pide_ref !== d.id) await guardarEstado(ctx, conv, { pide_ref: d.id });
+    return enviar(ctx, conv, { texto: 'Para preparar tu resumen me falta:\n• ' + falta.join('\n• ') }, d.id);
+  }
   const plan = d.payment_plan || {};
-  if (!plan.method) falta.push('cómo pagas (efectivo o transferencia)');
-  else if (plan.method === 'cash' && !plan.currency) falta.push('si pagas en pesos o en dólares');
-  if (falta.length) return enviar(ctx, conv, { texto: 'Para preparar tu resumen me falta:\n• ' + falta.join('\n• ') }, d.id);
 
   const z = await ctx.db.rpc('fn_zone_check', { p_lat: d.dropoff_lat, p_lng: d.dropoff_lng });
   if (!z.ok) return fueraDeZonaPorPin(ctx, conv, z, d.id);
@@ -510,7 +533,10 @@ export async function ubicacionCliente(ctx, conv, lat, lng, { silencioso = false
   }
   await ctx.db.update('orders', { id: d.id }, { dropoff_lat: lat, dropoff_lng: lng });
   if (!z.ok) return fueraDeZonaPorPin(ctx, conv, z, d.id);
-  if (!d.dropoff_reference) return enviarSi({ texto: '📍 Recibido. ¿Alguna referencia para encontrarte? (color de la casa, frente a qué queda…)' }, d.id);
+  if (!d.dropoff_reference) {
+    if (conv.state?.pide_ref !== d.id) await guardarEstado(ctx, conv, { pide_ref: d.id });
+    return enviarSi({ texto: '📍 Recibido. ¿Alguna referencia para encontrarte? (color de la casa, frente a qué queda…)' }, d.id);
+  }
   return enviarSi({ texto: '📍 Ubicación actualizada ✅' }, d.id);
 }
 

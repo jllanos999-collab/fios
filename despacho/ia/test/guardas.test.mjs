@@ -55,12 +55,19 @@ test('cliente: la IA escribe un precio → reintentar', () => {
   assert.equal(verificarTurnoCliente(out, CLI, ctxCliente('cuanto cuesta')).decision, 'retry');
 });
 
-test('cliente: paga "con 500" sin moneda → preguntar pesos o dólares', () => {
+test('cliente: paga "con 500" sin moneda → se asume pesos, sin preguntar', () => {
   const out = { ...base, action: 'reply', intent: 'build_order', reply: 'Anotado',
     order_fields: { money_mentions: [{ kind: 'tender', evidence: 'pago con 500' }] } };
   const r = verificarTurnoCliente(out, CLI, ctxCliente('pago con 500'));
-  assert.equal(r.decision, 'confirm');
-  assert.deepEqual(r.preguntas[0].botones, ['Pesos (RD$)', 'Dólares (US$)']);
+  assert.equal(r.decision, 'apply');
+  assert.equal(r.montos[0].currency, 'DOP');
+  assert.equal(r.preguntas.length, 0);
+});
+
+test('cliente: la IA pregunta "¿en qué moneda?" sin que el cliente hable de dólares → reintentar', () => {
+  const out = { ...base, action: 'reply', intent: 'build_order', reply: '¿Cómo vas a pagar y en qué moneda?' };
+  assert.equal(verificarTurnoCliente(out, CLI, ctxCliente('una pizza')).decision, 'retry');
+  assert.equal(verificarTurnoCliente({ ...out, reply: 'Sí, aceptamos dólares. ¿Pagas en pesos o en dólares?' }, CLI, ctxCliente('aceptan dólares?')).decision, 'apply');
 });
 
 test('cliente: precio viejo se marca como referencial', () => {

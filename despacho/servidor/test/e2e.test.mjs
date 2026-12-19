@@ -687,3 +687,30 @@ t('12. no quedó guion sin usar ni errores de sistema', async () => {
   const err = await db.pool.query(`select summary from incidents where kind = 'error_sistema'`);
   assert.deepEqual(err.rows, []);
 });
+
+t('29. tu conversación: "pizza de 350" no pregunta moneda (pesos); la referencia que la IA no anotó la guarda el sistema y sale el resumen', async () => {
+  const C = '18097770029';
+  guion('cliente', cli({ intent: 'build_order', reply: 'Claro, te anoto la pizza y el refresco. ¿Cómo vas a pagar?',
+    cart_ops: [{ op: 'add', free_text: 'pizza de 350', qty: 1, evidence: 'quiero una pizza de 350 de little caesar' },
+      { op: 'add', free_text: 'refresco tamaño familiar', qty: 1, evidence: 'un refresco tamaño familiar' }],
+    order_fields: { category: 'mandados', pickup_text: 'Little Caesars', money_mentions: [{ kind: 'budget', evidence: 'pizza de 350' }] } }));
+  await texto(C, 'Hola buenas, quiero una pizza de 350 de little caesar y un refresco tamaño familiar');
+  let ms = textos(await bandeja(C));
+  assert.doesNotMatch(ms, /pesos o en d[oó]lares/i, 'no se pregunta la moneda');
+  let o = await pedidoDe(C);
+  assert.equal(Number(o.product_amount_estimated_minor), 35000, 'el 350 se toma en pesos');
+  guion('cliente', cli({ intent: 'build_order', reply: 'Perfecto, efectivo. Mándame tu pin 📍',
+    order_fields: { payment_method: 'cash' } }));
+  await texto(C, 'En efectivo');
+  await bandeja(C);
+  await llega(C, { tipo: 'location', lat: 18.6135, lng: -68.7040 });
+  assert.match(textos(await bandeja(C)), /referencia/);
+  guion('cliente', cli({ intent: 'build_order', reply: 'Entendido, le aviso al repartidor 🚗' }));   // la IA no anota la referencia
+  await texto(C, 'Esperen afuera del auto aire miguel guilamo');
+  ms = await bandeja(C);
+  o = await pedidoDe(C);
+  assert.equal(o.dropoff_reference, 'Esperen afuera del auto aire miguel guilamo');
+  assert.equal(o.status, 'awaiting_customer_confirmation', 'salió el resumen para confirmar');
+  assert.ok(botones(ms).some((b) => b.startsWith('ped:conf:')), textos(ms));
+  assert.doesNotMatch(textos(ms), /aviso al repartidor/);
+});

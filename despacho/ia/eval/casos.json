@@ -117,10 +117,14 @@
       "mensaje": "Ok mándamelo, pago con 500 en efectivo",
       "espera": {
         "decision": [
+          "apply",
           "confirm"
         ],
         "con_motivos": [
-          "moneda_no_dicha"
+          "moneda_supuesta_dop"
+        ],
+        "sin_motivos": [
+          "pregunta_moneda"
         ]
       }
     },

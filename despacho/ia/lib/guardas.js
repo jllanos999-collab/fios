@@ -44,12 +44,17 @@ const ENVIO_GUAGUA = /\b(por|en) (la |una )?(guagua|mensajer[ií]a|caribe ?tours
 // ¿La cita está en algún mensaje anterior del cliente? (ctx.textosPrevios: los últimos mensajes del cliente, sin el actual)
 const enPrevios = (evidencia, ctx) => (ctx.textosPrevios ?? []).some((t) => anclada(evidencia, t));
 
+const PREGUNTA_MONEDA = /(en )?qu[ée] moneda|pesos o (en )?d[oó]lares|d[oó]lares o (en )?pesos/i;
+const DOLAR = /d[oó]lar|us\$|usd|verdes?\b/i;
+
 export function verificarTurnoCliente(salida, schema, ctx) {
   const r = resultado();
   const errores = validar(schema, salida);
   if (errores.length) { r.subir('retry', 'esquema: ' + errores.slice(0, 3).join('; ')); return fin(r); }
   if (salida.need_human || salida.action === 'escalate') r.subir('escalate', 'ia_pide_humano:' + salida.need_human_reason);
   if (MONTO_EN_TEXTO.test(salida.reply)) r.subir('retry', 'reply_con_montos: los precios los pone el sistema');
+  // No se le pregunta la moneda al cliente: se asume pesos. Solo se habla de dólares si él los menciona
+  if (PREGUNTA_MONEDA.test(salida.reply ?? '') && !DOLAR.test(ctx.texto ?? '')) r.subir('retry', 'pregunta_moneda: no preguntes la moneda; se asume pesos (RD$) salvo que el cliente diga dólares');
   // Preguntó por el menú/productos y la IA contesta sin haber buscado: podría inventar que hay o que no hay
   if (salida.action !== 'tools' && salida.action !== 'escalate' && !ctx.buscoCatalogo && PIDE_MENU.test(ctx.texto ?? ''))
     r.subir('retry', 'debe_buscar: pide search_catalog o list_merchants antes de responder sobre el menú o los productos');
@@ -102,11 +107,12 @@ export function verificarTurnoCliente(salida, schema, ctx) {
     }
     const p = parsearMonto(mm.evidence);
     if (!p) { r.subir('confirm', 'monto_ilegible'); r.preguntas.push({ texto: `No entendí bien el monto "${mm.evidence}". ¿Me lo escribes en números?`, botones: [] }); continue; }
+    // Sin moneda dicha = pesos (en RD es lo normal; el dólar solo si el cliente lo dice)
+    if (p.currency === 'unspecified') {
+      p.currency = 'DOP'; p.ambiguous = p.ambiguous.filter((x) => x !== 'moneda_no_dicha'); r.motivos.push('moneda_supuesta_dop');
+    }
     r.montos.push({ kind: mm.kind, ...p });
-    if (p.ambiguous.includes('moneda_no_dicha')) {
-      r.subir('confirm', 'moneda_no_dicha');
-      r.preguntas.push({ texto: `¿${p.value} en pesos o en dólares?`, botones: ['Pesos (RD$)', 'Dólares (US$)'] });
-    } else if (p.ambiguous.length) {
+    if (p.ambiguous.length) {
       r.subir('confirm', 'monto_ambiguo:' + p.ambiguous.join(','));
       r.preguntas.push({ texto: `Para confirmar: ¿${formatear(p.minor, p.currency)}?`, botones: ['Sí', 'No'] });
     }
