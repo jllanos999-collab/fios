@@ -25,7 +25,7 @@ jobs:
           S2=$(date -u +%Y-%m-%dT11:30:00Z); E2=$(date -u +%Y-%m-%dT12:30:00Z)
           jq -n --arg a "$A" --arg s "$S2" --arg e "$E2" '{query:"query($a:String!,$s:Time!,$e:Time!){viewer{accounts(filter:{accountTag:$a}){workersInvocationsAdaptive(limit:100,filter:{datetime_geq:$s,datetime_leq:$e,scriptName:\"despacho\"},orderBy:[datetimeMinute_ASC]){sum{requests errors subrequests} dimensions{datetimeMinute status}}}}}", variables:{a:$a,s:$s,e:$e}}' |
             curl -s https://api.cloudflare.com/client/v4/graphql -H "Authorization: Bearer $T" -H 'Content-Type: application/json' --data @- |
-            jq -c '.data.viewer.accounts[0].workersInvocationsAdaptive[]? | [.dimensions.datetimeMinute, .dimensions.status, .sum.requests, .sum.subrequests]', .errors
+            jq -c '.data.viewer.accounts[0].workersInvocationsAdaptive[]? | [.dimensions.datetimeMinute, .dimensions.status, .sum.requests, .sum.subrequests]'
           echo '--- Durable Objects por estado'
           q 'query($a:String!,$s:Time!,$e:Time!){viewer{accounts(filter:{accountTag:$a}){durableObjectsInvocationsAdaptiveGroups(limit:50,filter:{datetime_geq:$s,datetime_leq:$e}){sum{requests errors} dimensions{status scriptName}}}}}' | jq .
           echo '--- Durable Objects por hora (errores)'
