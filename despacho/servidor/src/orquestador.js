@@ -13,6 +13,7 @@ import { validar } from '../../ia/lib/esquema.js';
 
 // Número de ejemplo que usa Meta en el botón "Probar" del webhook: no es una persona
 const PRUEBA_META = '16315551181';
+const ATRASO_MAX_MS = 15 * 60e3;
 
 export async function procesarEntrada(ctx, m) {
   if (m.canal === 'whatsapp' && String(m.wa_id) === PRUEBA_META) return { ignorado: 'prueba_de_meta' };
@@ -27,6 +28,13 @@ export async function procesarEntrada(ctx, m) {
   if (conv.state?.canal !== canal) await guardarEstado(ctx, conv, { canal });
   const [msg] = await ctx.db.insert('messages', { conversation_id: conv.id, wamid: m.canal === 'whatsapp' ? String(m.id_externo) : null,
     direction: 'in', type: m.tipo === 'button' ? 'interactive' : m.tipo, body: m.texto ?? m.boton_titulo ?? null, payload: sinMedia(m) });
+
+  // Mensaje atrasado (p.ej. WhatsApp lo reintentó horas después): se guarda, pero no se contesta fuera de contexto
+  if (m.enviado_at && Date.parse(ahoraIso(ctx)) - Date.parse(m.enviado_at) > ATRASO_MAX_MS) {
+    await ctx.db.update('webhook_events', { source: m.canal ?? 'sim', external_id: String(m.id_externo), kind: 'message' },
+      { processed_at: ahoraIso(ctx), error: `atrasado: escrito ${m.enviado_at}, no se respondió` });
+    return { atrasado: true };
+  }
 
   try {
     await despachar(ctx, conv, m, msg);

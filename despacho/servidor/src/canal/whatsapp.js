@@ -80,7 +80,8 @@ export function leerWebhook(body) {
     const v = c.value ?? {};
     const nombres = Object.fromEntries((v.contacts ?? []).map((x) => [x.wa_id, x.profile?.name]));
     for (const x of v.messages ?? []) {
-      const m = { canal: 'whatsapp', id_externo: x.id, wa_id: x.from, nombre: nombres[x.from] };
+      const m = { canal: 'whatsapp', id_externo: x.id, wa_id: x.from, nombre: nombres[x.from],
+        enviado_at: x.timestamp ? new Date(Number(x.timestamp) * 1000).toISOString() : undefined };   // cuándo lo escribió la persona
       let mediaId = null;
       switch (x.type) {
         case 'text': Object.assign(m, { tipo: 'text', texto: x.text?.body ?? '' }); break;

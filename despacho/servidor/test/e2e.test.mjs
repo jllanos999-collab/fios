@@ -504,6 +504,19 @@ t('21. tasa del dólar automática: mercado − RD$5, cada 6 h; si la fuente fal
   assert.equal(await tasa(), 59.5);
 });
 
+t('22. mensaje que llega con horas de atraso (reintento de WhatsApp): se guarda pero no se contesta', async () => {
+  const C = '18097770022';
+  await llega(C, { texto: 'Hola', enviado_at: new Date(Date.now() - 3 * 3600e3).toISOString() });
+  assert.equal((await bandeja(C)).length, 0);
+  const ev = await uno(`select processed_at, error from webhook_events where external_id = $1`, ['e2e-' + n]);
+  assert.ok(ev.processed_at);
+  assert.match(ev.error, /^atrasado/);
+  assert.ok(await uno(`select 1 from messages m join conversations c on c.id = m.conversation_id where c.wa_id = $1 and m.body = 'Hola'`, [C]));
+  guion('cliente', cli({ intent: 'greeting', reply: '¡Hola! ¿Qué te gustaría pedir?' }));
+  await llega(C, { texto: 'Hola otra vez', enviado_at: new Date().toISOString() });   // uno reciente sí se contesta
+  assert.equal((await bandeja(C)).length, 1);
+});
+
 t('12. no quedó guion sin usar ni errores de sistema', async () => {
   for (const [k, v] of Object.entries(cola)) assert.equal(v.length, 0, 'sobró guion de ' + k);
   const err = await db.pool.query(`select summary from incidents where kind = 'error_sistema'`);

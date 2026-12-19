@@ -1,7 +1,7 @@
 // Canal de WhatsApp sin red: forma de la plantilla y caída a plantilla fuera de la ventana de 24 h.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { crearCanalWhatsApp, variablePlantilla } from '../src/canal/whatsapp.js';
+import { crearCanalWhatsApp, leerWebhook, variablePlantilla } from '../src/canal/whatsapp.js';
 import { enviarAlarma } from '../src/alertas.js';
 
 function falsoFetch(responder) {
@@ -42,4 +42,9 @@ test('alarma: ventana abierta → mensaje libre; Meta lo rechaza por la ventana 
   await enviarAlarma(db(null), wa, '1849', inc, { ahora });                     // nunca escribió
   assert.deepEqual(enviados.map((x) => x.type), ['template', 'template']);
   assert.match(enviados[0].template.components[0].parameters[2].text, /queja/);
+});
+
+test('webhook: guarda cuándo escribió la persona (para descartar reintentos atrasados)', () => {
+  const { mensajes } = leerWebhook({ entry: [{ changes: [{ value: { messages: [{ id: 'w1', from: '1829', timestamp: '1766102400', type: 'text', text: { body: 'Hola' } }] } }] }] });
+  assert.equal(mensajes[0].m.enviado_at, '2025-12-19T00:00:00.000Z');
 });
