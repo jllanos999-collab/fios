@@ -66,3 +66,12 @@ En el traje: cuello de camisa con solapas en punta y borde azul, corbata lisa co
 verdad, bordes de las sisas sin dientes, "Fi.OS" y las tres marcas más grandes, banda azul y
 parche "Fi" más grande en las mangas, short con la misma tela que el top y ribete azul en
 las piernas y la cintura.
+
+**Referencia de cuerpo entero (v5).** Siguiendo la segunda imagen de referencia: sin short,
+con falda negra plisada (pliegues marcados, banda azul abajo, línea azul más arriba, marcas
+azules delante y una segunda capa debajo), medias negras hasta el muslo con banda azul y
+logo "Fi", y botines negros con suela azul brillante, collar acolchado, cordones y placa
+"Fi" en el tobillo. Los audífonos se rediseñaron: copa redonda en la oreja con aro azul,
+módulo vertical al lado de la cabeza y bloque arriba, todos con "Fi". La vista `--cam cuerpo`
+ahora es vertical (usar `--res 1080x1620`), con una pierna en pose y el piso con anillos de
+luz.
