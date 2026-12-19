@@ -27,3 +27,25 @@ python3 tools/blender/fia2.py --shot selfie --expr closed --out fia.png
 ```
 
 Tomas: `busto`, `selfie`, `panel`, `cuerpo`. Expresiones: `happy`, `wink`, `closed`, `neutral`, `talk_a`, `talk_o`, `talk_e`, `talk_smile`.
+
+## Versión 4 (base anime profesional + diseño de Fia)
+
+`fia4.py` arma a Fia sobre una base anime hecha con VRoid y le pone todo su diseño:
+pelo corto azul tipo bob, ojos azules, rubor, top negro sin mangas con cuello y ribetes
+azules, corbata azul con "Fi", "Fi.OS" en el pecho, mangas sueltas acampanadas,
+audífonos hexagonales con micrófono, pose de selfie con guiño y el fondo de la app.
+
+```
+python3 fia4.py --out fia4.png --res 1080x1080 --samples 64 --cam selfie
+python3 fia4.py --out cara.png --cam cara          # primer plano de la cara
+python3 fia4.py --out mano.png --cam b:J_Bip_L_Hand:1.2   # revisar un detalle (hueso)
+```
+
+Opciones: `--expr wink|happy|talk`, `--nopose` (pose en T), `--nobg`, `--blend archivo.blend`.
+
+**Modelo base.** `VRM1_Constraint_Twist_Sample` de pixiv (repositorio three-vrm). Sus
+metadatos VRM 1.0 permiten: uso para todos, uso comercial, modificar y redistribuir, sin
+obligación de dar crédito (licencia VRM 1.0, https://vrm.dev/licenses/1.0/). El script lo
+descarga solo la primera vez en `tools/blender/base/` (esa carpeta no se sube a git).
+La base trae caras listas (guiño, sonrisa, vocales A/I/U/E/O), útiles para mover la boca
+cuando haya voz.

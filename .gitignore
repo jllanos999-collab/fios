@@ -3,3 +3,4 @@ tools/video/fr_*/
 tools/video/dbg_*.png
 tools/blender/tex/
 __pycache__/
+tools/blender/base/
