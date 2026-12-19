@@ -110,5 +110,10 @@ ffmpeg -framerate 12 -pattern_type glob -i 'cuadros/f*.png' -r 24 -c:v libx264 -
 
 `--step 2` hace un cuadro de cada dos (12 por segundo, como en el anime) y el video sale a 24.
 `--fast` apaga el trazado de rayos. `--frames 13,49,121` hace solo esos cuadros para revisar
-poses, y `--start`/`--end` permiten repartir el trabajo entre varios procesos. Los cuadros que ya
-existen se saltan, así que se puede seguir donde se quedó.
+poses, y `--start`/`--end` permiten hacer el trabajo por tandas. Los cuadros que ya existen se
+saltan, así que se puede seguir donde se quedó.
+
+Ojo con la memoria: cada cuadro deja unos 250 MB ocupados dentro de Blender (se ve en `RSS_MB`
+de cada línea `FRAME`). Con 16 GB conviene un solo proceso a la vez y tandas de unos 12 cuadros
+(por ejemplo `--start 1 --end 23 --step 2`, luego `--start 25 --end 47 --step 2`...), lanzando un
+proceso nuevo por tanda. A 540x960 con 3 muestras cada cuadro tarda unos 20 segundos.

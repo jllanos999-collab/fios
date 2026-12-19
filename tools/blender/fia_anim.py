@@ -289,6 +289,12 @@ def camera_at(cam, t):
     cam.location = loc; cam.rotation_euler = (tgt - loc).to_track_quat('-Z', 'Y').to_euler()
     cam.data.dof.focus_distance = (A.W((0, -0.05, 1.35)) - loc).length
 
+def rss_mb():
+    try:
+        for ln in open('/proc/self/status'):
+            if ln.startswith('VmRSS'): return int(ln.split()[1]) // 1024
+    except OSError: return -1
+
 def main():
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]
     ap = argparse.ArgumentParser(); ap.add_argument('--out', default='/tmp/fia_anim'); ap.add_argument('--res', default='720x1280')
@@ -328,7 +334,7 @@ def main():
         t = (f - 1) / FPS
         apply(t, lib, face); camera_at(cam, t)
         sc.render.filepath = path
-        bpy.ops.render.render(write_still=True); print('FRAME', f, flush=True)
+        bpy.ops.render.render(write_still=True); print('FRAME', f, 'RSS_MB', rss_mb(), flush=True)
 
 if __name__ == '__main__':
     main()
