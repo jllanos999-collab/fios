@@ -33,7 +33,7 @@ const ERRORES = {
   TARIFF_ONLY_OWNER: 'Solo el dueño puede cambiar la tarifa.', FX_RATE_OUT_OF_RANGE: 'Esa tasa no parece real (30–150).',
   MERCHANT_OVERPAY: 'Ese pago supera lo que se le debe al comercio.', ORDER_BAD_TRANSITION: 'Ese cambio de estado no está permitido.',
   RIDER_HAS_ACTIVE_ORDERS: 'El repartidor tiene pedidos activos.', SETTLE_NEEDS_ACTOR: 'Falta el responsable.', no_autorizado: 'Sesión vencida.',
-  ONLY_OWNER: 'Solo el dueño puede cambiar esto.', BAD_PHONE: 'Hay un número que no parece válido (ej.: 809-555-1234).',
+  ONLY_OWNER: 'Solo el dueño puede cambiar esto.', FX_ONLY_OWNER: 'Solo el dueño cambia la tasa.', FX_BAD_DISCOUNT: 'El descuento debe estar entre 0 y 20 pesos.', BAD_PHONE: 'Hay un número que no parece válido (ej.: 809-555-1234).',
   ZONE_ONLY_OWNER: 'Solo el dueño puede cambiar la zona.', ZONE_BAD_CENTER: 'El centro no parece estar en RD.', ZONE_BAD_RADIUS: 'Radio entre 0.5 y 80 km.',
   APPROVAL_ONLY_OWNER: 'Solo el dueño aprueba envíos.', APPROVAL_NOT_PENDING: 'Ese envío ya no espera aprobación.', APPROVAL_NEEDS_DESTINATION: 'Falta a dónde lleva el paquete el repartidor.',
   BAD_WA_ID: 'Ese número no es válido (ej. 18095551234).', WA_ID_IS_RIDER: 'Ese número es de un repartidor.', BAD_PARTNER: 'Falta el nombre del socio.',
@@ -536,6 +536,7 @@ ACC['pagar-comercio'] = ({ id, n, cur, m }) => dialogo(h`<form class="form"><h2 
 VISTAS.ajustes = async () => {
   const [a, cs, encs] = await Promise.all([GET('/api/ajustes'), GET('/api/comercios'), GET('/api/ajustes/encargados')]);
   const extra = (a.ajustes ?? []).find((x) => x.key === 'alert_extra')?.value ?? [];
+  const pt = a.politica_tasa ?? {};
   const t = a.tarifa ?? {};
   const z = (a.ajustes ?? []).find((x) => x.key === 'service_area')?.value ?? {};
   const rd = (x) => (x == null ? '' : (Number(x) / 100).toFixed(2));
@@ -570,8 +571,14 @@ VISTAS.ajustes = async () => {
         <button type="button" class="chico" data-acc="probar-zona">Probar</button><span id="z-res"></span></div>
     </form>
     <div class="lista" style="align-content:start">
-      <form class="tarjeta form" id="f-tasa"><h2 class="ancho">Tasa del día</h2>
-        <label class="ancho">1 US$ = RD$ <input name="tasa" inputmode="decimal" value="${a.tasa ?? ''}" required></label>
+      <form class="tarjeta form" id="f-tasa"><h2 class="ancho">Tasa del dólar</h2>
+        <p class="ancho" style="margin:0"><strong class="num">1 US$ = RD$${a.tasa ?? '—'}</strong>
+          ${pt.mercado ? crudo(h`<span class="sutil"> · mercado RD$${pt.mercado} (${fechaHora(pt.mercado_at)})</span>`) : ''}</p>
+        ${pt.error ? crudo(h`<p class="ancho" style="margin:0">⚠ ${pt.error}; se mantiene la tasa anterior.</p>`) : ''}
+        <label class="ancho fila" style="display:flex"><input type="radio" name="modo" value="auto" style="width:auto" ${pt.modo !== 'manual' ? 'checked' : ''}>
+          Automática: mercado menos RD$ <input name="descuento" inputmode="decimal" value="${pt.descuento ?? 5}" style="width:5rem"> (cada 6 h)</label>
+        <label class="ancho fila" style="display:flex"><input type="radio" name="modo" value="manual" style="width:auto" ${pt.modo === 'manual' ? 'checked' : ''}>
+          Fija a mano: RD$ <input name="tasa" inputmode="decimal" value="${a.tasa ?? ''}" style="width:6rem"></label>
         <p class="ancho sutil" style="margin:0">Cada pedido congela la tasa al mostrar el resumen al cliente.</p>
         <div class="acciones ancho"><button class="primario">Guardar tasa</button></div></form>
       <form class="tarjeta form" id="f-comision"><h2 class="ancho">Comisión del repartidor</h2>
@@ -595,7 +602,9 @@ VISTAS.ajustes.despues = () => {
       min_minor: v.min ? aMinor(v.min) : 0, max_km: Number(v.max_km), road_factor: Number(v.road_factor), round_to_minor: aMinor(v.round_to) }), 'Tarifa guardada'); recargar(); };
   $('#f-zona').onsubmit = async (e) => { e.preventDefault(); const v = Object.fromEntries(new FormData(e.target));
     await intentar(() => POST('/api/ajustes/zona', { nombre: v.nombre, lat: Number(v.lat), lng: Number(v.lng), radio_km: Number(v.radio_km), dentro: v.dentro, fuera: v.fuera }), 'Zona guardada'); recargar(); };
-  $('#f-tasa').onsubmit = async (e) => { e.preventDefault(); await intentar(() => POST('/api/ajustes/tasa', { tasa: Number(e.target.tasa.value) }), 'Tasa guardada'); recargar(); };
+  $('#f-tasa').onsubmit = async (e) => { e.preventDefault(); const f = e.target;
+    const cuerpo = f.modo.value === 'auto' ? { modo: 'auto', descuento: Number(f.descuento.value) } : { modo: 'manual', tasa: Number(f.tasa.value) };
+    await intentar(() => POST('/api/ajustes/tasa', cuerpo), 'Tasa guardada'); recargar(); };
   $('#f-encargados').onsubmit = async (e) => { e.preventDefault();
     const encargados = e.target.lista.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [n, ...r] = l.split(','); return { wa_id: n.trim(), nombre: r.join(',').trim() }; });
     await intentar(() => POST('/api/ajustes/encargados', { encargados }), 'Encargados guardados'); recargar(); };

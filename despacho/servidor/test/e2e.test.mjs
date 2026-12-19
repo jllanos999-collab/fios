@@ -10,6 +10,7 @@ import { alTemporizador } from '../src/despacho.js';
 import { enviarResumenAprobado } from '../src/cliente.js';
 import { crearAlertador } from '../src/alertas.js';
 import { barrido } from '../src/barrido.js';
+import { actualizarTasa, guardarPolitica } from '../src/tasa.js';
 
 const ANA = '18095550001', BETO = '18095550002';
 const NOMBRE = { [ANA]: 'Ana', [BETO]: 'Beto' };
@@ -48,10 +49,11 @@ const pedidoDe = (wa) => uno(`select o.* from orders o join customers c on c.id 
 const riderPorWa = (wa) => uno('select * from riders where wa_id = $1', [wa]);
 
 let disponible = true;
+let mercado = 64.5;   // precio de mercado simulado: 64.50 − 5 = 59.50, la tasa de la semilla
 test.before(async () => {
   try { await prepararDb('despacho_e2e'); } catch (e) { disponible = false; console.log('sin Postgres local, se salta:', e.message); return; }
   db = crearDbPg({ ...(await import('../dev/preparar-db.mjs')).configPg('despacho_e2e') });
-  ctx = { db, llm, canal: crearCanalSim(db), programar: async (orderId, ms) => { timers.push({ orderId, ms }); } };
+  ctx = { db, llm, canal: crearCanalSim(db), programar: async (orderId, ms) => { timers.push({ orderId, ms }); }, precioMercado: async () => mercado };
 });
 test.after(async () => { if (db) await db.cerrar(); });
 const t = (nombre, fn) => test(nombre, async (tt) => { if (!disponible) return tt.skip('sin Postgres'); await fn(); });
@@ -480,6 +482,26 @@ t('20. pregunta por el menú y la IA contesta sin buscar → el sistema busca po
   assert.equal(ms.length, 1);
   assert.doesNotMatch(ms[0].texto, /No tenemos/);
   assert.match(ms[0].texto, /1\/4 pollo con tostones — RD\$350\.00/);
+});
+
+t('21. tasa del dólar automática: mercado − RD$5, cada 6 h; si la fuente falla se queda la anterior; manual no se toca', async () => {
+  const tasa = async () => Number((await uno('select usd_to_dop from fx_rates order by effective_from desc, id desc limit 1')).usd_to_dop);
+  await db.pool.query(`delete from settings where key = 'fx_policy'`);
+  mercado = 66.25;
+  assert.deepEqual(await actualizarTasa(ctx), { mercado: 66.25, tasa: 61.25 });
+  assert.equal(await tasa(), 61.25);
+  mercado = 70;
+  assert.equal((await actualizarTasa(ctx)).omitido, 'reciente', 'no vuelve a consultar antes de 6 h');
+  mercado = null;
+  assert.equal((await actualizarTasa(ctx, { forzar: true })).error, 'sin_mercado');
+  assert.equal(await tasa(), 61.25, 'si la fuente falla, se queda la anterior');
+  await guardarPolitica(db, { modo: 'manual' }, new Date().toISOString());
+  mercado = 70;
+  assert.equal((await actualizarTasa(ctx, { forzar: true })).omitido, 'manual');
+  await guardarPolitica(db, { modo: 'auto', descuento: 5 }, new Date().toISOString());
+  mercado = 64.5;
+  await actualizarTasa(ctx, { forzar: true });
+  assert.equal(await tasa(), 59.5);
 });
 
 t('12. no quedó guion sin usar ni errores de sistema', async () => {

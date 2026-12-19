@@ -7,6 +7,7 @@ import { enviar, ahoraIso } from './base.js';
 import { iniciarDespacho } from './despacho.js';
 import { enviarResumenAprobado } from './cliente.js';
 import { cerrarAtencion, encargados, reconocerAtencion } from './alertas.js';
+import { actualizarTasa, guardarPolitica, politicaTasa } from './tasa.js';
 
 const json = (data, status = 200, cors = {}) => new Response(JSON.stringify(data), {
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors } });
@@ -236,7 +237,7 @@ async function ruta(ctx, admin, metodo, p, q, b) {
       const d = await db.rpc('fn_dashboard');
       const tarifas = await db.select('delivery_tariffs', { order: 'effective_from.desc', limit: 10 });
       const ajustes = await db.select('settings');
-      return { tasa: d.tasa, comision_bps: d.comision_bps, tarifa: d.tarifa, historial_tarifas: tarifas, ajustes };
+      return { tasa: d.tasa, politica_tasa: await politicaTasa(db), comision_bps: d.comision_bps, tarifa: d.tarifa, historial_tarifas: tarifas, ajustes };
     }
     case 'POST api/ajustes/tarifa':
       return { id: await db.rpc('fn_set_delivery_tariff', { p_actor: admin.user_id, p_category: b.category_id ?? null, p_currency: MONEDA(b.currency ?? 'DOP'),
@@ -254,8 +255,17 @@ async function ruta(ctx, admin, metodo, p, q, b) {
     }
     case 'POST api/ajustes/zona/probar':
       return db.rpc('fn_zone_check', { p_lat: Number(b.lat), p_lng: Number(b.lng) });
-    case 'POST api/ajustes/tasa':
-      return { id: await db.rpc('fn_set_fx_rate', { p_actor: admin.user_id, p_rate: Number(b.tasa), p_note: b.note ?? null }) };
+    case 'POST api/ajustes/tasa': {   // { modo: 'auto', descuento } o { modo: 'manual', tasa }
+      if (admin.role !== 'owner') throw new Error('FX_ONLY_OWNER');
+      if ((b.modo ?? 'manual') === 'auto') {
+        const descuento = Number(b.descuento ?? 5);
+        if (!(descuento >= 0 && descuento <= 20)) throw new Error('FX_BAD_DISCOUNT');
+        await guardarPolitica(db, { modo: 'auto', descuento }, ahoraIso(ctx));
+        return { politica: await politicaTasa(db), ...(await actualizarTasa(ctx, { forzar: true })) };
+      }
+      const id = await db.rpc('fn_set_fx_rate', { p_actor: admin.user_id, p_rate: Number(b.tasa), p_note: b.note ?? 'manual' });
+      return { id, politica: await guardarPolitica(db, { modo: 'manual' }, ahoraIso(ctx)) };
+    }
     case 'POST api/ajustes/comision':
       return { id: await db.rpc('fn_set_commission', { p_actor: admin.user_id, p_bps: entero(b.bps, 'bps'), p_note: b.note ?? null }) };
 
