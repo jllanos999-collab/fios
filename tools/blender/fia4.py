@@ -43,7 +43,8 @@ def get_base():
 
 # ------------------------------------------------------------------ materiales anime (toon suave)
 def toon(name, img=None, col=None, shade=(0.82, 0.72, 0.85), recolor=None, rim=(0.25, 0.55, 1.0), rim_s=0.35,
-         lo=0.04, hi=0.5, emit=None, emit_s=0.0, spec=None, light_mix=0.35, gloss=0.0, tint=None):
+         lo=0.04, hi=0.5, emit=None, emit_s=0.0, spec=None, light_mix=0.35, gloss=0.0, tint=None,
+         ao=0.0, ao_dist=0.12, ao_col=(0.35, 0.42, 0.75), hair_spec=0.0):
     """Color = textura (o color) con sombra suave tipo anime, luz de borde azul y un poco del color de las luces."""
     m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree; N = nt.nodes; L = nt.links; N.clear()
     out = N.new('ShaderNodeOutputMaterial')
@@ -93,6 +94,29 @@ def toon(name, img=None, col=None, shade=(0.82, 0.72, 0.85), recolor=None, rim=(
         sl = N.new('ShaderNodeMath'); sl.operation = 'MULTIPLY'; L.new(sf.outputs[0], sl.inputs[0]); L.new(st.outputs['Result'], sl.inputs[1])
         L.new(sl.outputs[0], sp.inputs['Factor']); L.new(col_out, sp.inputs['A']); sp.inputs['B'].default_value = hexc('#bfe8ff')
         col_out = sp.outputs['Result']
+    if ao:   # oclusión ambiental: oscurece los huecos (entre mechones, bajo el cuello, pliegues)
+        an = N.new('ShaderNodeAmbientOcclusion'); an.inputs['Distance'].default_value = ao_dist; an.samples = 8
+        af = N.new('ShaderNodeMath'); af.operation = 'POWER'; af.inputs[1].default_value = 1.0
+        L.new(an.outputs['AO'], af.inputs[0])
+        am = N.new('ShaderNodeMix'); am.data_type = 'RGBA'; am.blend_type = 'MULTIPLY'
+        inv = N.new('ShaderNodeMath'); inv.operation = 'SUBTRACT'; inv.inputs[0].default_value = 1.0; L.new(af.outputs[0], inv.inputs[1])
+        k = N.new('ShaderNodeMath'); k.operation = 'MULTIPLY'; k.inputs[1].default_value = ao; L.new(inv.outputs[0], k.inputs[0])
+        L.new(k.outputs[0], am.inputs['Factor']); L.new(col_out, am.inputs['A']); am.inputs['B'].default_value = (*ao_col, 1)
+        col_out = am.outputs['Result']
+    if hair_spec and img is not None:   # brillo de luz sobre el pelo, cortado en mechones (como en el anime 3D)
+        gl = N.new('ShaderNodeBsdfGlossy'); gl.inputs['Roughness'].default_value = 0.32
+        g2 = N.new('ShaderNodeShaderToRGB'); L.new(gl.outputs[0], g2.inputs[0])
+        gb = N.new('ShaderNodeRGBToBW'); L.new(g2.outputs['Color'], gb.inputs[0])
+        gm = N.new('ShaderNodeMapRange'); gm.interpolation_type = 'SMOOTHSTEP'
+        gm.inputs['From Min'].default_value = 0.08; gm.inputs['From Max'].default_value = 0.4; L.new(gb.outputs[0], gm.inputs['Value'])
+        tb = N.new('ShaderNodeRGBToBW'); L.new(t.outputs['Color'], tb.inputs[0])
+        tm = N.new('ShaderNodeMapRange'); tm.inputs['From Min'].default_value = 0.06; tm.inputs['From Max'].default_value = 0.14
+        L.new(tb.outputs[0], tm.inputs['Value'])
+        mu = N.new('ShaderNodeMath'); mu.operation = 'MULTIPLY'; L.new(gm.outputs['Result'], mu.inputs[0]); L.new(tm.outputs['Result'], mu.inputs[1])
+        mu2 = N.new('ShaderNodeMath'); mu2.operation = 'MULTIPLY'; mu2.inputs[1].default_value = hair_spec; L.new(mu.outputs[0], mu2.inputs[0])
+        hs = N.new('ShaderNodeMix'); hs.data_type = 'RGBA'; hs.blend_type = 'SCREEN'
+        L.new(mu2.outputs[0], hs.inputs['Factor']); L.new(col_out, hs.inputs['A']); hs.inputs['B'].default_value = hexc('#d9f4ff')
+        col_out = hs.outputs['Result']
     if tint:
         tn = N.new('ShaderNodeMix'); tn.data_type = 'RGBA'; tn.blend_type = 'MULTIPLY'; tn.inputs['Factor'].default_value = 1.0
         L.new(col_out, tn.inputs['A']); tn.inputs['B'].default_value = (*tint, 1); col_out = tn.outputs['Result']
@@ -142,12 +166,14 @@ def uv_at(obj, mat_name, p):
 
 def materials(objs):
     body, face, hair = objs['Body'], objs['Face'], objs['Hair']
-    skin_sh = (0.93, 0.70, 0.74)
+    skin_sh = (0.94, 0.72, 0.72)
+    skin_t = (0.94, 0.83, 0.79)
     new = {}
     def rep(o, old, m):
         for i, s in enumerate(o.material_slots):
             if s.material and s.material.name == old: o.material_slots[i].material = m
-    blue_hair = (0.2, 0.43, [(0.0, '#1a5fe0'), (0.4, '#2f97ff'), (0.8, '#62c1ff'), (1.0, '#b5e6ff')])
+    # (rangos en valores lineales: la textura llega al shader ya convertida desde sRGB)
+    blue_hair = (0.045, 0.15, [(0.0, '#0a56a6'), (0.35, '#1886e4'), (0.7, '#2aa0f6'), (1.0, '#62c2ff')])
     for o in (body, face, hair):
         for s in o.material_slots:
             m = s.material
@@ -155,19 +181,22 @@ def materials(objs):
             img = tex_of(m); n = m.name
             if n.startswith('Hair_00'):
                 spe = bpy.data.images.get('Hair_00_spe')
-                nm = toon('fia_hair', img, shade=(0.68, 0.76, 1.0), recolor=blue_hair, rim=(0.35, 0.7, 1.0), rim_s=0.5, spec=spe, lo=-0.06, hi=0.3)
+                nm = toon('fia_hair', img, shade=(0.52, 0.7, 0.92), recolor=blue_hair, rim=(0.4, 0.8, 1.0), rim_s=0.55, spec=None, lo=-0.1, hi=0.35, light_mix=0.08,
+                          ao=0.45, ao_dist=0.14, ao_col=(0.3, 0.6, 0.9), hair_spec=0.5)
             elif n.startswith('HairBack'):
-                nm = toon('fia_hairback', img, shade=(0.55, 0.62, 0.9), recolor=(0.24, 0.34, blue_hair[2]), rim_s=0.4)
+                nm = toon('fia_hairback', img, shade=(0.6, 0.7, 0.95), recolor=(0.047, 0.095, blue_hair[2]), rim_s=0.4, ao=0.6, ao_dist=0.18)
             elif n.startswith('EyeIris'):
-                nm = toon('fia_iris', img, shade=(1, 1, 1), recolor=(0.0, 0.6, [(0.0, '#06123f'), (0.12, '#0e3a9e'), (0.4, '#2a7ff0'), (0.7, '#62bdff'), (1.0, '#dff4ff')]),
+                nm = toon('fia_iris', img, shade=(1, 1, 1), recolor=(0.0, 0.32, [(0.0, '#06123f'), (0.12, '#0e3a9e'), (0.4, '#2a7ff0'), (0.7, '#62bdff'), (1.0, '#dff4ff')]),
                           rim_s=0.0, lo=-1, hi=-0.5, light_mix=0.0)
             elif n.startswith(('EyeWhite', 'EyeHighlight', 'FaceEyeline', 'FaceBrow', 'FaceMouth')):
                 sh = (0.9, 0.86, 0.92) if 'Mouth' in n else (1, 1, 1)
                 nm = toon('fia_' + n, img, shade=sh, rim_s=0.0, lo=-1, hi=-0.5, light_mix=0.1)
             elif n.startswith('Face_00'):
-                nm = toon('fia_face', img, shade=skin_sh, rim=(0.3, 0.55, 1.0), rim_s=0.18, lo=0.02, hi=0.42, light_mix=0.25, tint=(0.97, 0.9, 0.86))
+                nm = toon('fia_face', img, shade=skin_sh, rim=(0.3, 0.55, 1.0), rim_s=0.16, lo=-0.02, hi=0.6, light_mix=0.2, tint=skin_t,
+                          ao=0.35, ao_dist=0.1, ao_col=(0.85, 0.55, 0.6))
             elif n.startswith('Body_00'):
-                nm = toon('fia_skin', img, shade=skin_sh, rim=(0.3, 0.55, 1.0), rim_s=0.3, lo=0.02, hi=0.42, light_mix=0.25, tint=(0.97, 0.9, 0.86))
+                nm = toon('fia_skin', img, shade=skin_sh, rim=(0.3, 0.6, 1.0), rim_s=0.35, lo=-0.02, hi=0.6, light_mix=0.2, tint=skin_t,
+                          ao=0.45, ao_dist=0.12, ao_col=(0.8, 0.5, 0.58))
             elif n.startswith('Bottoms'):
                 nm = toon('fia_bottoms', None, col='#101522', shade=(0.6, 0.65, 0.85), rim_s=0.4)
             elif n.startswith('Shoes'):
@@ -184,14 +213,16 @@ def materials(objs):
         pts = [uv_at(face, 'fia_face', Vector((sx * 0.047, -0.08, 1.413))) for sx in (-1, 1)]
         if all(p is not None for p in pts): paint_blush(fimg, face, [(p.x, 1 - p.y) for p in pts] if False else [(p.x, p.y) for p in pts])
     M = {}
-    M['skin'] = toon('fia_skinflat', None, col='#fbe6da', shade=skin_sh, rim=(0.3, 0.55, 1.0), rim_s=0.3, lo=0.02, hi=0.42, light_mix=0.25, tint=(0.97, 0.9, 0.86))
-    M['cloth'] = toon('fia_cloth', None, col='#141a27', shade=(0.55, 0.6, 0.8), rim=(0.2, 0.5, 1.0), rim_s=0.55, lo=0.03, hi=0.5, gloss=0.3)
-    M['cloth2'] = toon('fia_cloth2', None, col='#1b2232', shade=(0.55, 0.6, 0.8), rim=(0.2, 0.5, 1.0), rim_s=0.5, gloss=0.5)
-    M['tie'] = toon('fia_tie', None, col='#1f7cf2', shade=(0.55, 0.62, 0.9), rim=(0.4, 0.75, 1.0), rim_s=0.45, gloss=0.4)
+    M['skin'] = toon('fia_skinflat', None, col='#fbe6da', shade=skin_sh, rim=(0.3, 0.55, 1.0), rim_s=0.3, lo=-0.02, hi=0.6, light_mix=0.2, tint=skin_t)
+    M['cloth'] = toon('fia_cloth', None, col='#1a2132', shade=(0.5, 0.56, 0.78), rim=(0.25, 0.55, 1.0), rim_s=0.6, lo=0.0, hi=0.65, gloss=0.35,
+                      ao=0.6, ao_dist=0.15, ao_col=(0.3, 0.35, 0.55))
+    M['cloth2'] = toon('fia_cloth2', None, col='#1d2536', shade=(0.55, 0.6, 0.8), rim=(0.25, 0.55, 1.0), rim_s=0.5, gloss=0.5, ao=0.5)
+    M['tie'] = toon('fia_tie', None, col='#2189ea', shade=(0.5, 0.62, 0.9), rim=(0.45, 0.8, 1.0), rim_s=0.45, gloss=0.4, lo=0.0, hi=0.65, ao=0.5)
     M['trim'] = glowm('fia_trim', '#2a8cff', 3.2)
     M['white'] = toon('fia_white', None, col='#f4f8ff', shade=(0.8, 0.85, 0.95), rim_s=0.0, emit='#ffffff', emit_s=0.5)
     M['dark'] = toon('fia_dark', None, col='#0d1018', shade=(0.6, 0.65, 0.8), rim=(0.3, 0.6, 1.0), rim_s=0.5, gloss=0.6)
     M['glow'] = glowm('fia_glow', '#36a3ff', 5.0)
+    M['hairflat'] = toon('fia_hairflat', None, col='#2296f0', shade=(0.52, 0.7, 0.92), rim=(0.4, 0.8, 1.0), rim_s=0.5, lo=-0.1, hi=0.35, light_mix=0.08)
     if os.environ.get('FIA_DEBUG'):
         M['skin'] = glowm('dbg_red', '#ff2020', 1.0); M['cloth'] = glowm('dbg_green', '#20ff40', 1.0)
     M['led'] = glowm('fia_led', '#7fd0ff', 8.0)
@@ -238,19 +269,54 @@ def delete_material_faces(o, names):
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index in idx], context='FACES')
     bm.to_mesh(me); bm.free()
 
-def bob_hair(o, z0=1.46, zend=1.36, zlow=1.03, flare=0.2):
-    """Convierte el pelo largo en un bob: sube las puntas hasta la mandíbula y las abre un poco hacia fuera."""
-    me = o.data; k = (z0 - zend) / (z0 - zlow); c = Vector((0.0, 0.012))
+def bob_hair(o, z0=1.465, zend=1.352, flare=0.3, p=2.1, spread=0.5):
+    """Convierte el pelo largo en un bob: cada mechón se acorta hasta la mandíbula, con más
+    compresión arriba (queda bajo las otras capas) y menos en la punta, para que las puntas
+    sigan afiladas. Largos un poco distintos para que se vean capas, y puntas hacia fuera."""
+    me = o.data; bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table()
+    seen = set(); comps = []
+    for v in bm.verts:
+        if v.index in seen: continue
+        st = [v]; seen.add(v.index); comp = []
+        while st:
+            x = st.pop(); comp.append(x.index)
+            for e in x.link_edges:
+                w = e.other_vert(x)
+                if w.index not in seen: seen.add(w.index); st.append(w)
+        comps.append(comp)
+    bm.free()
+    c = Vector((0.0, 0.012))
+    for comp in comps:
+        vs = [me.vertices[k] for k in comp]
+        zmin = min(v.co.z for v in vs)
+        if zmin >= z0: continue
+        tip = min(vs, key=lambda v: v.co.z).co
+        jit = 0.011 * math.sin(41 * tip.x + 29 * tip.y + 1.3) + 0.006 * math.sin(97 * tip.x - 63 * tip.y)
+        front = tip.y < -0.02
+        end = zend + jit + (0.004 if front else 0.0)
+        L = z0 - zmin; Ln = max(0.02, z0 - end)
+        ref = [v.co for v in vs if abs(v.co.z - z0) < 0.012] or [tip]
+        x0 = sum(q.x for q in ref) / len(ref); y0 = sum(q.y for q in ref) / len(ref)
+        for v in vs:
+            if v.co.z >= z0: continue
+            t = (z0 - v.co.z) / L
+            v.co.z = z0 - Ln * t ** p
+            # el mechón ya no cae sobre los hombros: se abre menos hacia los lados
+            v.co.x = x0 + (v.co.x - x0) * spread; v.co.y = y0 + (v.co.y - y0) * spread
+            xy = Vector((v.co.x, v.co.y)) - c
+            f = 1 + flare * t ** 2
+            if xy.y < 0: f = 1 + (f - 1) * (0.5 + 0.5 * abs(xy.x) / max(1e-6, xy.length))
+            xy *= f; v.co.x, v.co.y = c.x + xy.x, c.y + xy.y
+    # más volumen: inflar el pelo desde el centro de la cabeza (menos por delante, para no tapar la cara)
+    hc = Vector((0.0, 0.015, 1.47))
     for v in me.vertices:
-        z = v.co.z
-        if z >= z0: continue
-        d = (z0 - z) / (z0 - zlow)
-        v.co.z = z0 - (z0 - z) * k
-        xy = Vector((v.co.x, v.co.y)) - c
-        f = 1 + flare * d ** 1.5
-        # hacia el frente no abrimos tanto (para no tapar la cara)
-        if xy.y < 0: f = 1 + (f - 1) * (0.55 + 0.45 * abs(xy.x) / max(1e-6, xy.length))
-        xy *= f; v.co.x, v.co.y = c.x + xy.x, c.y + xy.y
+        d = v.co - hc
+        if d.length < 1e-6: continue
+        front = max(0.0, -d.normalized().y)
+        side = 1.0 - front
+        low = min(1.0, max(0.0, (1.5 - v.co.z) / 0.12))      # más volumen a la altura de las mejillas
+        k = 1.0 + (0.04 * side + 0.012 * front + 0.05 * side * low) * (1.0 if v.co.z < 1.56 else max(0.3, 1 - (v.co.z - 1.56) / 0.06))
+        v.co = hc + d * k
     me.update()
 
 def import_base():
@@ -559,10 +625,12 @@ def sleeve(body, sx, M):
     sl = [p for p in arm_pts if abs(p.x * sx - xp) < 0.012]
     ztop = max(p.z for p in sl) if sl else 1.3
     pt = Vector((xp * sx, 0.012, ztop + 0.009))
-    patch = F.box('fia_patch', pt, (0.016, 0.014, 0.0015), M['dark'], bev=0)
     bone = 'J_Bip_%s_UpperArm' % ('L' if sx > 0 else 'R')
+    patch = F.box('fia_patch', pt, (0.03, 0.026, 0.0015), M['dark'], bev=0)
     P.append(bone_parent(patch, bone))
-    t = F.text('fia_patchfi', 'Fi', pt + Vector((0, 0, 0.002)), 0.016, M['white'], rot=(0, 0, 0))
+    prim = F.box('fia_patchrim', pt + Vector((0, 0, -0.0004)), (0.033, 0.029, 0.0012), M['glow'], bev=0)
+    P.append(bone_parent(prim, bone))
+    t = F.text('fia_patchfi', 'Fi', pt + Vector((0, 0, 0.0012)), 0.026, M['white'], rot=(0, 0, 0))
     t = F.to_mesh(t) if hasattr(F, 'to_mesh') else t
     P.append(bone_parent(t, bone))
     return P
@@ -573,30 +641,53 @@ def hexp(name, loc, r, d, mat, axis_x=True):
     b = o.modifiers.new('bev', 'BEVEL'); b.width = r * 0.12; b.segments = 3; b.limit_method = 'ANGLE'
     return o
 
+def hex_block(name, c, n, r, d, M, up=Vector((0, 0, 1)), logo=True):
+    """Bloque hexagonal negro con filo azul y logo Fi, con la cara mirando hacia n."""
+    n = Vector(n).normalized(); upv = (Vector(up) - Vector(up).project(n)).normalized(); xv = upv.cross(n)
+    Rm = Matrix((xv, upv, n)).transposed().to_4x4()
+    P = []
+    for nm_, rr, dd, off, mat in (('blk', r, d, 0.0, M['dark']), ('rim', r * 1.04, 0.003, d / 2, M['glow']), ('face', r * 0.86, 0.003, d / 2 + 0.0012, M['dark'])):
+        o = F.cyl(name + nm_, (0, 0, 0), rr, rr, dd, mat, seg=6, sub=0)
+        b = o.modifiers.new('bev', 'BEVEL'); b.width = rr * 0.1; b.segments = 3; b.limit_method = 'ANGLE'
+        o.matrix_world = Matrix.Translation(c + n * off) @ Rm @ Matrix.Rotation(math.radians(30), 4, 'Z'); P.append(o)
+    if logo:
+        t = F.text(name + 'fi', 'Fi', (0, 0, 0), r * 0.95, M['white'], rot=(0, 0, 0))
+        t.matrix_world = Matrix.Translation(c + n * (d / 2 + 0.0035)) @ Rm; P.append(t)
+    return P
+
 def headphones(M):
     P = []
     for sx in (-1, 1):
-        n0 = len(P)
-        cup = Vector((0.132 * sx, 0.012, 1.43))
-        P.append(hexp('hp_cup', cup, 0.034, 0.03, M['dark']))
-        P.append(hexp('hp_cuprim', cup + Vector((0.0155 * sx, 0, 0)), 0.035, 0.003, M['glow']))
-        P.append(hexp('hp_cupface', cup + Vector((0.017 * sx, 0, 0)), 0.029, 0.003, M['dark']))
-        for k, (dz, dy, r, tilt) in enumerate(((0.07, 0.004, 0.031, -14), (0.13, 0.018, 0.025, -26))):
-            c = cup + Vector((-(0.006 + 0.012 * k) * sx, dy, dz))
-            blk = hexp('hp_blk', c, r, 0.02, M['dark']); blk.rotation_euler = Euler((math.radians(tilt), math.pi / 2, 0)); P.append(blk)
-            rim = hexp('hp_rim', c + Vector((0.0105 * sx, 0, 0)), r * 1.03, 0.0025, M['glow']); rim.rotation_euler = blk.rotation_euler; P.append(rim)
-            fc = hexp('hp_face', c + Vector((0.012 * sx, 0, 0)), r * 0.86, 0.0025, M['dark']); fc.rotation_euler = blk.rotation_euler; P.append(fc)
-            t = F.text('hp_fi', 'Fi', c + Vector((0.0145 * sx, 0, -0.001)), r * 0.95, M['white'], rot=(math.pi / 2 + math.radians(tilt) * 0, 0, math.pi / 2 * sx))
-            P.append(t)
-        rot = Matrix.Translation(cup) @ Matrix.Rotation(math.radians(-32 * sx), 4, 'Z') @ Matrix.Translation(-cup)
-        upd()
-        for o in P[n0:]: o.matrix_world = rot @ o.matrix_world
-    band = [Vector((math.sin(a) * 0.13, 0.02, 1.47 + math.cos(a) * 0.16)) for a in [math.radians(-75 + i * 12.5) for i in range(13)]]
-    q = [Vector(p) for p in ((-0.13, -0.005, 1.415), (-0.115, -0.05, 1.388), (-0.085, -0.08, 1.373), (-0.05, -0.09, 1.37))]
+        # copa en la oreja (casi tapada por el pelo) con su logo de lado
+        cup = Vector((0.138 * sx, 0.01, 1.428))
+        P += hex_block('hp_cup', cup, (sx, -0.35, 0.0), 0.034, 0.032, M)
+        # bloque grande arriba, a los lados de la cabeza, con el logo mirando hacia delante
+        top = Vector((0.118 * sx, 0.004, 1.548))
+        P += hex_block('hp_top', top, (0.8 * sx, -0.52, 0.28), 0.038, 0.028, M)
+    q = [Vector(p) for p in ((-0.14, -0.005, 1.415), (-0.12, -0.05, 1.388), (-0.088, -0.08, 1.373), (-0.05, -0.09, 1.37))]
     P.append(tube_line('hp_mic', F2_smooth(q), 0.0026, M['dark'], closed=False))
     P.append(F.sphere('hp_mictip', (-0.046, -0.089, 1.37), (0.01, 0.006, 0.0065), M['dark'], sub=2))
     for dx in (-0.05, -0.043):
         P.append(F.sphere('hp_led', (dx, -0.0955, 1.3705), (0.0022, 0.001, 0.0022), M['led'], sub=0))
+    for o in P: bone_parent(o, 'J_Bip_C_Head')
+    return P
+
+def ribbon(name, pts, widths, mat, thick=0.0015):
+    """Cinta curva que se afina (para mechones sueltos)."""
+    bm = bmesh.new(); rows = []
+    for i, (p, w) in enumerate(zip(pts, widths)):
+        a = pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]
+        side = a.cross(Vector((0, -1, 0))).normalized()
+        rows.append((bm.verts.new(p - side * w / 2), bm.verts.new(p + side * w / 2)))
+    for A, B in zip(rows, rows[1:]): bm.faces.new((A[0], B[0], B[1], A[1]))
+    o = mesh_obj(name, bm); setmat(o, mat); o.modifiers.new('sol', 'SOLIDIFY').thickness = thick; smooth(o, 1); return o
+
+def ahoge(M):
+    P = []
+    for q, w in ((((0.0, 0.0, 1.6), (0.004, -0.012, 1.632), (0.022, -0.014, 1.652), (0.042, -0.004, 1.648), (0.052, 0.006, 1.636)), 0.011),
+                 (((0.006, 0.006, 1.6), (0.002, -0.004, 1.628), (-0.012, -0.006, 1.645), (-0.026, 0.002, 1.646)), 0.008)):
+        pts = F2_smooth([Vector(x) for x in q], 14); n = len(pts)
+        P.append(ribbon('ahoge', pts, [w * (1 - i / (n - 1)) ** 0.8 + 0.0004 for i in range(n)], M['hairflat']))
     for o in P: bone_parent(o, 'J_Bip_C_Head')
     return P
 
@@ -656,11 +747,21 @@ def pose_selfie():
     # el izquierdo junto a la mejilla, con el índice arriba (los demás dedos doblados)
     curl(1, ('Middle', 'Ring', 'Little'), (75, 85, 55)); curl(1, ('Index',), (0, 0, 0))
     aim('J_Bip_L_UpperArm', 'J_Bip_L_LowerArm', (0.42, -0.3, -0.86))
-    aim('J_Bip_L_LowerArm', 'J_Bip_L_Hand', (-0.27, -0.24, 0.93))
+    aim('J_Bip_L_LowerArm', 'J_Bip_L_Hand', (-0.25, -0.36, 0.9))
     aim('J_Bip_L_Hand', 'J_Bip_L_Middle1', (-0.12, -0.12, 0.98), hand_palm_local(1), (-0.55, -0.8, 0.0))
-    # pulgar doblado sobre los otros dedos
-    aim('J_Bip_L_Thumb1', 'J_Bip_L_Thumb2', (0.3, -0.75, 0.55))
-    aim('J_Bip_L_Thumb2', 'J_Bip_L_Thumb3', (0.75, -0.55, 0.3))
+    # pulgar doblado sobre los dedos encogidos (que solo quede arriba el índice)
+    upd(); pb = ARM.pose.bones
+    hnd = pb['J_Bip_L_Hand'].head; i1 = pb['J_Bip_L_Index1'].head; l1 = pb['J_Bip_L_Little1'].head
+    m1 = pb['J_Bip_L_Middle1'].head; m2 = pb['J_Bip_L_Middle2'].head; r2 = pb['J_Bip_L_Ring2'].head
+    pn = (m1 - hnd).cross(l1 - i1).normalized()
+    if pn.dot(pb['J_Bip_L_Middle3'].tail - m1) < 0: pn = -pn
+    target = (m2 + r2) / 2 + pn * 0.012
+    t1 = pb['J_Bip_L_Thumb1'].head
+    aim('J_Bip_L_Thumb1', 'J_Bip_L_Thumb2', (t1.lerp(target, 0.5) + pn * 0.01) - t1)
+    upd(); t2 = pb['J_Bip_L_Thumb2'].head
+    aim('J_Bip_L_Thumb2', 'J_Bip_L_Thumb3', target - t2)
+    upd(); t3 = pb['J_Bip_L_Thumb3'].head
+    local_rot('J_Bip_L_Thumb3', (0, 0, 1), 0)
     # cabeza ladeada y un poquito hacia la cámara
     local_rot('J_Bip_C_Head', (0, 1, 0), 11); local_rot('J_Bip_C_Head', (0, 0, 1), -5); local_rot('J_Bip_C_Head', (1, 0, 0), 4)
     local_rot('J_Bip_C_Neck', (0, 1, 0), 4)
@@ -687,7 +788,7 @@ def place_root():
 def build4(expr='wink', pose=True):
     objs = import_base()
     M = materials(objs)
-    parts = outfit(objs, M) + headphones(M)
+    parts = outfit(objs, M) + headphones(M) + ahoge(M)
     expression(objs['Face'], expr)
     if pose: pose_selfie()
     place_root()
@@ -703,10 +804,51 @@ def cameras(kind):
     elif kind == 'cuerpo':
         F2.camera(tuple(W((0.0, -2.6, 1.0))), tuple(W((0.0, 0, 0.95))), lens=40, focus=tuple(W((0.0, -0.05, 1.2))), fstop=4)
     else:
-        F2.camera(tuple(W((-0.06, -0.6, 1.40))), tuple(W((0.0, 0, 1.32))), lens=26, focus=tuple(W((0.0, -0.08, 1.43))), fstop=2.0)
+        F2.camera(tuple(W((-0.03, -0.5, 1.405))), tuple(W((0.01, 0, 1.335))), lens=26, focus=tuple(W((0.0, -0.08, 1.43))), fstop=1.4)
+
+def haze(name, y, col, a, emit_s):
+    """Capa de bruma azul entre Fia y el fondo: da el ambiente claro y brillante de la referencia."""
+    bm = bmesh.new(); bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=1)
+    o = mesh_obj(name, bm); o.location = (0, y, HZ); o.rotation_euler = (math.pi / 2, 0, 0); o.scale = (12, 7, 1)
+    m = bpy.data.materials.new(name); m.use_nodes = True; N = m.node_tree.nodes; L = m.node_tree.links; N.clear()
+    out = N.new('ShaderNodeOutputMaterial'); e = N.new('ShaderNodeEmission'); e.inputs['Color'].default_value = hexc(col)
+    e.inputs['Strength'].default_value = emit_s; t = N.new('ShaderNodeBsdfTransparent'); mx = N.new('ShaderNodeMixShader')
+    tc = N.new('ShaderNodeTexCoord'); sp = N.new('ShaderNodeSeparateXYZ'); L.new(tc.outputs['Generated'], sp.inputs[0])
+    cr = N.new('ShaderNodeValToRGB'); E = cr.color_ramp.elements; E[0].position = 0.0; E[0].color = (a * 1.6, a * 1.6, a * 1.6, 1)
+    E[1].position = 0.8; E[1].color = (a * 0.6, a * 0.6, a * 0.6, 1); L.new(sp.outputs['Y'], cr.inputs[0])
+    L.new(cr.outputs['Color'], mx.inputs[0]); L.new(t.outputs[0], mx.inputs[1]); L.new(e.outputs[0], mx.inputs[2]); L.new(mx.outputs[0], out.inputs[0])
+    m.surface_render_method = 'BLENDED'; setmat(o, m); return o
+
+def bg4():
+    F.backdrop('#2f66bf', '#0a2152'); b = bpy.data.objects['back']; b.location = (0, 7, HZ); b.scale = (18, 9, 1)
+    F.logo_panel((-2.25, 2.1, HZ + 0.55), 1.25, rot_z=22)
+    F.bubble((-2.3, 1.9, HZ - 0.95), ['¡Hola, Manuel!', '¿En qué puedo ayudarte hoy?'], rot_z=22, w=1.6, h=0.9)
+    F.ui_menu((2.35, 2.1, HZ - 0.15), rot_z=-22)
+    rnd = random.Random(11)
+    # paneles pequeños lejanos y luces desenfocadas
+    for i in range(10):
+        x = rnd.choice((-1, 1)) * rnd.uniform(1.6, 4.5); z = HZ + rnd.uniform(-2.2, 2.4)
+        F.panel('far%d' % i, (x, rnd.uniform(3.5, 5.5), z), rnd.uniform(0.4, 1.1), rnd.uniform(0.3, 0.9), rot=(math.pi / 2, 0, math.radians(-15 * (1 if x > 0 else -1))), fill='#123a86', a=0.45)
+    for i in range(55):
+        q = (rnd.uniform(-5, 5), rnd.uniform(2.5, 6.5), rnd.uniform(HZ - 3, HZ + 3)); r_ = rnd.uniform(0.03, 0.11)
+        F.sphere('bk4', q, (r_, r_, r_), glow('bk4' + str(i % 3), ['#5fb4ff', '#8fd0ff', '#3f8fff'][i % 3], rnd.uniform(2, 6)), sub=0)
+    for k in range(7):
+        F.box('lightbar', (rnd.uniform(-4, 4), rnd.uniform(3, 5.5), HZ - 2.4 + k * 0.12), (rnd.uniform(0.6, 2.0), 0.02, 0.025), glow('lb4', '#4aa8ff', 7), bev=0)
+    haze('haze1', 1.2, '#7fb6ff', 0.12, 1.0)
+    haze('haze2', 3.0, '#5d9cff', 0.2, 1.0)
+
+def glow(name, col, s): return F.glow(name, col, s)
+
+def bloom(th=0.65, st=0.75, size=0.75):
+    tree = bpy.context.scene.compositing_node_group
+    for n in tree.nodes:
+        if n.bl_idname == 'CompositorNodeGlare':
+            for k, v in (('Threshold', th), ('Strength', st), ('Size', size)):
+                try: n.inputs[k].default_value = v
+                except Exception: pass
 
 def lights4():
-    sc = bpy.context.scene; F.world('#0b1a40', 0.35)
+    sc = bpy.context.scene; F.world('#1a3a78', 0.6)
     def area(name, loc, tgt, power, size, col):
         L = bpy.data.lights.new(name, 'AREA'); L.energy = power; L.size = size; L.color = col[:3]
         o = link(bpy.data.objects.new(name, L)); o.location = loc
@@ -725,9 +867,9 @@ def main():
     a = ap.parse_args(argv)
     F.reset(); F.MATS.clear()
     build4(a.expr, not a.nopose)
-    if not a.nobg: F3.bg_panels()
+    if not a.nobg: bg4()
     lights4(); cameras(a.cam)
-    F3.render3(tuple(int(x) for x in a.res.split('x')), a.out, a.samples)
+    F3.render3(tuple(int(x) for x in a.res.split('x')), a.out, a.samples); bloom()
     if a.blend: bpy.ops.wm.save_as_mainfile(filepath=a.blend)
     bpy.ops.render.render(write_still=True); print('RENDER OK', a.out)
 
