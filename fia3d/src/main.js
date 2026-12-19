@@ -13,7 +13,8 @@ const LABELS = {
 async function boot() {
   const bar = $('#load i');
   const fia = await createFia($('#c'), {
-    base: './', onProgress: (f) => (bar.style.width = Math.round(f * 100) + '%'),
+    base: './', model: window.FIA_MODEL, // FIA_MODEL: otra dirección para el modelo (opcional)
+    onProgress: (f) => (bar.style.width = Math.round(f * 100) + '%'),
     // ?fijo: sin ajuste automático de calidad (para capturas y pruebas)
     stage: { adaptive: !params.has('fijo'), shot: params.get('plano') === 'busto' ? 'bust' : 'full' },
   });
