@@ -1,0 +1,232 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
+<!-- Escena del tutorial: Fia 3D + teléfono holográfico con la grabación de la app + títulos y subtítulos.
+     Se renderiza cuadro a cuadro (render.mjs): nada depende del reloj real. -->
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{width:540px;height:960px;overflow:hidden;background:#040b1f;font-family:Inter,system-ui,-apple-system,sans-serif;color:#fff}
+#c{position:absolute;inset:0;width:540px;height:960px;display:block}
+#top{position:absolute;left:0;right:0;top:34px;text-align:center;padding:0 22px;z-index:5}
+#chip{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:800;letter-spacing:.14em;color:#9cc8ff;border:1px solid #2d6bff99;background:#0b1d44d9;border-radius:999px;padding:6px 14px;box-shadow:0 0 18px #1a6dff66}
+#chip i{width:7px;height:7px;border-radius:50%;background:#3fa0ff;box-shadow:0 0 10px #3fa0ff}
+#title{margin-top:10px;font-size:29px;line-height:1.1;font-weight:850;letter-spacing:-.01em;text-shadow:0 0 22px #2d7bffaa,0 2px 10px #000a}
+#title b{color:#62b4ff}
+#subs{position:absolute;left:14px;right:14px;bottom:26px;z-index:6;text-align:center;opacity:0}
+#sb{display:inline-block;max-width:512px;padding:9px 16px 10px;border-radius:16px;background:#050d26d0;border:1px solid #2d6bff55;box-shadow:0 0 20px #0008;font-size:21px;line-height:1.28;font-weight:700}
+#sb span{color:#ffffff59;transition:none}#sb span.on{color:#fff}#sb span.hl{color:#4f8fd6}#sb span.hl.on{color:#7cc6ff;text-shadow:0 0 12px #3f9bffaa}
+#brand{position:absolute;left:0;right:0;bottom:12px;text-align:center;font-size:11px;letter-spacing:.2em;color:#6d8ab8;font-weight:700;z-index:4}
+#brand span{color:#3fa0ff}
+#credit{position:absolute;left:0;right:0;bottom:118px;text-align:center;font-size:12px;letter-spacing:.06em;color:#8fa9d6;z-index:4;opacity:0}
+#big{position:absolute;left:0;right:0;top:92px;text-align:center;z-index:5;opacity:0}
+#big h1{font-size:46px;line-height:1.05;font-weight:850;text-shadow:0 0 28px #2d7bffcc,0 3px 14px #000c}#big h1 b{color:#62b4ff}
+#big p{margin-top:10px;font-size:16px;color:#b7cdf2;text-shadow:0 2px 8px #000}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="top"><div id="chip"><i></i><span id="chipt"></span></div><div id="title"></div></div>
+<div id="big"><h1 id="bigt"></h1><p id="bigp"></p></div>
+<div id="subs"><div id="sb"></div></div>
+<div id="credit">Voz de Fia: ElevenLabs</div>
+<div id="brand">FI<span>.</span>OS · PROGRAMA FUNDADORES BETA</div>
+<script>
+// azar con semilla: parpadeos y miradas salen iguales en cada render
+(() => { let s = 1234567; Math.random = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; })();
+</script>
+<script type="module">
+import { createFia, THREE } from '/fia3d/fia3d-lib.js';
+const $ = (s) => document.querySelector(s);
+const FPS = 30;
+const ease = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
+const lerp = (a, b, u) => a + (b - a) * u;
+
+const fia = await createFia($('#c'), { base: '/fia3d/', manual: true, stage: { adaptive: false, maxPixelRatio: 2 } });
+const stage = fia.stage, scene = stage.scene, cam = stage.camera;
+window.fia = fia;
+
+// ---------------------------------------------------------------- cámaras
+// host: Fia de cuerpo entero (el encuadre automático del visor, dejando sitio a títulos y subtítulos)
+stage.insets = { top: 0.31 * 960, bottom: 0.14 * 960 }; stage.shot = 'full'; stage._frame(540, 960);
+const HOST = { pos: stage._camGoal.pos.clone(), tgt: stage._camGoal.tgt.clone(), yaw: 0 };
+// demo: Fia a la izquierda (cintura arriba), el teléfono a la derecha
+const DH = 2.06, DD = DH / (2 * Math.tan((30 * Math.PI) / 360)), DW = DH * 0.5625;
+const DX = (0.5 - 0.185) * DW, DY = 0.34 + DH / 2;
+const DEMO = { pos: new THREE.Vector3(DX, DY + 0.03, DD), tgt: new THREE.Vector3(DX, DY, 0), yaw: 0.14 };
+const CAMS = { host: HOST, demo: DEMO };
+const panels = stage.panels.map(([m]) => m); // logo, menú, burbuja
+
+// ---------------------------------------------------------------- teléfono holográfico
+const mkTex = () => { const t = new THREE.Texture(); t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; t.flipY = false; return t; };
+const texA = mkTex(), texB = mkTex();
+const SCR_ASPECT = 390 / 844;
+const sdf = `float sdRB(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }`;
+const screenMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: true,
+  uniforms: { mapA: { value: texA }, mapB: { value: texB }, mixAB: { value: 0 }, opacity: { value: 0 }, glare: { value: 0 } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `${sdf}
+    uniform sampler2D mapA, mapB; uniform float mixAB, opacity, glare; varying vec2 vUv;
+    void main(){
+      const float A = ${SCR_ASPECT.toFixed(5)};
+      vec2 p = (vUv - 0.5) * vec2(A, 1.0);
+      float d = sdRB(p, vec2(A * 0.5, 0.5), 0.052);
+      float fw = fwidth(d); float a = 1.0 - smoothstep(-fw, fw, d);
+      vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
+      vec3 c = mix(texture2D(mapA, uv).rgb, texture2D(mapB, uv).rgb, mixAB) * 0.95;
+      // isla negra arriba, como en un teléfono real
+      float di = sdRB(p - vec2(0.0, 0.5 - 0.024), vec2(0.06, 0.0125), 0.0125);
+      c = mix(c, vec3(0.0), 1.0 - smoothstep(-fw, fw, di));
+      // reflejo suave en diagonal
+      float g = smoothstep(0.35, 0.0, abs((vUv.x * 0.6 + vUv.y) - 1.05)) * 0.035 * glare;
+      gl_FragColor = vec4(c + g, a * opacity);
+    }`,
+});
+const bodyMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false,
+  uniforms: { opacity: { value: 0 }, t: { value: 0 } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `${sdf}
+    uniform float opacity, t; varying vec2 vUv;
+    void main(){
+      const float A = ${(SCR_ASPECT * 1.0).toFixed(5)}; // mismo alto relativo; el cuerpo es un poco más grande que la pantalla
+      vec2 p = (vUv - 0.5) * vec2(A, 1.0) * 1.24;
+      float d = sdRB(p, vec2(A * 0.5 + 0.022, 0.522), 0.074);
+      float fw = fwidth(d);
+      float inside = 1.0 - smoothstep(-fw, fw, d);
+      vec3 col = mix(vec3(0.012, 0.03, 0.085), vec3(0.03, 0.07, 0.17), vUv.y) * inside;
+      // borde de neón (pasa de 1.0: brilla con el bloom) y halo exterior
+      float rim = exp(-abs(d) / 0.0035) * (1.75 + 0.15 * sin(t * 2.0));
+      float halo = exp(-max(d, 0.0) / 0.05) * 0.22 * (1.0 - inside);
+      vec3 blue = vec3(0.18, 0.55, 1.0);
+      col += blue * (rim + halo);
+      float a = clamp(inside + rim + halo, 0.0, 1.0);
+      gl_FragColor = vec4(col, a * opacity);
+    }`,
+});
+const phone = new THREE.Group(); scene.add(phone);
+const scr = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), screenMat); phone.add(scr);
+const body = new THREE.Mesh(new THREE.PlaneGeometry(1.24, 1.24), bodyMat); body.position.z = -0.01; phone.add(body);
+scr.renderOrder = 2; body.renderOrder = 1;
+// colocar el teléfono para que su pantalla ocupe un rectángulo de la imagen (fracciones 0..1 desde arriba a la izquierda)
+function placePhone(c, rect, z) {
+  cam.position.copy(c.pos); cam.lookAt(c.tgt); cam.updateMatrixWorld();
+  const dist = c.pos.z - z, vh = 2 * Math.tan((cam.fov * Math.PI) / 360) * dist, vw = vh * cam.aspect;
+  const h = rect.h * vh, w = h * SCR_ASPECT;
+  const cx = (rect.x - 0.5) * vw, cy = (0.5 - rect.y) * vh;
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion), up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion), fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+  const p = c.pos.clone().addScaledVector(fwd, dist).addScaledVector(right, cx).addScaledVector(up, cy);
+  return { pos: p, quat: cam.quaternion.clone(), w, h };
+}
+const PH = placePhone(DEMO, { x: 0.71, y: 0.49, h: 0.665 }, -0.3);
+phone.quaternion.copy(PH.quat); phone.scale.set(PH.w, PH.h, 1);
+scr.scale.set(1, 1, 1); body.scale.set(1, 1 / 1.0, 1);
+body.scale.set(1, 1, 1);
+
+// ---------------------------------------------------------------- cuadros de la app
+let TL = null, MAPS = {}, cur = null, curIdx = -1, prevTex = null;
+const cache = new Map();
+function frameURL(id, i) { return `/tools/video/out/tutorial/app/${id}/${String(i).padStart(5, '0')}.jpg`; }
+function getBitmap(id, i) {
+  const k = id + ':' + i; if (!cache.has(k)) cache.set(k, fetch(frameURL(id, i)).then((r) => r.blob()).then((b) => createImageBitmap(b)));
+  return cache.get(k);
+}
+async function setApp(tex, id, i) {
+  const m = MAPS[id]; if (!m) return; i = Math.max(0, Math.min(m.length - 1, i));
+  const key = id + ':' + m[i]; if (tex.userData.key === key) return;
+  const bm = await getBitmap(id, m[i]);
+  for (let j = 1; j <= 4; j++) if (i + j < m.length) getBitmap(id, m[i + j]);
+  if (tex.image && tex.image.close && tex.userData.key && !String(tex.userData.key).startsWith(id + ':' + m[i])) { /* el anterior se cierra al salir de la caché */ }
+  tex.image = bm; tex.needsUpdate = true; tex.userData.key = key;
+  for (const k of [...cache.keys()]) { const [kid, ki] = k.split(':'); if (kid !== id || +ki < m[Math.max(0, i - 2)]) { cache.get(k).then((b) => { if (b !== texA.image && b !== texB.image) b.close(); }); cache.delete(k); } }
+}
+
+// ---------------------------------------------------------------- subtítulos y títulos
+function cueAt(sc, t) {
+  let best = null;
+  for (let k = 0; k < sc.cues.length; k++) {
+    const ix = sc.cues[k].w, a = sc.words[ix[0]].v0 - 0.12, nxt = sc.cues[k + 1] ? sc.words[sc.cues[k + 1].w[0]].v0 - 0.12 : sc.words[ix[ix.length - 1]].v1 + 0.8;
+    if (t >= a && t < nxt) best = k;
+  }
+  return best;
+}
+let subKey = '';
+function drawSubs(sc, t) {
+  const k = sc ? cueAt(sc, t) : null;
+  if (k == null) { if (subKey) { $('#sb').innerHTML = ''; $('#subs').style.opacity = 0; subKey = ''; } return; }
+  const ix = sc.cues[k].w;
+  const on = ix.map((i) => (t >= sc.words[i].v0 - 0.03 ? 1 : 0)).join('');
+  const key = sc.id + k + on; if (key === subKey) return; subKey = key;
+  $('#subs').style.opacity = 1;
+  $('#sb').innerHTML = ix.map((i, j) => `<span class="${sc.words[i].hl ? 'hl' : ''}${on[j] === '1' ? ' on' : ''}">${sc.words[i].w}</span>`).join(' ');
+}
+let titleKey = '';
+function drawTitles(sc, tl) {
+  const big = sc.mode === 'host';
+  const key = sc.id; if (key !== titleKey) {
+    titleKey = key; $('#chipt').textContent = sc.chip; $('#title').innerHTML = big ? '' : sc.titulo;
+    $('#bigt').innerHTML = big ? sc.titulo : ''; $('#bigp').textContent = big ? (sc.id === '00-hola' ? 'Tutorial con Fia, paso a paso' : 'Gracias por ser parte de la beta') : '';
+  }
+  const fin = ease((tl - 0.1) / 0.45), fout = 1 - ease((tl - (sc.dur - 0.35)) / 0.3);
+  const a = Math.min(fin, fout);
+  $('#top').style.opacity = a; $('#top').style.transform = `translateY(${(1 - fin) * 10}px)`;
+  $('#title').style.display = big ? 'none' : 'block';
+  $('#big').style.opacity = big ? Math.min(ease((tl - 0.35) / 0.6), fout) : 0;
+  $('#big').style.transform = `translateY(${(1 - ease((tl - 0.35) / 0.6)) * 14}px)`;
+  $('#brand').style.opacity = big ? 1 : 0;
+  $('#credit').style.opacity = sc.id === '12-cierre' ? ease((tl - (sc.speechEnd + 0.1)) / 0.5) : 0;
+}
+
+// ---------------------------------------------------------------- un cuadro
+let sceneIdx = -1, fired = new Set(), camFrom = null, camT0 = 0, faceBack = 0;
+const vrmRoot = fia.vrm.scene;
+const camNow = { pos: new THREE.Vector3(), tgt: new THREE.Vector3(), yaw: 0 };
+window.setup = (tl, maps) => { TL = tl; MAPS = maps; };
+window.renderFrame = async (n, { skip = false } = {}) => {
+  const t = n / FPS;
+  let si = TL.scenes.findIndex((s) => t >= s.start && t < s.start + s.dur); if (si < 0) si = TL.scenes.length - 1;
+  const sc = TL.scenes[si], tl = t - sc.start;
+  if (si !== sceneIdx) {
+    const prev = TL.scenes[sceneIdx];
+    camFrom = { pos: camNow.pos.clone(), tgt: camNow.tgt.clone(), yaw: camNow.yaw, mode: prev ? prev.mode : sc.mode, ph: prev && prev.app ? 1 : 0 };
+    if (!prev) { camFrom.pos.copy(CAMS[sc.mode].pos); camFrom.tgt.copy(CAMS[sc.mode].tgt); camFrom.yaw = CAMS[sc.mode].yaw; }
+    camT0 = t; sceneIdx = si; fired = new Set(); faceBack = 0;
+    fia.sayAligned(sc.lip, { delay: sc.lead });
+    // al cambiar de escena con teléfono: la grabación anterior se funde con la nueva
+    if (prev && prev.app && sc.app && !skip) { await setApp(texA, prev.id, Math.round(prev.dur * FPS) - 1); screenMat.uniforms.mixAB.value = 0; }
+    window.__fades = { from: prev && prev.app && sc.app ? t : -1 };
+  }
+  // gestos y caras ligados a palabras
+  for (let k = 0; k < sc.fia.length; k++) {
+    const e = sc.fia[k]; if (fired.has(k) || tl < e.t) continue; fired.add(k);
+    if (e.what.startsWith('face:')) { const f = e.what.slice(5); fia.setExpression(f); if (f !== 'neutral') faceBack = tl + (e.opt.dur || 1.8); }
+    else fia.play(e.what, e.opt);
+  }
+  if (faceBack && tl >= faceBack) { faceBack = 0; if (!fia.anim.seq) fia.setExpression('neutral'); }
+  // cámara: transición suave entre host y demo + deriva lenta
+  const goal = CAMS[sc.mode], u = ease((t - camT0) / 1.4);
+  camNow.pos.lerpVectors(camFrom.pos, goal.pos, u); camNow.tgt.lerpVectors(camFrom.tgt, goal.tgt, u); camNow.yaw = lerp(camFrom.yaw, goal.yaw, u);
+  const drift = new THREE.Vector3(0.018 * Math.sin(t * 0.21), 0.008 * Math.sin(t * 0.17 + 1), 0.03 * Math.sin(t * 0.13));
+  stage.setCamera(camNow.pos.clone().add(drift), camNow.tgt.clone().add(drift.clone().multiplyScalar(0.6)), 30);
+  vrmRoot.rotation.y = camNow.yaw;
+  // teléfono: aparece/desaparece con la cámara; flota un poco
+  const phOn = sc.app ? lerp(camFrom.ph, 1, ease((t - camT0) / 0.9)) : lerp(camFrom.ph, 0, ease((t - camT0) / 0.6));
+  camFrom.phNow = phOn;
+  const bob = 0.012 * Math.sin(t * 1.1);
+  phone.position.copy(PH.pos); phone.position.y += bob; phone.position.x += (1 - phOn) * 0.35;
+  const sk = 0.85 + 0.15 * phOn; phone.scale.set(PH.w * sk, PH.h * sk, 1);
+  screenMat.uniforms.opacity.value = phOn; bodyMat.uniforms.opacity.value = phOn; bodyMat.uniforms.t.value = t;
+  screenMat.uniforms.glare.value = 1; phone.visible = phOn > 0.002;
+  // fondo: los paneles solo con Fia sola
+  const host = sc.mode === 'host' ? u : 1 - u;
+  for (const m of panels) { m.material.opacity = host; m.visible = host > 0.01; }
+  // cuadro de la app
+  if (sc.app && !skip) {
+    const fi = Math.max(0, Math.round(tl * FPS));
+    await setApp(texB, sc.id, fi);
+    const f = window.__fades.from; screenMat.uniforms.mixAB.value = f >= 0 ? ease((t - f) / 0.35) : 1;
+  }
+  if (!skip) { drawTitles(sc, tl); drawSubs(sc, tl); }
+  fia.step(1 / FPS, { draw: !skip });
+  if (!skip) await new Promise((r) => requestAnimationFrame(() => r()));
+  return { scene: sc.id, t };
+};
+window.preroll = (k) => { for (let i = 0; i < k; i++) fia.step(1 / FPS, { draw: false }); };
+window.ready = true;
+</script></body></html>

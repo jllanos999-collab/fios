@@ -1,0 +1,63 @@
+// Página de demostración: Fia en 3D en tiempo real con botones de gestos, caras y habla.
+import { createFia, GESTURES, EXPRESSIONS } from './avatar.js';
+
+const $ = (s) => document.querySelector(s);
+const params = new URLSearchParams(location.search);
+
+const LABELS = {
+  wave: 'Saludar', explain: 'Explicar', point: 'Señalar', think: 'Pensar', surprise: 'Sorpresa',
+  cheer: 'Celebrar', heart: 'Mano al pecho', peace: 'Paz ✌️', selfie: 'Selfie',
+  neutral: 'Normal', happy: 'Feliz', wink: 'Guiño', concern: 'Preocupada',
+};
+
+async function boot() {
+  const bar = $('#load i');
+  const fia = await createFia($('#c'), {
+    base: './', model: window.FIA_MODEL, // FIA_MODEL: otra dirección para el modelo (opcional)
+    onProgress: (f) => (bar.style.width = Math.round(f * 100) + '%'),
+    // ?fijo: sin ajuste automático de calidad (para capturas y pruebas)
+    stage: { adaptive: !params.has('fijo'), shot: params.get('plano') === 'busto' ? 'bust' : 'full' },
+  });
+  window.fia = fia;
+  $('#load').remove();
+  // Fia se encuadra en el espacio que dejan libre los botones
+  const ui = $('#ui');
+  const fit = () => fia.stage.setInsets({ top: 36, bottom: ui.offsetHeight * 0.85 });
+  new ResizeObserver(fit).observe(ui); fit();
+  // doble toque: cuerpo entero <-> medio cuerpo
+  $('#c').addEventListener('dblclick', () => fia.stage.setShot(fia.stage.shot === 'full' ? 'bust' : 'full'));
+
+  const g = $('#gestures'), e = $('#faces');
+  for (const k of Object.keys(GESTURES)) g.append(btn(LABELS[k] || k, () => fia.play(k)));
+  for (const k of Object.keys(EXPRESSIONS)) e.append(btn(LABELS[k] || k, () => fia.setExpression(k)));
+  $('#say').addEventListener('submit', (ev) => {
+    ev.preventDefault(); const t = $('#txt').value.trim(); if (t) { fia.play('explain'); fia.say(t); }
+  });
+  $('#perf').addEventListener('click', () => $('#stats').classList.toggle('on'));
+  setInterval(() => {
+    const s = fia.stats();
+    $('#stats').textContent = `${s.fps} FPS · ${s.drawCalls} draw calls · ${(s.triangles / 1000).toFixed(0)}k triángulos · resolución x${s.pixelRatio}${s.bloom ? '' : ' · sin bloom'}`;
+  }, 500);
+
+  if (params.has('demo')) demo(fia);
+  else { await sleep(400); fia.play('wave'); fia.say('¡Hola! Soy Fia, tu asistente de Fi.OS.'); }
+}
+
+async function demo(fia) {
+  // guion de demostración (sirve también para grabar video)
+  await sleep(500);
+  fia.play('wave'); await fia.say('¡Hola! Soy Fia.');
+  await sleep(300); fia.play('explain', { face: 'happy' }); await fia.say('Te ayudo a ordenar tus finanzas.');
+  fia.play('point', { face: 'neutral' }); await fia.say('Mira tus cuentas aquí.'); await sleep(900);
+  fia.play('think'); await sleep(2600);
+  fia.play('surprise'); await fia.say('¡Oh!'); await sleep(800);
+  fia.play('cheer'); await fia.say('¡Lo lograste!'); await sleep(600);
+  fia.play('heart'); await fia.say('Siempre estoy contigo.'); await sleep(500);
+  fia.play('peace'); await sleep(2600);
+  window.demoDone = true;
+}
+
+function btn(label, fn) { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; return b; }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+boot().catch((err) => { console.error(err); $('#load').textContent = 'No se pudo cargar a Fia: ' + err.message; });

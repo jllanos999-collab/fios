@@ -1,0 +1,9 @@
+tools/video/out/
+tools/video/fr_*/
+tools/video/dbg_*.png
+tools/blender/tex/
+__pycache__/
+tools/blender/base/
+fia3d/node_modules/
+# Local secrets written by `elevenlabs onboard`
+/.env

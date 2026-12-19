@@ -1,0 +1,44 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0}
+html,body{width:540px;height:960px;overflow:hidden;background:#030817;font-family:Inter,system-ui,-apple-system,sans-serif;color:#fff}
+#bg{position:absolute;inset:0;background:radial-gradient(60% 40% at 15% 10%,#1a4dff40,transparent 70%),radial-gradient(55% 45% at 90% 85%,#00a2ff38,transparent 70%),linear-gradient(#050b1e,#030817)}
+#grid{position:absolute;inset:0;background-image:linear-gradient(#1d3f7826 1px,transparent 1px),linear-gradient(90deg,#1d3f7826 1px,transparent 1px);background-size:36px 36px;mask-image:radial-gradient(70% 60% at 50% 50%,#000 30%,transparent 80%);animation:gm 18s linear infinite}
+@keyframes gm{to{background-position:0 36px,36px 0}}
+.orb{position:absolute;border-radius:50%;filter:blur(40px);opacity:.55;animation:fl 9s ease-in-out infinite alternate}
+@keyframes fl{to{transform:translate(20px,-30px)}}
+#top{position:absolute;left:0;right:0;top:34px;text-align:center;padding:0 26px;z-index:5}
+#chip{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:800;letter-spacing:.14em;color:#8fc0ff;border:1px solid #2d6bff88;background:#0b1d44cc;border-radius:999px;padding:6px 14px;box-shadow:0 0 18px #1a6dff55}
+#chip i{width:7px;height:7px;border-radius:50%;background:#3fa0ff;box-shadow:0 0 10px #3fa0ff}
+#title{margin-top:12px;font-size:30px;line-height:1.12;font-weight:850;letter-spacing:-.01em;text-shadow:0 0 22px #2d7bff88}
+#title b{color:#5fb0ff}
+#sub{margin-top:8px;font-size:15px;color:#a9c4ef;min-height:20px}
+.fade{animation:fd .5s ease both}@keyframes fd{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+#phone{position:absolute;left:50%;top:166px;width:351px;height:732px;transform:translateX(-50%);border-radius:46px;padding:9px;background:linear-gradient(160deg,#1b2c55,#070d1f 40%,#0c1838);box-shadow:0 0 0 1.5px #3d7dff99,0 0 34px #1a6dff88,0 0 90px #1a6dff33;z-index:3;transition:top .6s,opacity .5s}
+#scr{position:relative;width:333px;height:714px;border-radius:38px;overflow:hidden;background:#050b18}
+#fr{border:0;width:390px;height:836px;transform:scale(.8538);transform-origin:0 0;background:#050b18}
+#isl{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:92px;height:26px;border-radius:20px;background:#000;z-index:4}
+#tap{position:absolute;z-index:9;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;pointer-events:none;opacity:0;border:2.5px solid #7fd0ff;background:radial-gradient(#7fd0ff66,#1a6dff22 60%,transparent 70%);box-shadow:0 0 18px #4fb0ff,inset 0 0 12px #4fb0ff}
+#tap.on{animation:tp .65s ease-out}@keyframes tp{0%{opacity:0;transform:scale(1.6)}25%{opacity:1;transform:scale(.8)}60%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.5)}}
+#cards{position:absolute;left:30px;right:30px;top:200px;z-index:6;display:none}
+.cd{display:flex;gap:14px;align-items:center;background:linear-gradient(135deg,#10244ad9,#0a1733d9);border:1px solid #2d6bff77;border-radius:20px;padding:16px 16px;margin:0 0 14px;box-shadow:0 0 22px #1a6dff33;font-size:18px;line-height:1.3;opacity:0;transform:translateX(-18px);transition:all .5s}
+.cd.on{opacity:1;transform:none}.cd.hi{border-color:#5fb0ff;box-shadow:0 0 26px #3f8cff88}
+.cd .n{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:850;font-size:18px;background:linear-gradient(#2a7dff,#1550d8);box-shadow:0 0 14px #2a7dff}
+.cd small{display:block;color:#9db6df;font-size:14px;margin-top:3px}
+#brand{position:absolute;bottom:10px;left:0;right:0;text-align:center;font-size:12px;letter-spacing:.2em;color:#5d7aa8;font-weight:700;z-index:2}
+#brand span{color:#3fa0ff}
+</style></head><body>
+<div id="bg"></div><div id="grid"></div>
+<div class="orb" style="width:180px;height:180px;background:#1a5dff;left:-60px;top:420px"></div>
+<div class="orb" style="width:160px;height:160px;background:#00b4ff;right:-50px;top:120px;animation-delay:-4s"></div>
+<div id="top"><div id="chip"><i></i><span id="chipt">FI.OS · TUTORIAL</span></div><div id="title"></div><div id="sub"></div></div>
+<div id="phone"><div id="scr"><iframe id="fr"></iframe></div></div>
+<div id="cards"></div><div id="tap"></div>
+<div id="brand">FI<span>.</span>OS · PROGRAMA FUNDADORES BETA</div>
+<script>
+const $=s=>document.querySelector(s);
+window.setT=(chip,title,sub)=>{$('#chipt').textContent=chip;const t=$('#title'),s=$('#sub');t.innerHTML=title;s.innerHTML=sub||'';[t,s].forEach(e=>{e.classList.remove('fade');void e.offsetWidth;e.classList.add('fade')})};
+window.setSub=s=>{const e=$('#sub');e.innerHTML=s;e.classList.remove('fade');void e.offsetWidth;e.classList.add('fade')};
+window.tapAt=(x,y)=>{const sc=$('#scr').getBoundingClientRect(),k=.8538,t=$('#tap');t.style.left=(sc.left+x*k)+'px';t.style.top=(sc.top+y*k)+'px';t.classList.remove('on');void t.offsetWidth;t.classList.add('on')};
+window.cards=(arr)=>{const c=$('#cards');if(!arr){c.style.display='none';$('#phone').style.opacity=1;return}c.innerHTML=arr.map((x,i)=>'<div class="cd"><div class="n">'+(i+1)+'</div><div>'+x+'</div></div>').join('');c.style.display='block';$('#phone').style.opacity=0};
+window.cardOn=i=>{document.querySelectorAll('.cd').forEach((e,j)=>{if(j<=i)e.classList.add('on');e.classList.toggle('hi',j==i)})};
+</script></body></html>
