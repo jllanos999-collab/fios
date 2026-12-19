@@ -1,0 +1,15 @@
+{
+  "name": "fia3d",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Fia en 3D en tiempo real (Three.js + VRM) para Fi.OS",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "@pixiv/three-vrm": "3.6.1",
+    "esbuild": "^0.25.0",
+    "three": "0.187.0"
+  }
+}
