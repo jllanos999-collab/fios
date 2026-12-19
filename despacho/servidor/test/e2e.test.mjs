@@ -517,6 +517,50 @@ t('22. mensaje que llega con horas de atraso (reintento de WhatsApp): se guarda 
   assert.equal((await bandeja(C)).length, 1);
 });
 
+t('23. temas cerrados no se mezclan: fuera de zona descarta el borrador vacío; "deja eso" lo cierra; un borrador de hace 3 h no recibe el pin nuevo', async () => {
+  const C = '18097770023';
+  const borradorDe = async () => (await uno(`select state->>'draft_order_id' d from conversations where wa_id = $1`, [C])).d;
+  // a) pide un paquete (se abre borrador) y luego resulta que es de Santo Domingo a La Romana
+  guion('cliente', cli({ intent: 'build_order', reply: '¡Claro! ¿De dónde lo retiramos?', order_fields: { category: 'paqueteria' } }));
+  await texto(C, 'pueden retirar un paquete en mi negocio?');
+  const d1 = await borradorDe();
+  assert.ok(d1);
+  guion('cliente', cli({ intent: 'out_of_zone', reply: 'Eso queda fuera de la zona…', order_fields: { out_of_zone_place: 'Santo Domingo' } }));
+  await texto(C, 'Santo domingo para la romana');
+  assert.equal(await borradorDe(), null, 'el borrador vacío se descartó');
+  assert.equal((await uno('select status from orders where id = $1', [d1])).status, 'cancelled');
+  await bandeja(C);
+  // el pin que llega después es un tema nuevo
+  await llega(C, { tipo: 'location', lat: 18.6135, lng: -68.7040 });
+  let ms = textos(await bandeja(C));
+  assert.doesNotMatch(ms, /recogemos/);
+  assert.match(ms, /Ubicación recibida, está dentro de nuestra zona/);
+
+  // b) "deja eso" cierra un borrador con cosas
+  guion('cliente', cli({ action: 'tools', intent: 'browse', reply: '', tool_requests: [{ tool: 'search_catalog', query: 'pollo' }] }),
+    cli({ intent: 'build_order', reply: 'Anotado', cart_ops: [{ op: 'add', catalog_item_id: POLLO, qty: 1, evidence: 'un pollo' }],
+      order_fields: { category: 'comida', merchant_id: DON_BETO } }));
+  await texto(C, 'quiero un pollo de Don Beto');
+  const d2 = await borradorDe();
+  assert.ok(d2);
+  guion('cliente', cli({ intent: 'other', reply: 'De acuerdo, a la orden 🛵' }));
+  await texto(C, 'Está bien mnt, deja eso, gracias');
+  assert.equal(await borradorDe(), null);
+  assert.equal((await uno('select status from orders where id = $1', [d2])).status, 'cancelled');
+  await bandeja(C);
+
+  // c) un borrador sin cambios por más de 3 h no se usa para lo nuevo
+  guion('cliente', cli({ intent: 'build_order', reply: '¡Claro! ¿De dónde lo retiramos?', order_fields: { category: 'paqueteria' } }));
+  await texto(C, 'necesito llevar un paquete');
+  const d3 = await borradorDe();
+  await db.pool.query(`update orders set updated_at = now() - interval '4 hours' where id = $1`, [d3]);
+  await bandeja(C);
+  await llega(C, { tipo: 'location', lat: 18.6135, lng: -68.7040 });
+  ms = textos(await bandeja(C));
+  assert.doesNotMatch(ms, /recogemos/);
+  assert.equal((await uno('select status from orders where id = $1', [d3])).status, 'cancelled');
+});
+
 t('12. no quedó guion sin usar ni errores de sistema', async () => {
   for (const [k, v] of Object.entries(cola)) assert.equal(v.length, 0, 'sobró guion de ' + k);
   const err = await db.pool.query(`select summary from incidents where kind = 'error_sistema'`);

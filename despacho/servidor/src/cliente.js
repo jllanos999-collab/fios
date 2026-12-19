@@ -14,12 +14,29 @@ export async function asegurarCliente(ctx, conv, nombre) {
     ?? (await ctx.db.select('customers', { where: { wa_id: conv.wa_id }, limit: 1 }))[0];
 }
 
+const BORRADOR_VENCE_MS = 3 * 3600e3;   // un borrador sin cambios por 3 h se da por abandonado
+
 export async function borrador(ctx, conv) {
   const id = conv.state?.draft_order_id;
   if (!id) return null;
   const o = await cargarPedido(ctx, id);
-  return o && ['draft', 'awaiting_customer_confirmation'].includes(o.status) ? o : null;
+  if (!o || !['draft', 'awaiting_customer_confirmation'].includes(o.status)) return null;
+  const ultimo = Date.parse(o.updated_at ?? o.created_at);
+  if (Date.parse(ahoraIso(ctx)) - ultimo > BORRADOR_VENCE_MS) {   // conversación vieja: lo nuevo no se mezcla con lo de antes
+    await descartarBorrador(ctx, conv, o, 'abandonado (sin cambios por 3 h)');
+    return null;
+  }
+  return o;
 }
+
+// El cliente cerró el tema ("deja eso") o el borrador quedó viejo: se cancela y lo próximo empieza de cero
+export async function descartarBorrador(ctx, conv, d, motivo) {
+  if (d && ['draft', 'awaiting_customer_confirmation'].includes(d.status)) {
+    await ctx.db.rpc('fn_transition_order', { p_order: d.id, p_to: 'cancelled', p_actor: 'system', p_actor_id: null, p_reason: motivo }).catch(() => {});
+  }
+  await guardarEstado(ctx, conv, { draft_order_id: null, pin: null });
+}
+const CIERRE = /\b(d[eé]ja(lo|la)?( eso| esto| as[ií])?|olv[ií]d(alo|ate|a eso)|ya no( quiero| lo quiero| hace falta)?|no importa|mejor no|cancela(lo)?)\b/i;
 
 async function pedidoEnCurso(ctx, cliente) {
   const [o] = await ctx.db.select('orders', { where: { customer_id: cliente.id, status: ['in',
@@ -228,8 +245,17 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
   if (interurbano && !categoria) categoria = 'paqueteria';
   const hayAlgo = ops.length || Object.keys(f).length;
 
+  // El cliente cancela o cierra el tema: el borrador se descarta (lo que mande después es otra cosa)
+  const textoCliente = v?.texto ?? salida._texto ?? '';
+  if (d && (salida.intent === 'cancel_request' || (CIERRE.test(textoCliente) && ['other', 'greeting', 'out_of_scope', 'cancel_request'].includes(salida.intent)))) {
+    await descartarBorrador(ctx, conv, d, 'el cliente cerró el tema');
+    return enviar(ctx, conv, { texto: salida.reply });
+  }
+
   // Fuera de la zona y NO es un envío por guagua/mensajería: la IA ya lo explicó; el dueño recibe la alarma
   if (!interurbano && (salida.intent === 'out_of_zone' || f.out_of_zone_place)) {
+    // Un borrador local sin nada todavía (ni productos ni pines) era para esto mismo: no sirve, se descarta
+    if (d && !d.items.length && d.pickup_lat == null && d.dropoff_lat == null) { await descartarBorrador(ctx, conv, d, 'el pedido era fuera de la zona'); d = null; }
     const lugar = f.out_of_zone_place || (await zona(ctx))?.fuera?.find((x) => sinTilde(v?.texto ?? salida._texto).includes(sinTilde(x))) || 'sin especificar';
     await alertaFueraDeZona(ctx, conv, { lugar, respuesta: salida.reply, orderId: d?.id });
     return enviar(ctx, conv, { texto: salida.reply }, d?.id);
@@ -429,7 +455,7 @@ export async function ubicacionCliente(ctx, conv, lat, lng) {
   if (!d) {
     await guardarEstado(ctx, conv, { pin: { lat, lng } });
     if (!z.ok) return fueraDeZonaPorPin(ctx, conv, z);
-    return enviar(ctx, conv, { texto: '📍 Ubicación recibida. ¿Qué te gustaría pedir hoy?' });
+    return enviar(ctx, conv, { texto: '📍 Ubicación recibida, está dentro de nuestra zona ✅\n¿Qué necesitas? Pedir comida o algo de una tienda, un mandado, o llevar un paquete.' });
   }
   // Paquete dentro de la zona sin comercio: el primer pin es dónde recogemos, el segundo dónde entregamos
   if (d.kind === 'parcel' && !d.merchant_id && d.shipping_mode !== 'intercity' && d.pickup_lat == null) {
