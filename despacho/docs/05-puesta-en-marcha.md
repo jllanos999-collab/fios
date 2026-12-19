@@ -52,6 +52,12 @@ Ya apunta a `https://despacho.manueljllanos999.workers.dev`; se genera solo con 
 3. En Meta, webhook: `https://despacho.<tu-subdominio>.workers.dev/webhook/whatsapp` con el mismo verify token; suscribe **messages**.
 4. Pendiente para el piloto: plantillas aprobadas por Meta para escribir fuera de la ventana de 24 h (avisos al dueño y a repartidores que no han escrito hoy).
 
+### Alarmas fuera de las 24 horas (plantilla)
+WhatsApp solo deja mandar mensajes libres a quien escribió en las últimas 24 h. Para que las alarmas lleguen siempre, el sistema usa la plantilla **`alerta_encargado`** (definida en `despacho/whatsapp/plantillas.json`):
+- Se crea en Meta con el flujo **"Despacho · plantillas de WhatsApp"** (se corre al cambiar `despacho/whatsapp/CREAR_PLANTILLAS`); el resumen del flujo dice si quedó `PENDING`, `APPROVED` o `REJECTED`.
+- Con la ventana abierta la alarma va como mensaje normal (gratis); si no, va con la plantilla (Meta cobra unos centavos por mensaje de utilidad). Los botones "Ya se atendió" y "Respondo yo" funcionan igual en las dos.
+- Encargados extra que reciben alarmas: panel → Ajustes → "Quién recibe las alarmas".
+
 ## Qué está probado y qué no
 | Parte | Estado |
 |---|---|

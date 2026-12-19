@@ -56,39 +56,65 @@ async function quien(db, i) {
 
 const cita = (t, n = 140) => (t ? `💬 "${String(t).length > n ? String(t).slice(0, n - 1) + '…' : t}"` : null);
 
-export async function textoAlarma(db, i) {
+// Partes de la alarma: se arman como mensaje libre (ventana de 24 h abierta) o como plantilla
+export async function partesAlarma(db, i) {
   const q = await quien(db, i);
-  const ultimoDelCliente = [...(i.context?.ultimos_mensajes ?? [])].reverse().find((x) => x.direction === 'in' && x.body)?.body
+  const ultimo = [...(i.context?.ultimos_mensajes ?? [])].reverse().find((x) => x.direction === 'in' && x.body)?.body
     ?? i.context?.mensaje?.texto ?? null;
-  const rep = i.repetida ? `⏰ *Sigue sin atender* (${i.context?.realertas ?? 1}/${i.context?.max_realertas ?? MAX_REPETICIONES_DEF})\n` : '';
-  const quienL = q ? `👤 ${q.rol}: ${q.etiqueta}` : null;
-  let titulo, porque, nota = null;
+  const p = { quien: q ? `${q.rol}: ${q.etiqueta}` : null, ultimo: null, nota: null, emoji: '🚨' };
   switch (i.kind) {
     case 'escalamiento':
-      titulo = `🚨 *${q?.rol ?? 'Cliente'} necesita atención*`;
-      porque = `❓ ${motivoLegible(i.context?.motivo ?? i.summary)}`;
-      nota = 'El bot quedó en pausa con este número.';
+      Object.assign(p, { titulo: `${q?.rol ?? 'Cliente'} necesita atención`, porque: motivoLegible(i.context?.motivo ?? i.summary),
+        ultimo, nota: 'El bot quedó en pausa con este número.' });
       break;
     case 'error_sistema':
-      titulo = '⚠️ *Falla del sistema*';
-      porque = '❓ No se pudo procesar el mensaje; al cliente le llegó un aviso de error.';
-      nota = `Detalle: ${String(i.summary).replace(/^Error procesando mensaje de \d+: /, '').slice(0, 90)}`;
+      Object.assign(p, { emoji: '⚠️', titulo: 'Falla del sistema', porque: 'No se pudo procesar el mensaje; al cliente le llegó un aviso de error.',
+        ultimo, nota: `Detalle: ${String(i.summary).replace(/^Error procesando mensaje de \d+: /, '').slice(0, 90)}` });
       break;
     case 'fuera_de_zona':
-      titulo = '📍 *Cliente fuera de la zona*';
-      porque = `❓ ${String(i.summary).replace(/^.*?:\s*/, '')}`;
+      Object.assign(p, { emoji: '📍', titulo: 'Cliente fuera de la zona', porque: String(i.summary).replace(/^.*?:\s*/, '') });
       break;
     case 'aprobacion_envio':
-      titulo = '🚌 *Envío por guagua para aprobar*';
-      porque = `❓ ${i.summary}`;
-      nota = 'Apruébalo y ponle el costo en el panel → Pedidos.';
+      Object.assign(p, { emoji: '🚌', titulo: 'Envío por guagua para aprobar', porque: i.summary, nota: 'Apruébalo y ponle el costo en el panel → Pedidos.' });
       break;
     default:
-      titulo = '🚨 *Alerta*';
-      porque = i.summary;
+      Object.assign(p, { titulo: 'Alerta', porque: i.summary });
   }
-  return [rep + titulo, quienL, i.kind === 'escalamiento' || i.kind === 'error_sistema' ? cita(ultimoDelCliente) : null, porque, nota]
-    .filter(Boolean).join('\n');
+  if (i.repetida) p.repeticion = `${i.context?.realertas ?? 1}/${i.context?.max_realertas ?? MAX_REPETICIONES_DEF}`;
+  return p;
+}
+
+export async function textoAlarma(db, i) {
+  const p = await partesAlarma(db, i);
+  return [(p.repeticion ? `⏰ *Sigue sin atender* (${p.repeticion})\n` : '') + `${p.emoji} *${p.titulo}*`,
+    p.quien ? `👤 ${p.quien}` : null, cita(p.ultimo), `❓ ${p.porque}`, p.nota].filter(Boolean).join('\n');
+}
+
+// Plantilla aprobada en Meta (despacho/whatsapp/plantillas.json): {{1}} título, {{2}} quién, {{3}} motivo, {{4}} último mensaje
+export const PLANTILLA_ALARMA = { nombre: 'alerta_encargado', idioma: 'es' };
+export async function plantillaAlarma(db, i) {
+  const p = await partesAlarma(db, i);
+  const b = botonesAlarma(i);
+  const payloads = [b[0].id, b[1]?.id ?? `al:yo:${i.id}`];
+  return { ...PLANTILLA_ALARMA, titulos: ['Ya se atendió', 'Respondo yo'], payloads,
+    variables: [(p.repeticion ? `SIN ATENDER (${p.repeticion}) ` : '') + p.titulo, p.quien ?? '—', p.porque, p.ultimo ? `"${String(p.ultimo).slice(0, 120)}"` : '—'] };
+}
+
+const VENTANA_MS = 23.5 * 3600e3;   // WhatsApp: mensaje libre solo dentro de 24 h desde el último mensaje de esa persona
+const FUERA_DE_VENTANA = /131047|131026|re-engagement|24 hours|outside the allowed window/i;
+
+// Envía una alarma: libre si la ventana está abierta; si no (o si Meta la rechaza por la ventana), con la plantilla
+export async function enviarAlarma(db, canal, wa_id, i, { ahora = Date.now() } = {}) {
+  const [c] = await db.select('conversations', { where: { wa_id, line: 'principal' }, limit: 1, columns: 'last_inbound_at,state' });
+  const abierta = c?.state?.canal === 'sim' || (c?.last_inbound_at && ahora - Date.parse(c.last_inbound_at) < VENTANA_MS);
+  const conPlantilla = async () => (canal.enviarPlantilla ? canal.enviarPlantilla(wa_id, await plantillaAlarma(db, i)) : null);
+  if (!abierta && canal.enviarPlantilla) return conPlantilla();
+  try {
+    return await canal.enviar(wa_id, { texto: await textoAlarma(db, i), botones: botonesAlarma(i) });
+  } catch (e) {
+    if (FUERA_DE_VENTANA.test(String(e.message))) return conPlantilla();
+    throw e;
+  }
 }
 
 export function botonesAlarma(i) {
@@ -100,10 +126,8 @@ export function botonesAlarma(i) {
 export function crearAlertador(db, canal) {
   return async (i) => {
     if (i.severity !== 'critical') return;
-    const texto = await textoAlarma(db, i);
-    const botones = botonesAlarma(i);
     for (const a of await encargados(db)) {
-      await canal.enviar(a.wa_id, { texto, botones }).catch(() => {});
+      await enviarAlarma(db, canal, a.wa_id, i).catch(() => {});
     }
   };
 }

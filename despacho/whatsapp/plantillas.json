@@ -1,0 +1,24 @@
+{
+  "_nota": "Plantillas de WhatsApp que el sistema usa fuera de la ventana de 24 h. Se crean en Meta con el flujo 'Despacho · plantillas de WhatsApp' (cambiar despacho/whatsapp/CREAR_PLANTILLAS). Si cambias el texto, cambia también el nombre (Meta no deja editar una aprobada con el mismo nombre en pocas horas) y actualiza servidor/src/alertas.js.",
+  "plantillas": [
+    {
+      "name": "alerta_encargado",
+      "language": "es",
+      "category": "UTILITY",
+      "components": [
+        {
+          "type": "BODY",
+          "text": "🚨 Alerta del despacho: {{1}}\nQuién: {{2}}\nMotivo: {{3}}\nÚltimo mensaje: {{4}}\nToca un botón para atenderla.",
+          "example": { "body_text": [["Cliente necesita atención", "Carla · 829-385-5865", "Pidió algo que no está en el catálogo", "Cómprame un pica pollo de Yulissa"]] }
+        },
+        {
+          "type": "BUTTONS",
+          "buttons": [
+            { "type": "QUICK_REPLY", "text": "Ya se atendió" },
+            { "type": "QUICK_REPLY", "text": "Respondo yo" }
+          ]
+        }
+      ]
+    }
+  ]
+}

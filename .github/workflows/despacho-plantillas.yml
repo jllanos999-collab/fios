@@ -1,0 +1,38 @@
+name: Despacho · plantillas de WhatsApp
+# Crea en Meta las plantillas de despacho/whatsapp/plantillas.json que falten y muestra su estado
+# (PENDING = en revisión, APPROVED = lista, REJECTED = Meta la rechazó). No muestra el token.
+# Se corre al cambiar despacho/whatsapp/CREAR_PLANTILLAS o plantillas.json (o a mano desde main).
+on:
+  push:
+    paths: ['despacho/whatsapp/CREAR_PLANTILLAS', 'despacho/whatsapp/plantillas.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  plantillas:
+    runs-on: ubuntu-latest
+    env:
+      TOKEN: ${{ secrets.DESPACHO_WA_TOKEN }}
+      WABA: '1023338266988778'
+      G: https://graph.facebook.com/v25.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Crear las que falten y ver estado
+        run: |
+          set -o pipefail
+          [ -z "$TOKEN" ] && { echo "Falta DESPACHO_WA_TOKEN" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
+          echo "## Plantillas de WhatsApp" >> "$GITHUB_STEP_SUMMARY"
+          n=$(jq '.plantillas | length' despacho/whatsapp/plantillas.json)
+          for i in $(seq 0 $((n-1))); do
+            p=$(jq -c ".plantillas[$i]" despacho/whatsapp/plantillas.json)
+            nombre=$(echo "$p" | jq -r .name); idioma=$(echo "$p" | jq -r .language)
+            ya=$(curl -s -G "$G/$WABA/message_templates" --data-urlencode "name=$nombre" -H "Authorization: Bearer $TOKEN" \
+                 | jq -c --arg l "$idioma" '[.data[]? | select(.language==$l) | {status, category, rejected_reason}] | first // empty')
+            if [ -z "$ya" ]; then
+              r=$(curl -s -X POST "$G/$WABA/message_templates" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d "$p" \
+                  | jq -c '{creada: (.id != null), status, category, error: (.error.error_user_msg // .error.message // null)}')
+              echo "- **$nombre** ($idioma): enviada a revisión → \`$r\`" | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- **$nombre** ($idioma): ya existe → \`$ya\`" | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          done

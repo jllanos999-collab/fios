@@ -370,7 +370,11 @@ t('17. menú y precios: el sistema los muestra con cifras reales; no se escala p
 
 t('18. alarmas: texto claro con botones; "Respondo yo" pasa mensajes en ambos sentidos; "Terminé" devuelve al bot; repeticiones con tope', async () => {
   const DUENO = '18490000001', C = '18097770018';
+  const OTRO = '18490000002';   // encargado extra que no ha escrito en 24 h → le llega la plantilla
   await db.pool.query(`update admin_users set alert_wa_id = $1 where user_id = $2`, [DUENO, OWNER]);
+  await db.pool.query(`insert into conversations(wa_id, line, role, last_inbound_at, state) values ($1, 'principal', 'customer', now(), '{"canal":"whatsapp"}')`, [DUENO]);
+  await db.pool.query(`insert into settings(key, value) values ('alert_extra', $1) on conflict (key) do update set value = excluded.value`,
+    [JSON.stringify([{ wa_id: OTRO, nombre: 'Pedro' }])]);
   ctx.alAlertar = crearAlertador(db, ctx.canal);
   try {
     guion('cliente', cli({ action: 'escalate', intent: 'complaint', reply: 'Lo siento', need_human: true, need_human_reason: 'complaint' }));
@@ -384,11 +388,17 @@ t('18. alarmas: texto claro con botones; "Respondo yo" pasa mensajes en ambos se
     assert.doesNotMatch(al[0].texto, /ia_pide_humano|ai_guard/);
     const [ok, yo] = al[0].botones.map((b) => b.id);
     assert.match(ok, /^al:ok:/); assert.match(yo, /^al:yo:/);
+    const pl = await bandeja(OTRO);   // fuera de la ventana de 24 h: plantilla con los mismos botones
+    assert.equal(pl.length, 1);
+    assert.equal(pl[0].plantilla, 'alerta_encargado');
+    assert.match(pl[0].texto, /Cliente necesita atención · Cliente: 809-777-0018 · Tiene una queja o reclamo · "El pedido de ayer llegó frío/);
+    assert.deepEqual(pl[0].botones.map((b) => b.id), [ok, yo]);
     await bandeja(C);
 
     // "Respondo yo": deja de repetirse y se vuelve un chat a través del dueño
     await boton(DUENO, yo);
     assert.match(textos(await bandeja(DUENO)), /Atendiendo a/);
+    assert.match(textos(await bandeja(OTRO)), /Dueño \(demo\) está atendiendo a 809-777-0018/);
     const inc = await uno(`select * from incidents where id = $1`, [yo.split(':')[2]]);
     assert.equal(inc.status, 'acknowledged');
     await texto(C, 'hola? alguien?');
@@ -429,6 +439,8 @@ t('18. alarmas: texto claro con botones; "Respondo yo" pasa mensajes en ambos se
   } finally {
     ctx.alAlertar = undefined;
     await db.pool.query(`update admin_users set alert_wa_id = null where user_id = $1`, [OWNER]);
+    await db.pool.query(`delete from settings where key = 'alert_extra'`);
+    await bandeja(OTRO);
   }
 });
 

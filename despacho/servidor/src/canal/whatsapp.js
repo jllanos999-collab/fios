@@ -31,6 +31,13 @@ export function crearCanalWhatsApp({ token, phoneId, fetchImpl = fetch }) {
       }
       return post({ to: wa_id, type: 'text', text: { body: corta(salida.texto ?? '', 4096), preview_url: false } });
     },
+    // Plantilla aprobada (sirve fuera de la ventana de 24 h). payloads = ids de los botones de respuesta rápida, en orden.
+    async enviarPlantilla(wa_id, { nombre, idioma = 'es', variables = [], payloads = [] }) {
+      const components = [];
+      if (variables.length) components.push({ type: 'body', parameters: variables.map((v) => ({ type: 'text', text: variablePlantilla(v) })) });
+      payloads.forEach((p, i) => components.push({ type: 'button', sub_type: 'quick_reply', index: String(i), parameters: [{ type: 'payload', payload: p }] }));
+      return post({ to: wa_id, type: 'template', template: { name: nombre, language: { code: idioma }, components } });
+    },
     async descargarMedia(mediaId) {
       const h = { Authorization: 'Bearer ' + token };
       const meta = await (await fetchImpl(`${GRAPH}/${mediaId}`, { headers: h, signal: AbortSignal.timeout(10000) })).json();
@@ -41,6 +48,9 @@ export function crearCanalWhatsApp({ token, phoneId, fetchImpl = fetch }) {
     },
   };
 }
+
+// Meta no acepta saltos de línea, tabs ni más de 4 espacios seguidos en una variable, ni variables vacías
+export const variablePlantilla = (v) => corta(String(v ?? '').replace(/[\n\t\r]+/g, ' ').replace(/ {2,}/g, ' ').trim() || '—', 200);
 
 function aBase64(buf) {
   const bytes = new Uint8Array(buf);
