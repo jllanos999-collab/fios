@@ -94,3 +94,21 @@ borde y tres botones bajo la corbata. La falda se rehizo: 22 pliegues anchos tip
 liso y doblez marcado), pegada a la cadera bajo el faldón y abierta en campana desde ahí (abajo
 cae casi recta por el peso), un poco levantada donde empuja la rodilla, con la capa de abajo
 siempre por dentro de los pliegues. Las marcas azules de la falda y del pecho son más grandes.
+
+**Animación de prueba (fia_anim.py).** 30 segundos sin audio, vertical. Fia saluda con la mano,
+explica con las palmas abiertas, se lleva la mano al pecho, señala arriba a la derecha, se queda
+pensando con el dedo en la barbilla, se sorprende, celebra con los puños, vuelve a explicar, se
+despide con la mano y termina guiñando el ojo con la V. Cada pose se pasa a la siguiente de forma
+suave y encima va el movimiento "vivo": respiración, balanceo, cabeza que asiente al hablar,
+parpadeos al azar, mirada que se mueve y boca que forma sílabas (A, I, U, E, O) en los tramos en
+que habla. La cámara se acerca poco a poco y se mueve un poco a la derecha cuando ella señala.
+
+```
+FIA_BASE=base.glb python3 fia_anim.py --out cuadros --res 540x960 --samples 3 --fast --step 2
+ffmpeg -framerate 12 -pattern_type glob -i 'cuadros/f*.png' -r 24 -c:v libx264 -pix_fmt yuv420p fia_anim.mp4
+```
+
+`--step 2` hace un cuadro de cada dos (12 por segundo, como en el anime) y el video sale a 24.
+`--fast` apaga el trazado de rayos. `--frames 13,49,121` hace solo esos cuadros para revisar
+poses, y `--start`/`--end` permiten repartir el trabajo entre varios procesos. Los cuadros que ya
+existen se saltan, así que se puede seguir donde se quedó.
