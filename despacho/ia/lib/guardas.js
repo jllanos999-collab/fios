@@ -31,6 +31,8 @@ const fin = (r) => { delete r.subir; return r; };
 //        comercios: Map(id → {is_active, category_id}), merchantActual, categoria, precioViejoDias, ahora }
 export const PIDE_MENU = /precio|cu[aá]nto (cuesta|vale|sale|cobran)|a c[oó]mo (est[aá]n?|es|son|sale|venden)|men[uú]|la carta|qu[ée] (\p{L}+ )?(tienen|tienes|hay|venden|ofrecen)|(tienen|tienes|hay|venden) (arepa|pollo|pizza|comida|hamburguesa|empanada|pica ?pollo|medicina|algo)/iu;
 
+const ENVIO_GUAGUA = /\b(por|en) (la |una )?(guagua|mensajer[ií]a|caribe ?tours|metro ?tours|vimenpaq|courier)\b/i;
+
 // ¿La cita está en algún mensaje anterior del cliente? (ctx.textosPrevios: los últimos mensajes del cliente, sin el actual)
 const enPrevios = (evidencia, ctx) => (ctx.textosPrevios ?? []).some((t) => anclada(evidencia, t));
 
@@ -43,6 +45,11 @@ export function verificarTurnoCliente(salida, schema, ctx) {
   // Preguntó por el menú/productos y la IA contesta sin haber buscado: podría inventar que hay o que no hay
   if (salida.action !== 'tools' && salida.action !== 'escalate' && !ctx.buscoCatalogo && PIDE_MENU.test(ctx.texto ?? ''))
     r.subir('retry', 'debe_buscar: pide search_catalog o list_merchants antes de responder sobre el menú o los productos');
+
+  // "por guagua", "por mensajería": es un envío fuera de la zona aunque la IA olvide marcarlo
+  if (ENVIO_GUAGUA.test(ctx.texto ?? '') && ['build_order', 'modify_order', 'ready_for_summary'].includes(salida.intent) &&
+      salida.order_fields?.shipping_mode !== 'intercity' && !ctx.envioMarcado)
+    r.subir('retry', 'envio_sin_marcar: el cliente habla de guagua/mensajería: pon shipping_mode "intercity", el lugar en out_of_zone_place y category "paqueteria"');
 
   const merchant = salida.order_fields?.merchant_id ?? ctx.merchantActual;
   if (salida.order_fields?.merchant_id) {

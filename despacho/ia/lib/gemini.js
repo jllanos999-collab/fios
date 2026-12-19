@@ -117,7 +117,8 @@ export async function buscarEnWeb({ key, sys, user, modelos, timeoutMs = 20000, 
           tools: [{ google_search: {} }], generationConfig: { temperature: 0 } }),
         signal: AbortSignal.timeout(timeoutMs) });
       if (!r.ok) {
-        intentos.push({ modelo: m.id, error: 'http_' + r.status });
+        const detalle = (await r.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 240);
+        intentos.push({ modelo: m.id, error: 'http_' + r.status, detalle });
         if (r.status === 401 || r.status === 403) return { error: 'clave_invalida', intentos };
         continue;
       }

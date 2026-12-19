@@ -246,7 +246,7 @@ async function verificar(ctx, salida, texto, draft, vistos, buscoCatalogo = fals
   const comercios = mids.length ? await ctx.db.select('merchants', { where: { id: ['in', mids] } }) : [];
   return verificarTurnoCliente(salida, SCHEMA(), {
     texto, buscoCatalogo, textosPrevios: previos, ahora: new Date(ahoraIso(ctx)), precioViejoDias: Number(await ajuste(ctx, 'price_stale_days', 7)),
-    categoria: salida?.order_fields?.category ?? draft?.category_id, merchantActual: draft?.merchant_id,
+    categoria: salida?.order_fields?.category ?? draft?.category_id, merchantActual: draft?.merchant_id, envioMarcado: draft?.shipping_mode === 'intercity',
     catalogo: new Map(items.map((i) => [i.id, i])), comercios: new Map(comercios.map((m) => [m.id, m])),
   });
 }
