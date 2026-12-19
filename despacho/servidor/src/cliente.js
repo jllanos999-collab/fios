@@ -4,6 +4,7 @@ import { equivalente } from '../../ia/lib/numeros.js';
 import { esquemaDe } from './llm.js';
 import { ajuste, ahoraIso, crearIncidente, enviar, escalar, guardarEstado, historial, obtenerConversacion, registrarIA, tasaActual, formatear } from './base.js';
 import { cargarPedido, textoResumen, total, producto } from './pedido.js';
+import { buscarNegocio, horaLocal, textoLugar } from './lugares.js';
 
 const SCHEMA = () => esquemaDe('cliente');
 
@@ -34,7 +35,7 @@ export async function descartarBorrador(ctx, conv, d, motivo) {
   if (d && ['draft', 'awaiting_customer_confirmation'].includes(d.status)) {
     await ctx.db.rpc('fn_transition_order', { p_order: d.id, p_to: 'cancelled', p_actor: 'system', p_actor_id: null, p_reason: motivo }).catch(() => {});
   }
-  await guardarEstado(ctx, conv, { draft_order_id: null, pin: null });
+  await guardarEstado(ctx, conv, { draft_order_id: null, pin: null, ultima_intencion: null });
 }
 const CIERRE = /\b(d[eé]ja(lo|la)?( eso| esto| as[ií])?|olv[ií]d(alo|ate|a eso)|ya no( quiero| lo quiero| hace falta)?|no importa|mejor no|cancela(lo)?)\b/i;
 
@@ -55,8 +56,11 @@ async function herramienta(ctx, conv, cliente, t, vistos) {
     case 'search_catalog': case 'get_merchant': {
       const r = await ctx.db.rpc('fn_search_catalog', { p_query: t.query ?? '', p_merchant: uuidONull(t.merchant_id), p_category: t.category ?? null });
       r.forEach((i) => { vistos.items.add(i.id); vistos.merchants.add(i.merchant_id); });
+      if (!r.length && t.tool === 'search_catalog' && t.query) return { items: [], nota: SIN_RESULTADOS };
       return r;
     }
+    case 'lookup_business':
+      return buscarNegocio(ctx, conv, t.query, (await zona(ctx))?.nombre);
     case 'get_saved_addresses':
       return (await ctx.db.select('customer_addresses', { where: { customer_id: cliente.id }, order: 'last_used_at.desc', limit: 5 }))
         .map((a) => ({ id: a.id, label: a.label, reference: a.reference }));
@@ -94,6 +98,9 @@ async function busquedaDelSistema(ctx, texto, draft, vistos) {
   salida.slice(0, 10).forEach((i) => { vistos.items.add(i.id); vistos.merchants.add(i.merchant_id); });
   return salida.slice(0, 10);
 }
+const SIN_RESULTADOS = 'Ningún comercio registrado tiene eso. No repitas la búsqueda. Si el cliente nombró un negocio, pide lookup_business con su nombre ' +
+  '(una vez) y luego trátalo como mandado (category "mandados", el negocio en pickup_text, el producto en free_text).';
+const BUSQUEDAS = ['search_catalog', 'get_merchant', 'list_merchants', 'lookup_business'];
 const uuidONull = (x) => (/^[0-9a-f-]{36}$/i.test(String(x ?? '')) ? x : null);
 
 // ---------------------------------------------------------------- turno
@@ -113,6 +120,8 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
       cliente: { nombre: cliente.name },
       zona: z ? { nombre: z.nombre, dentro: z.dentro, fuera: z.fuera, envios_fuera: z.envios_fuera } : null,
       borrador: draft ? resumenParaIA(draft) : null,
+      ...(!draft && conv.state?.pin ? { ubicacion_recibida: true } : {}),
+      hora_local: horaLocal(ahoraIso(ctx)),
       pedido_en_curso: !draft ? await pedidoEnCurso(ctx, cliente).then((o) => (o ? { code: o.code, status: o.status } : null)) : null,
       resultados_herramientas: resultados, mensajes: await historial(ctx, conv), origen,
       ...(nota ? { nota_sistema: nota } : {}),
@@ -124,13 +133,24 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
     }
     salida = r.salida;
     if (salida?.action === 'tools' && salida.tool_requests?.length && paso < 3) {
-      for (const t of salida.tool_requests) resultados.push({ tool: t.tool, args: t, result: await herramienta(ctx, conv, cliente, t, vistos) });
+      for (const t of salida.tool_requests) {
+        // la misma búsqueda dos veces no trae nada nuevo
+        const igual = resultados.find((x) => x.tool === t.tool && (x.args.query ?? '') === (t.query ?? '') && (x.args.merchant_id ?? '') === (t.merchant_id ?? ''));
+        resultados.push({ tool: t.tool, args: t, result: igual ? { repetida: true, nota: 'Ya hiciste esta búsqueda; usa ese resultado.' } : await herramienta(ctx, conv, cliente, t, vistos) });
+      }
       await registrarIA(ctx, { conv, orderId: draft?.id, agente: 'cliente', r, motivos: ['tools'] });
       continue;
     }
+    // Ya buscó bastante: tiene que responder con lo que hay (nunca un "dame un segundo" que se queda colgado)
+    if (salida?.action === 'tools') {
+      await registrarIA(ctx, { conv, orderId: draft?.id, agente: 'cliente', r, motivos: ['demasiadas_busquedas'], valida: false });
+      if (paso < 4) { nota = 'Ya no hay más búsquedas en este turno. Responde AHORA (action "reply") con lo que hay en resultados_herramientas. ' + SIN_RESULTADOS; continue; }
+      salida = { ...salida, action: 'reply', tool_requests: [] };
+      if (PROMETE_BUSCAR.test(salida.reply) || !salida.reply) salida.reply = RESPUESTA_SIN_RESULTADOS;
+    }
     // Red: "déjame ver…" sin pedir herramientas, o escalar por una simple pregunta de precios/menú → que lo vuelva a hacer
     if (!reintento && paso < 3) {
-      const yaBusco = resultados.some((x) => ['search_catalog', 'get_merchant', 'list_merchants'].includes(x.tool));
+      const yaBusco = resultados.some((x) => BUSQUEDAS.includes(x.tool));
       const promete = salida?.action !== 'tools' && !yaBusco && PROMETE_BUSCAR.test(salida?.reply ?? '');
       const escalaPorPrecio = (salida?.action === 'escalate' || salida?.need_human) && salida?.need_human_reason === 'unverified_price';
       if (promete || escalaPorPrecio) {
@@ -142,7 +162,7 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
         continue;
       }
     }
-    v = await verificar(ctx, salida, texto, draft, vistos, resultados.some((x) => ['search_catalog', 'get_merchant', 'list_merchants'].includes(x.tool)), previos);
+    v = await verificar(ctx, salida, texto, draft, vistos, resultados.some((x) => BUSQUEDAS.includes(x.tool)), previos);
     await registrarIA(ctx, { conv, orderId: draft?.id, agente: 'cliente', r, motivos: v.motivos,
       valida: v.decision !== 'retry', escalada: v.decision === 'escalate' });
     // No buscó en el catálogo antes de hablar del menú: el sistema busca por las palabras del cliente y se lo da
@@ -156,7 +176,8 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
     break;
   }
   const stale = (v?.motivos ?? []).filter((x) => x.startsWith('precio_referencial:')).map((x) => x.split(':')[1]);
-  await guardarEstado(ctx, conv, { stale: [...new Set([...(conv.state?.stale ?? []), ...stale])].slice(-30), vistos: { items: [...vistos.items].slice(-60), merchants: [...vistos.merchants].slice(-30) } });
+  await guardarEstado(ctx, conv, { stale: [...new Set([...(conv.state?.stale ?? []), ...stale])].slice(-30), vistos: { items: [...vistos.items].slice(-60), merchants: [...vistos.merchants].slice(-30) },
+    ultima_intencion: salida?.intent ?? null });
 
   if (!v || v.decision === 'retry') return escalar(ctx, conv, { motivo: 'salida de IA inválida dos veces: ' + (v?.motivos ?? []).join('; '), orderId: draft?.id });
   if (v.decision === 'escalate') return escalar(ctx, conv, { motivo: v.motivos.join('; '), orderId: draft?.id, contexto: { salida } });
@@ -182,12 +203,17 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
   }
   salida.show_items = (salida.show_items ?? []).filter((id) => vistos.items.has(id));
   salida._texto = texto;
+  // show_place: el sistema agrega lo que se encontró en internet del último negocio buscado
+  const lugar = [...resultados].reverse().find((x) => x.tool === 'lookup_business' && x.result?.encontrado);
+  salida._lugar = salida.show_place && lugar ? lugar.result.clave : null;
   if (PIDE_TASA.test(texto)) salida.show_rate = true;
   return aplicarCliente(ctx, conv, cliente, salida, v);
 }
 
 const sinTilde = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const PROMETE_BUSCAR = /d[ée]jame (ver|buscar|revisar|chequear|mostrarte)|te muestro (lo|qu[ée])|(un|dame un) (momento|momentito|segundo)|ya te (busco|digo|reviso)|voy a (buscar|revisar|ver)/i;
+const RESPUESTA_SIN_RESULTADOS = 'Ese negocio no lo tengo registrado, pero te lo podemos ir a comprar como mandado 🛵 ' +
+  '¿Me confirmas qué quieres exactamente y me mandas tu ubicación 📍?';
 const PIDE_TASA = /(a c[oó]mo|a cu[aá]nto|cu[aá]nto).{0,25}(d[oó]lar|d[oó]lares|us\$|usd)|tasa (del d[ií]a|de cambio|del d[oó]lar)/i;
 const PIDE_MENU = /precio|cu[aá]nto (cuesta|vale|sale|es|son|cobran)|men[uú]|la carta|qu[ée] (tienen|tienes|hay|venden|ofrecen)|opciones/i;
 
@@ -326,7 +352,8 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
   if (salida.intent === 'ready_for_summary' && d) return intentarResumen(ctx, conv, d, salida.reply);
   const tasa = salida.show_rate ? await tasaActual(ctx) : null;
   const lineaTasa = tasa ? `\n\n💵 Tasa de hoy: US$1 = ${formatear(Math.round(tasa * 100), 'DOP')}. Puedes pagar en pesos o en dólares.` : '';
-  return enviar(ctx, conv, { texto: salida.reply + await textoMenu(ctx, salida.show_items) + lineaTasa }, d?.id);
+  const lineaLugar = salida._lugar ? textoLugar(conv, salida._lugar) : '';
+  return enviar(ctx, conv, { texto: salida.reply + await textoMenu(ctx, salida.show_items) + lineaLugar + lineaTasa }, d?.id);
 }
 
 async function recalcularEstimado(ctx, orderId) {
@@ -453,29 +480,51 @@ export async function enviarResumenAprobado(ctx, orderId) {
 }
 
 // Pin de ubicación del cliente
-export async function ubicacionCliente(ctx, conv, lat, lng) {
+// silencioso: llegó junto con un texto (mismo lote): se guarda sin contestar; el turno del texto responde por los dos
+export async function ubicacionCliente(ctx, conv, lat, lng, { silencioso = false } = {}) {
   const d = await borrador(ctx, conv);
   const z = await ctx.db.rpc('fn_zone_check', { p_lat: lat, p_lng: lng });
+  const enviarSi = (salida, orderId) => (silencioso ? null : enviar(ctx, conv, salida, orderId));
   if (!d) {
     await guardarEstado(ctx, conv, { pin: { lat, lng } });
     if (!z.ok) return fueraDeZonaPorPin(ctx, conv, z);
+    if (silencioso) return null;
+    // ¿Acaba de pedir algo (y su turno no llegó a armar el pedido)? El pin es parte de esa misma conversación
+    const pedido = ['build_order', 'browse', 'modify_order'].includes(conv.state?.ultima_intencion) ? await textosRecientes(ctx, conv) : [];
+    if (pedido.length) return turnoCliente(ctx, conv, [...pedido, '📍 [envió su ubicación]'].join('\n'), { origen: 'text' });
     return enviar(ctx, conv, { texto: '📍 Ubicación recibida, está dentro de nuestra zona ✅\n¿Qué necesitas? Pedir comida o algo de una tienda, un mandado, o llevar un paquete.' });
   }
   // Paquete dentro de la zona sin comercio: el primer pin es dónde recogemos, el segundo dónde entregamos
   if (d.kind === 'parcel' && !d.merchant_id && d.shipping_mode !== 'intercity' && d.pickup_lat == null) {
     await ctx.db.update('orders', { id: d.id }, { pickup_lat: lat, pickup_lng: lng });
     if (!z.ok) return fueraDeZonaPorPin(ctx, conv, z, d.id);
-    return enviar(ctx, conv, { texto: '📍 Listo, ahí recogemos el paquete ✅\nAhora mándame el pin 📍 de *dónde lo entregamos* (o escríbeme la dirección y una referencia).' }, d.id);
+    return enviarSi({ texto: '📍 Listo, ahí recogemos el paquete ✅\nAhora mándame el pin 📍 de *dónde lo entregamos* (o escríbeme la dirección y una referencia).' }, d.id);
   }
   if (d.shipping_mode === 'intercity') {   // en un envío, el pin es dónde recogemos
     await ctx.db.update('orders', { id: d.id }, { pickup_lat: lat, pickup_lng: lng });
     if (!z.ok) return fueraDeZonaPorPin(ctx, conv, z, d.id);
-    return enviar(ctx, conv, { texto: '📍 Listo, ahí recogemos el paquete ✅' }, d.id);
+    return enviarSi({ texto: '📍 Listo, ahí recogemos el paquete ✅' }, d.id);
   }
   await ctx.db.update('orders', { id: d.id }, { dropoff_lat: lat, dropoff_lng: lng });
   if (!z.ok) return fueraDeZonaPorPin(ctx, conv, z, d.id);
-  if (!d.dropoff_reference) return enviar(ctx, conv, { texto: '📍 Recibido. ¿Alguna referencia para encontrarte? (color de la casa, frente a qué queda…)' }, d.id);
-  return enviar(ctx, conv, { texto: '📍 Ubicación actualizada ✅' }, d.id);
+  if (!d.dropoff_reference) return enviarSi({ texto: '📍 Recibido. ¿Alguna referencia para encontrarte? (color de la casa, frente a qué queda…)' }, d.id);
+  return enviarSi({ texto: '📍 Ubicación actualizada ✅' }, d.id);
+}
+
+// Textos del cliente de los últimos minutos que todavía no armaron un pedido (sin saludos ni el pin mismo)
+const RECIENTE_MS = 10 * 60e3;
+async function textosRecientes(ctx, conv) {
+  const m = await ctx.db.select('messages', { where: { conversation_id: conv.id }, order: 'created_at.desc', limit: 8,
+    columns: 'direction,type,body,created_at' });
+  const desde = Date.parse(m[0]?.created_at) - RECIENTE_MS;   // m[0] es el pin que acaba de llegar
+  const salida = [];
+  for (const [n, x] of m.entries()) {   // del más nuevo hacia atrás, hasta otro pin
+    if (Date.parse(x.created_at) < desde) break;
+    if (x.direction !== 'in') continue;
+    if (x.type === 'location') { if (n > 0) break; continue; }
+    if (['text', 'audio'].includes(x.type) && x.body && !/^\s*(hola|buenas?( \w+)?|saludos|ok|gracias)\W*$/i.test(x.body)) salida.unshift(x.body);
+  }
+  return salida.slice(-3);
 }
 
 export { producto };

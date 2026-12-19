@@ -3,7 +3,8 @@
 // Opcional: GEMINI_MODEL=id  → se prueba primero ese modelo y luego la cascada normal.
 import { readFileSync, appendFileSync } from 'node:fs';
 import { paraModelo } from '../lib/esquema.js';
-import { generarJSON, resolverModelos, MODELOS_GRATIS } from '../lib/gemini.js';
+import { buscarEnWeb, generarJSON, resolverModelos, MODELOS_GRATIS } from '../lib/gemini.js';
+import { SYS_LUGARES, horaLocal } from '../../servidor/src/lugares.js';
 import { verificarTurnoCliente, verificarTurnoRepartidor } from '../lib/guardas.js';
 
 const aqui = (p) => new URL('../' + p, import.meta.url);
@@ -57,6 +58,9 @@ for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
   if (e.action && !e.action.includes(res.salida.action) && !(e.o_motivo && v.motivos.some((x) => x.startsWith(e.o_motivo)))) fallas.push(`action ${res.salida.action} ∉ ${e.action}`);
   if (e.show_items && !(res.salida.show_items ?? []).length) fallas.push('no puso show_items');
   if (e.show_rate && !res.salida.show_rate) fallas.push('no puso show_rate');
+  if (e.herramienta && !(res.salida.tool_requests ?? []).some((x) => x.tool === e.herramienta) && !(e.o_motivo && v.motivos.some((x) => x.startsWith(e.o_motivo))))
+    fallas.push(`no pidió ${e.herramienta}`);
+  if (e.reply_incluye && !new RegExp(e.reply_incluye, 'i').test(res.salida.reply ?? '')) fallas.push(`reply sin /${e.reply_incluye}/`);
   if (e.intent && !e.intent.includes(res.salida.intent)) fallas.push(`intent ${res.salida.intent} ∉ ${e.intent}`);
   for (const [k, val] of Object.entries(e.campo ?? {})) {
     const got = String(res.salida.order_fields?.[k] ?? '');
@@ -70,11 +74,20 @@ for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
   console.log(`${fallas.length ? '✗' : '✓'} ${c.id}  [${res.label}] ${res.salida.intent} → ${v.decision}  ${v.motivos.join(' | ')}` +
     `${saltos ? '\n    saltos: ' + saltos : ''}\n    reply: ${res.salida.reply}${fallas.length ? '\n    FALLAS: ' + fallas.join('; ') : ''}`);
 }
+// Búsqueda en internet real (informativa, no cuenta como caso): un negocio que no está en la base
+let web = '';
+if (!filtro || filtro === 'web') {
+  const r = await buscarEnWeb({ key: KEY, sys: SYS_LUGARES, modelos,
+    user: `Negocio: Little Caesars\nZona: Higüey, La Altagracia, República Dominicana\nHora local ahora: ${horaLocal(new Date().toISOString())}` });
+  web = r.error ? `falló: ${r.error} ${JSON.stringify(r.intentos)}` : `${r.modelo} · buscó en Google: ${r.buscado ? 'sí' : 'no'} · ${JSON.stringify(r.salida)}`;
+  console.log('\nBúsqueda en internet (Little Caesars, Higüey):', web);
+}
 const uso = Object.entries(usoModelos).map(([k, n]) => `${k}: ${n}`).join(' · ');
 console.log(`\n${ok}/${total} casos OK · respondieron: ${uso}`);
 if (process.env.GITHUB_STEP_SUMMARY) {
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Evaluación IA con Gemini: ${ok}/${total} casos OK\n` +
     `Cascada: ${MODELOS_GRATIS.map((m) => m.label).join(' → ')}\n\nRespondieron: ${uso || 'ninguno'}\n\n` +
-    '| | Caso | Mensaje | Resultado | Respuesta de la IA | Modelo · detalle |\n|---|---|---|---|---|---|\n' + filas.join('\n') + '\n');
+    '| | Caso | Mensaje | Resultado | Respuesta de la IA | Modelo · detalle |\n|---|---|---|---|---|---|\n' + filas.join('\n') + '\n' +
+    (web ? `\n### Búsqueda en internet (Little Caesars, Higüey)\n\n\`\`\`\n${web.slice(0, 1500)}\n\`\`\`\n` : ''));
 }
 process.exit(ok === total ? 0 : 1);

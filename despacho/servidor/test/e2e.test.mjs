@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { prepararDb } from '../dev/preparar-db.mjs';
 import { crearDbPg } from '../dev/pg-db.mjs';
 import { crearCanalSim } from '../src/canal/sim.js';
-import { procesarEntrada } from '../src/orquestador.js';
+import { procesarEntrada, procesarLote } from '../src/orquestador.js';
 import { alTemporizador } from '../src/despacho.js';
 import { enviarResumenAprobado } from '../src/cliente.js';
 import { crearAlertador } from '../src/alertas.js';
@@ -28,6 +28,9 @@ const llm = {
     return { salida: typeof sig === 'function' ? sig(JSON.parse(user)) : sig, modelo: 'simulado', version: 'sim', ms: 1 };
   },
 };
+// Búsqueda en internet simulada (negocios que no están en la base)
+let webRespuesta = null;
+llm.web = async ({ user }) => { llm.webPedidos = [...(llm.webPedidos ?? []), user]; return webRespuesta ? { salida: webRespuesta, modelo: 'simulado', version: 'sim', ms: 1 } : { error: 'sin_web' }; };
 const guion = (agente, ...salidas) => { (cola[agente] ??= []).push(...salidas); };
 const cli = (o) => ({ action: 'reply', intent: 'other', reply: 'Listo 👍', need_human: false, need_human_reason: 'none', confidence: 0.95, ...o });
 const rep = (o) => ({ reply: 'Recibido', need_human: false, need_human_reason: 'none', confidence: 0.95, ...o });
@@ -591,6 +594,92 @@ t('25. alarma de pedido sin repartidor: trae qué es, dónde recoger y el mapa d
   assert.match(t, /1 dulce de leche/);
   assert.match(t, /Recoger: Miguel Repostería/);
   assert.match(t, /maps\.google\.com\/\?q=18\.62,-68\.71 \(fuera del auto aire\)/);
+});
+
+t('26. texto y pin seguidos se atienden como UN caso: una sola respuesta y el pedido ya lleva la ubicación', async () => {
+  const C = '18097770026';
+  const msj = (m) => ({ canal: 'sim', id_externo: 'e2e-' + ++n, wa_id: C, tipo: 'text', ...m });
+  guion('cliente', (u) => {
+    assert.equal(u.ubicacion_recibida, true, 'la IA sabe que ya llegó el pin');
+    return cli({ intent: 'build_order', reply: 'Claro, te la compramos 🛵 ¿Alguna referencia para encontrarte?',
+      cart_ops: [{ op: 'add', free_text: 'pizza de 350', qty: 1, evidence: 'una pizza de little ceasers, la de 350' }],
+      order_fields: { category: 'mandados', pickup_text: 'Little Caesars' } });
+  });
+  const r = await procesarLote(ctx, [msj({ texto: 'Weo, comprame una pizza de little ceasers, la de 350 y un refresco familiar' }),
+    msj({ tipo: 'location', lat: 18.6135, lng: -68.7040 })]);
+  assert.equal(r.length, 2);
+  const ms = await bandeja(C);
+  assert.equal(ms.length, 1, 'una sola respuesta: ' + textos(ms));
+  assert.doesNotMatch(textos(ms), /Qué necesitas/);
+  const o = await pedidoDe(C);
+  assert.equal(o.category_id, 'mandados');
+  assert.ok(o.dropoff_lat != null, 'el pin quedó como entrega');
+  // ambos mensajes quedaron procesados
+  const ev = await db.pool.query(`select processed_at from webhook_events where external_id in ($1, $2)`, ['e2e-' + (n - 1), 'e2e-' + n]);
+  assert.ok(ev.rows.every((x) => x.processed_at));
+});
+
+t('27. pin que llega cuando el turno del pedido ya pasó (sin borrador): se lee junto con lo que pidió, no "¿qué necesitas?"', async () => {
+  const C = '18097770027';
+  guion('cliente', cli({ intent: 'build_order', reply: '¡Claro! ¿De qué tamaño?' }));   // no armó pedido todavía
+  await texto(C, 'Quiero un pica pollo de Yulissa de 250');
+  await bandeja(C);
+  guion('cliente', (u) => {
+    assert.equal(u.ubicacion_recibida, true);
+    return cli({ intent: 'build_order', reply: 'Perfecto, ya tengo tu ubicación ✅ ¿Alguna referencia?',
+      cart_ops: [{ op: 'add', free_text: 'pica pollo', qty: 1, evidence: 'un pica pollo de Yulissa' }],
+      order_fields: { category: 'mandados', pickup_text: 'Yulissa' } });
+  });
+  await llega(C, { tipo: 'location', lat: 18.6135, lng: -68.7040 });
+  const ms = textos(await bandeja(C));
+  assert.match(ms, /ya tengo tu ubicación/);
+  assert.doesNotMatch(ms, /Qué necesitas/);
+  const o = await pedidoDe(C);
+  assert.equal(o.pickup_text, 'Yulissa');
+  assert.ok(o.dropoff_lat != null);
+});
+
+t('28. negocio que no está en la base: se busca en internet; si está cerrado se dice; el menú de internet lo agrega el sistema; nunca se queda en "dame un segundo"', async () => {
+  const C = '18097770028';
+  webRespuesta = { encontrado: true, nombre: 'Little Caesars Higüey', direccion: 'Av. Laguna Llana, Higüey', abierto_ahora: false,
+    horario_hoy: '10:00–22:00', menu: [{ nombre: 'Pizza Classic Pepperoni', precio_dop: 350 }, { nombre: 'Crazy Bread', precio_dop: 150 }] };
+  guion('cliente',
+    cli({ action: 'tools', intent: 'build_order', reply: 'Déjame ver', tool_requests: [{ tool: 'search_catalog', query: 'Little Caesars' }] }),
+    (u) => {
+      assert.match(u.resultados_herramientas[0].result.nota, /lookup_business/, 'búsqueda vacía trae la pista');
+      return cli({ action: 'tools', intent: 'build_order', reply: '', tool_requests: [{ tool: 'lookup_business', query: 'Little Caesars' }] });
+    },
+    (u) => {
+      const r = u.resultados_herramientas[1].result;
+      assert.equal(r.abierto_ahora, false);
+      assert.deepEqual(r.menu, ['Pizza Classic Pepperoni', 'Crazy Bread'], 'la IA ve los nombres, no los precios');
+      assert.ok(u.hora_local);
+      return cli({ intent: 'build_order', reply: 'Little Caesars está cerrado ahora, abre a las 10 de la mañana. ¿Te busco otra opción?', show_place: true });
+    });
+  await texto(C, 'Comprame una pizza de little caesars');
+  let ms = textos(await bandeja(C));
+  assert.match(ms, /cerrado ahora/);
+  assert.match(ms, /🔴 Cerrado ahora/);
+  assert.match(ms, /Pizza Classic Pepperoni — RD\$350/);
+  assert.match(ms, /Datos de internet/);
+  assert.match(llm.webPedidos.at(-1), /Higüey/);
+  // la segunda vez no se vuelve a buscar en internet (guardado unas horas)
+  const antes = llm.webPedidos.length;
+  guion('cliente',
+    cli({ action: 'tools', intent: 'build_order', reply: '', tool_requests: [{ tool: 'lookup_business', query: 'little caesars' }] }),
+    cli({ intent: 'build_order', reply: 'Sigue cerrado por ahora 🙏' }));
+  await texto(C, 'y a qué hora abre?');
+  assert.equal(llm.webPedidos.length, antes);
+  await bandeja(C);
+
+  // la IA insiste en buscar y buscar: el sistema la obliga a responder, y si promete "un segundo" se cambia por algo útil
+  const otra = cli({ action: 'tools', intent: 'build_order', reply: 'Dame un segundo 👇', tool_requests: [{ tool: 'search_catalog', query: 'pizza' }] });
+  guion('cliente', otra, otra, otra, otra, otra);
+  await texto(C, 'Te acabo de decir Little Caesar la pizza de 350 pesos y un refresco tamaño familiar');
+  ms = textos(await bandeja(C));
+  assert.doesNotMatch(ms, /segundo/);
+  assert.match(ms, /mandado/);
+  webRespuesta = null;
 });
 
 t('12. no quedó guion sin usar ni errores de sistema', async () => {

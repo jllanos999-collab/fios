@@ -100,3 +100,37 @@ export async function generarJSON({ key, sys, user, schema, modelos, rondas = 2,
   }
   return { error: 'todos_los_modelos_fallaron', intentos };
 }
+
+/**
+ * Búsqueda en internet (Google Search dentro de Gemini) para un negocio que NO está en nuestra base.
+ * El modo JSON no se combina con la búsqueda: se pide el JSON en el texto y se extrae.
+ * Devuelve { salida, modelo, fuentes } o { error }.
+ */
+export async function buscarEnWeb({ key, sys, user, modelos, timeoutMs = 20000, fetchImpl = fetch }) {
+  const lista = (modelos ?? await resolverModelos(key, MODELOS_GRATIS, fetchImpl)).filter((m) => !/^gemma/.test(m.id));
+  const intentos = [];
+  for (const m of lista) {
+    try {
+      const r = await fetchImpl(`${API}models/${m.id}:generateContent`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: user }] }], systemInstruction: { parts: [{ text: sys }] },
+          tools: [{ google_search: {} }], generationConfig: { temperature: 0 } }),
+        signal: AbortSignal.timeout(timeoutMs) });
+      if (!r.ok) {
+        intentos.push({ modelo: m.id, error: 'http_' + r.status });
+        if (r.status === 401 || r.status === 403) return { error: 'clave_invalida', intentos };
+        continue;
+      }
+      const j = await r.json();
+      const c = j.candidates?.[0];
+      const t = (c?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join('');
+      const salida = extraer(t);
+      if (!salida) { intentos.push({ modelo: m.id, error: 'no_es_json' }); continue; }
+      const fuentes = (c?.groundingMetadata?.groundingChunks ?? []).map((g) => g.web?.title).filter(Boolean).slice(0, 5);
+      return { salida, modelo: m.id, fuentes, buscado: !!c?.groundingMetadata?.webSearchQueries?.length, intentos };
+    } catch (e) {
+      intentos.push({ modelo: m.id, error: e?.name === 'TimeoutError' ? 'timeout' : 'red' });
+    }
+  }
+  return { error: 'todos_los_modelos_fallaron', intentos };
+}

@@ -39,7 +39,8 @@
               "get_merchant",
               "get_saved_addresses",
               "get_order_status",
-              "quote_delivery"
+              "quote_delivery",
+              "lookup_business"
             ]
           },
           "query": {
@@ -101,6 +102,10 @@
     "show_rate": {
       "type": "boolean",
       "description": "true si el cliente pregunta a cómo reciben el dólar: el sistema agrega la tasa del día"
+    },
+    "show_place": {
+      "type": "boolean",
+      "description": "true para que el sistema agregue lo que lookup_business encontró en internet (dirección, si está abierto, menú con precios aprox.)"
     },
     "cart_ops": {
       "type": "array",

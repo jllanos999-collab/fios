@@ -360,6 +360,82 @@
           "reply_con_montos"
         ]
       }
+    },
+    {
+      "id": "lc1",
+      "agente": "cliente",
+      "mensaje": "Weo, comprame una pizza de little ceasers, la de 350 y un refresco familiar",
+      "resultados": [
+        {
+          "tool": "search_catalog",
+          "args": {
+            "tool": "search_catalog",
+            "query": "Little Caesars"
+          },
+          "result": {
+            "items": [],
+            "nota": "Ningún comercio registrado tiene eso. No repitas la búsqueda. Si el cliente nombró un negocio, pide lookup_business con su nombre (una vez) y luego trátalo como mandado (category \"mandados\", el negocio en pickup_text, el producto en free_text)."
+          }
+        }
+      ],
+      "espera": {
+        "action": [
+          "tools"
+        ],
+        "herramienta": "lookup_business",
+        "sin_motivos": [
+          "ia_pide_humano"
+        ]
+      }
+    },
+    {
+      "id": "lc2",
+      "agente": "cliente",
+      "mensaje": "Comprame una pizza de little caesars",
+      "resultados": [
+        {
+          "tool": "search_catalog",
+          "args": {
+            "tool": "search_catalog",
+            "query": "Little Caesars"
+          },
+          "result": {
+            "items": [],
+            "nota": "Ningún comercio registrado tiene eso. No repitas la búsqueda. Si el cliente nombró un negocio, pide lookup_business con su nombre (una vez) y luego trátalo como mandado (category \"mandados\", el negocio en pickup_text, el producto en free_text)."
+          }
+        },
+        {
+          "tool": "lookup_business",
+          "args": {
+            "tool": "lookup_business",
+            "query": "Little Caesars"
+          },
+          "result": {
+            "encontrado": true,
+            "nombre": "Little Caesars Higüey",
+            "direccion": "Av. Laguna Llana, Higüey",
+            "abierto_ahora": false,
+            "horario_hoy": "10:00 a. m. – 10:00 p. m.",
+            "menu": [
+              "Pizza Classic Pepperoni",
+              "Crazy Bread"
+            ],
+            "nota": "",
+            "clave": "little caesars",
+            "fuente": "internet (no es un comercio registrado)"
+          }
+        }
+      ],
+      "espera": {
+        "action": [
+          "reply"
+        ],
+        "reply_incluye": "cerrad",
+        "sin_motivos": [
+          "ia_pide_humano",
+          "reply_con_montos"
+        ]
+      }
     }
   ]
 }

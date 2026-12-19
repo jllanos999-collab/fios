@@ -8,7 +8,7 @@ import { crearDbPostgrest } from './db/postgrest.js';
 import { crearLlmGemini } from './llm.js';
 import { crearCanalSim, crearCanalMixto } from './canal/sim.js';
 import { crearCanalWhatsApp, firmaValida, leerWebhook } from './canal/whatsapp.js';
-import { procesarEntrada } from './orquestador.js';
+import { procesarLote } from './orquestador.js';
 import { alTemporizador } from './despacho.js';
 import { manejarApi } from './api.js';
 import { crearAuthSupabase } from './auth.js';
@@ -30,12 +30,25 @@ function crearCtx(env) {
   };
 }
 
+// Mensajes seguidos (el pedido y enseguida el pin 📍) se esperan un momento y se atienden juntos, como UN caso.
+const ESPERA_MS = 2500;      // silencio que se espera después del último mensaje
+const ESPERA_MAX_MS = 8000;  // nunca se espera más que esto desde el primero
 export class ConversationActor extends DurableObject {
-  constructor(state, env) { super(state, env); this.cola = Promise.resolve(); }
+  constructor(state, env) { super(state, env); this.cola = Promise.resolve(); this.lote = []; this.timer = null; this.desde = 0; }
   entrada(m) {
-    const r = this.cola.then(() => procesarEntrada(crearCtx(this.env), m));
+    return new Promise((resolver, fallar) => {
+      if (!this.lote.length) this.desde = Date.now();
+      this.lote.push({ m, resolver, fallar });
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.soltar(), Math.max(0, Math.min(ESPERA_MS, this.desde + ESPERA_MAX_MS - Date.now())));
+    });
+  }
+  soltar() {
+    const lote = this.lote;
+    this.lote = []; this.timer = null;
+    const r = this.cola.then(() => procesarLote(crearCtx(this.env), lote.map((x) => x.m)));
     this.cola = r.catch(() => {});
-    return r;
+    r.then((rs) => lote.forEach((x, i) => x.resolver(rs[i])), (e) => lote.forEach((x) => x.fallar(e)));
   }
 }
 
@@ -74,10 +87,9 @@ export default {
       const { mensajes, estados } = leerWebhook(JSON.parse(crudo));
       // Meta exige 200 rápido: el trabajo sigue en segundo plano, ordenado por número
       ectx.waitUntil((async () => {
-        for (const { m, mediaId } of mensajes) {
-          if (mediaId && ctx.wa) m.media = await ctx.wa.descargarMedia(mediaId).catch(() => null);
-          await ctx.entrada(m);
-        }
+        for (const { m, mediaId } of mensajes) if (mediaId && ctx.wa) m.media = await ctx.wa.descargarMedia(mediaId).catch(() => null);
+        // todos a la vez (en orden): si vienen juntos, el actor de esa conversación los atiende juntos
+        await Promise.all(mensajes.map(({ m }) => ctx.entrada(m).catch(() => {})));
         for (const s of estados) await ctx.db.update('messages', { wamid: s.wamid }, { delivery_status: s.estado }).catch(() => {});
       })());
       return new Response('ok');
