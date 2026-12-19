@@ -75,3 +75,13 @@ logo "Fi", y botines negros con suela azul brillante, collar acolchado, cordones
 módulo vertical al lado de la cabeza y bloque arriba, todos con "Fi". La vista `--cam cuerpo`
 ahora es vertical (usar `--res 1080x1620`), con una pierna en pose y el piso con anillos de
 luz.
+
+**Muslos y pulido general (v6).** Muslos y caderas más gruesos como en la referencia: cada
+pierna se ensancha alrededor de su hueso (sobre todo hacia fuera), la cintura y las manos no
+cambian, y la ropa (falda, medias y botines) se adapta sola. Falda con más vuelo y pretina sin
+brillo gris; bandas azules de las medias dentro de la misma malla (no se separan al doblar la
+pierna); botines más altos y gruesos, con suela negra y franja azul brillante, cordones
+cruzados y placa "Fi" delante. Pose de cuerpo entero con la rodilla derecha hacia dentro y el
+pie hacia fuera, de puntillas. Pelo con más contraste entre mechones (sombras más marcadas),
+ribete azul de las sisas pegado a la propia camiseta (sin ondas al levantar los brazos) y el
+"Fi" del brazo extendido se lee de frente.

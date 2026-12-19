@@ -190,8 +190,8 @@ def materials(objs):
             img = tex_of(m); n = m.name
             if n.startswith('Hair_00'):
                 spe = bpy.data.images.get('Hair_00_spe')
-                nm = toon('fia_hair', img, shade=(0.52, 0.7, 0.92), recolor=blue_hair, rim=(0.4, 0.8, 1.0), rim_s=0.55, spec=None, lo=-0.1, hi=0.35, light_mix=0.08,
-                          ao=0.45, ao_dist=0.14, ao_col=(0.3, 0.6, 0.9), hair_spec=0.5, vgrad=(1.36, 1.58, (0.5, 0.64, 0.88)))
+                nm = toon('fia_hair', img, shade=(0.4, 0.56, 0.88), recolor=blue_hair, rim=(0.4, 0.8, 1.0), rim_s=0.42, spec=None, lo=-0.1, hi=0.35, light_mix=0.08,
+                          ao=0.7, ao_dist=0.09, ao_col=(0.2, 0.4, 0.85), hair_spec=0.55, vgrad=(1.36, 1.58, (0.46, 0.6, 0.88)))
             elif n.startswith('HairBack'):
                 nm = toon('fia_hairback', img, shade=(0.6, 0.7, 0.95), recolor=(0.047, 0.095, blue_hair[2]), rim_s=0.4, ao=0.6, ao_dist=0.18)
             elif n.startswith('EyeIris'):
@@ -229,12 +229,15 @@ def materials(objs):
     M['cloth'] = toon('fia_cloth', None, col='#1a2132', shade=(0.5, 0.56, 0.78), rim=(0.25, 0.55, 1.0), rim_s=0.6, lo=0.0, hi=0.65, gloss=0.35,
                       ao=0.6, ao_dist=0.15, ao_col=(0.3, 0.35, 0.55))
     M['cloth2'] = toon('fia_cloth2', None, col='#1d2536', shade=(0.55, 0.6, 0.8), rim=(0.25, 0.55, 1.0), rim_s=0.5, gloss=0.5, ao=0.5)
+    M['skirt'] = toon('fia_skirtm', None, col='#161c2c', shade=(0.6, 0.66, 0.9), rim=(0.25, 0.55, 1.0), rim_s=0.5, lo=0.0, hi=0.7, gloss=0.1,
+                      ao=0.55, ao_dist=0.12, ao_col=(0.3, 0.35, 0.6), light_mix=0.1, tint=(0.86, 0.92, 1.0))   # falda: negro azulado, sin brillo marrón
     M['tie'] = toon('fia_tie', None, col='#2189ea', shade=(0.5, 0.62, 0.9), rim=(0.45, 0.8, 1.0), rim_s=0.45, gloss=0.4, lo=0.0, hi=0.65, ao=0.5)
     M['trim'] = glowm('fia_trim', '#2a8cff', 1.7)
     M['stock'] = toon('fia_stock', None, col='#10141f', shade=(0.45, 0.5, 0.75), rim=(0.3, 0.6, 1.0), rim_s=0.8, lo=0.0, hi=0.6, gloss=0.55,
                       ao=0.4, ao_dist=0.12, ao_col=(0.3, 0.35, 0.55))
     M['boot'] = toon('fia_boot', None, col='#121722', shade=(0.5, 0.55, 0.78), rim=(0.3, 0.6, 1.0), rim_s=0.6, lo=0.0, hi=0.6, gloss=0.6, ao=0.5)
-    M['sole'] = glowm('fia_sole', '#2f9bff', 2.6)      # ribete azul (brilla menos que antes: tela, no neón)
+    M['sole'] = glowm('fia_sole', '#2f9bff', 2.6)
+    M['lace'] = toon('fia_lace', None, col='#3b4b6b', shade=(0.6, 0.65, 0.85), rim=(0.3, 0.6, 1.0), rim_s=0.4)      # ribete azul (brilla menos que antes: tela, no neón)
     M['white'] = toon('fia_white', None, col='#f4f8ff', shade=(0.8, 0.85, 0.95), rim_s=0.0, emit='#ffffff', emit_s=0.5)
     M['dark'] = toon('fia_dark', None, col='#0d1018', shade=(0.6, 0.65, 0.8), rim=(0.3, 0.6, 1.0), rim_s=0.5, gloss=0.6)
     M['glow'] = glowm('fia_glow', '#36a3ff', 5.0)
@@ -357,9 +360,43 @@ def import_base():
     global ARM; ARM = objs['Root']
     tm = twist_map()
     for n in ('Body', 'Face', 'Hair'): merge_groups(objs[n], tm)
+    thick_legs(objs['Body'])
     bob_hair(objs['Hair'])
     face_reshape(objs['Face'])
     return objs
+
+LEG_GAIN = [(0.08, 0.0), (0.2, 0.02), (0.33, 0.1), (0.44, 0.03), (0.52, 0.06), (0.6, 0.3), (0.68, 0.42),
+            (0.76, 0.42), (0.84, 0.3), (0.91, 0.14), (0.97, 0.03), (1.02, 0.0)]
+
+def thick_legs(body, gain=LEG_GAIN, w_in=0.75):
+    """Muslos y caderas más gruesos (como la referencia): cada pierna se ensancha alrededor de su hueso,
+    sobre todo hacia fuera y por delante/detrás; hacia dentro solo un poco, sin cruzar el centro.
+    Solo se mueve lo que pesa en caderas/piernas (las manos y la cintura no cambian)."""
+    me = body.data; mw = body.matrix_world; inv = mw.inverted()
+    legs = {'J_Bip_C_Hips'} | {f'J_Bip_{s}_{b}' for s in 'LR' for b in ('UpperLeg', 'LowerLeg', 'Foot')}
+    gi = {g.index for g in body.vertex_groups if g.name in legs}
+    bones = ARM.data.bones; am = ARM.matrix_world
+    def line(b):
+        return am @ bones[b].head_local, am @ bones[b].tail_local
+    up_h, up_t = line('J_Bip_L_UpperLeg'); lo_h, lo_t = line('J_Bip_L_LowerLeg')
+    def center(z):
+        a, b = (up_h, up_t) if z >= lo_h.z else (lo_h, lo_t)
+        t = min(1.0, max(0.0, (a.z - z) / (a.z - b.z)))
+        return a.lerp(b, t)
+    for v in me.vertices:
+        w = sum(g.weight for g in v.groups if g.group in gi)
+        if w < 0.01: continue
+        p = mw @ v.co; g_ = lerp_tab(p.z, gain) * min(1.0, w)
+        if g_ <= 0: continue
+        s = 1.0 if p.x >= 0 else -1.0; c = center(p.z)
+        dx = p.x - s * c.x; dy = p.y - c.y
+        wx = 1.0 if dx * s >= 0 else w_in * _sstep(0.0, 0.035, abs(p.x))
+        front = lerp_tab(p.z, [(0.78, 0.85), (0.88, 0.1)])          # la barriga no crece
+        wy = front if dy < 0 else 0.8
+        nx = p.x + dx * g_ * wx
+        if nx * s < min(p.x * s, 0.005): nx = s * min(p.x * s, 0.005)
+        v.co = inv @ Vector((nx, p.y + dy * g_ * wy, p.z))
+    me.update()
 
 def face_reshape(face, eye_s=(1.19, 1.29), chin=0.93, cheek=0.04, nose=0.006):
     """Ojos más grandes, nariz más pequeña, barbilla más corta y mejillas más llenas (más parecida a la referencia).
@@ -537,7 +574,7 @@ def outfit(objs, M):
     smooth(top, 1); P.append(top)
     bpy.context.view_layer.update()
     # bordes de las sisas y el cuello: se alisan (sin dientes) y llevan ribete azul encima
-    mw = top.matrix_world; inv = mw.inverted(); tv = top.data.vertices
+    mw = top.matrix_world; inv = mw.inverted(); tv = top.data.vertices; trims = []
     for k, li in enumerate(boundary_loops(top, idx=True)):
         lp = [mw @ tv[i].co for i in li]
         if len(lp) < 8: continue
@@ -546,9 +583,10 @@ def outfit(objs, M):
         for j, q in enumerate(S): kd.insert(q, j)
         kd.balance()
         for i in li: tv[i].co = inv @ kd.find(mw @ tv[i].co)[0]
-        tr = tube_line('fia_toptrim%d' % k, S, 0.0017, M['trim'])
-        P.append(bind(tr, body, k=4))
+        trims.append(tube_line('fia_toptrim%d' % k, S, 0.0017, M['trim']))
     top.data.update()
+    # el ribete toma los pesos de la propia camiseta: sigue su borde exacto al levantar los brazos (sin ondas)
+    for tr in trims: P.append(bind(tr, top, k=3))
     # falda plisada, medias largas y botines (como la referencia de cuerpo entero)
     under = region_copy(body, 'fia_under', lambda p: 0.82 < p.z < 0.99, lambda co: 0.0015, M['cloth2'])
     smooth(under, 0); P.append(under)
@@ -646,20 +684,23 @@ def skirt(body, M):
                     lst.append(Vector((math.sin(th) * R_, cy - math.cos(th) * R_, z_)))
             P.append(band_mesh(name + 'band%d' % k, lo_r, hi_r, M['trim']))
         return o
-    layer('fia_skirt_under', 0.786, 0.045, 0.006, M['cloth2'], shift=math.pi / cols, ztop=0.9, rows=8, hems=((0.0, 0.004),))
-    layer('fia_skirt', 0.8, 0.052, 0.011, M['cloth'])
+    FL = 0.08                               # vuelo de la falda (abierta como la referencia)
+    layer('fia_skirt_under', 0.786, FL * 0.88, 0.006, M['cloth2'], shift=math.pi / cols, ztop=0.9, rows=8, hems=((0.0, 0.004),))
+    layer('fia_skirt', 0.8, FL, 0.011, M['skirt'])
     # pretina con ribete arriba
     lo_r = []; hi_r = []
     for j in range(cols):
         th = ths[j]
         for z_, lst in ((zw - 0.02, lo_r), (zw + 0.002, hi_r)):
-            R_ = rb(j, z_) + 0.0085; lst.append(Vector((math.sin(th) * R_, cy - math.cos(th) * R_, z_)))
-    P.append(band_mesh('fia_waistband', lo_r, hi_r, M['cloth2']))
+            s_ = (zw - z_) / (zw - 0.8)
+            R_ = rb(j, z_) + max(0.0085, 0.007 + FL * max(0.0, s_) ** 1.35 + 0.011 * min(1.0, max(0.0, s_) * 1.6) ** 0.9 + 0.0018)
+            lst.append(Vector((math.sin(th) * R_, cy - math.cos(th) * R_, z_)))
+    P.append(band_mesh('fia_waistband', lo_r, hi_r, M['skirt']))
     P.append(tube_line('fia_waisttrim', smooth_pts(hi_r, 2), 0.0018, M['trim']))
     # marcas azules delante: tres barras a un lado, tres rayitas al otro
     def mark(th, z, w, h):
         j = int(round(th / (2 * math.pi) * cols)) % cols
-        s_ = (zw - z) / (zw - 0.8); R_ = rb(j, z) + 0.007 + 0.052 * s_ ** 1.35 + 0.011 + 0.002
+        s_ = (zw - z) / (zw - 0.8); R_ = rb(j, z) + 0.007 + FL * s_ ** 1.35 + 0.011 + 0.002
         c = Vector((math.sin(th) * R_, cy - math.cos(th) * R_, z))
         P.append(F.box('fia_skmark', c, (w, 0.0015, h), M['trim'], bev=0, rot=(0, 0, th)))
     for k in range(3): mark(math.radians(-38 + k * 4.2), 0.845, 0.0045, 0.009)
@@ -678,7 +719,20 @@ def stockings(body, M, ztop=0.655):
     """Medias negras hasta el muslo: banda azul arriba, línea azul fina y logo Fi en la pierna derecha."""
     P = []
     st = region_copy(body, 'fia_stock', lambda p: 0.03 < p.z < ztop + 0.04, lambda co: 0.0022, M['stock'], grow=True, weld=True)
-    cut_above(st, ztop); smooth(st, 1); P.append(st)
+    cut_above(st, ztop)
+    # banda ancha arriba y línea fina: son parte de la misma media (se doblan igual, nunca se separan)
+    me = st.data; me.materials.append(M['trim']); bm = bmesh.new(); bm.from_mesh(me)
+    for zc in (ztop - 0.017, ztop - 0.025, ztop - 0.0295):
+        g = bm.verts[:] + bm.edges[:] + bm.faces[:]
+        bmesh.ops.bisect_plane(bm, geom=g, plane_co=(0, 0, zc), plane_no=(0, 0, 1))
+    for f in bm.faces:
+        zc = f.calc_center_median().z
+        if zc > ztop - 0.017 or ztop - 0.0295 < zc < ztop - 0.025: f.material_index = 1
+    bm.normal_update()
+    for v in bm.verts:              # la banda sobresale un poquito (relieve)
+        if v.co.z > ztop - 0.0172: v.co += v.normal * 0.0009
+    bm.to_mesh(me); bm.free(); me.update()
+    smooth(st, 1); P.append(st)
     # la piel bajo la media se mete un poco hacia dentro: así nunca asoma por la tela
     for v in body.data.vertices:
         z = (body.matrix_world @ v.co).z
@@ -686,9 +740,6 @@ def stockings(body, M, ztop=0.655):
     body.data.update(); upd()
     for sx in (-1, 1):
         cx, cy_ = leg_center(body, sx, ztop - 0.02)
-        rings = {z: ring_probe(st, cx, cy_, z, 32, 0.0012) for z in (ztop - 0.0015, ztop - 0.016, ztop - 0.024, ztop - 0.0285)}
-        P.append(bind(band_mesh('fia_stockband', rings[ztop - 0.016], rings[ztop - 0.0015], M['trim']), body, k=4))
-        P.append(bind(band_mesh('fia_stockline', rings[ztop - 0.0285], rings[ztop - 0.024], M['trim']), body, k=4))
         if sx < 0:              # logo en la pierna derecha, por fuera y un poco de frente
             th = math.radians(-35); z = ztop - 0.06
             cx, cy_ = leg_center(body, sx, z)
@@ -719,10 +770,10 @@ def prism(name, poly, z0, z1, mat, bev=0.003):
         b = o.modifiers.new('bev', 'BEVEL'); b.width = bev; b.segments = 3; b.limit_method = 'ANGLE'
     smooth(o, 0); return o
 
-def boots(body, M, ztop=0.2):
+def boots(body, M, ztop=0.235):
     """Botines negros gruesos: suela alta azul brillante, collar acolchado, correa con placa Fi."""
     P = []
-    up = region_copy(body, 'fia_boot', lambda p: p.z < ztop + 0.04, lambda co: 0.0065 + 0.006 * max(0.0, (0.09 - co.z) / 0.09),
+    up = region_copy(body, 'fia_boot', lambda p: p.z < ztop + 0.04, lambda co: 0.0105 + 0.009 * max(0.0, (0.09 - co.z) / 0.09),
                      M['boot'], grow=True, weld=True)
     cut_above(up, ztop); smooth(up, 1); P.append(up); upd()
     me = body.data; mw = body.matrix_world
@@ -732,26 +783,31 @@ def boots(body, M, ztop=0.2):
         c = Vector((sum(p[0] for p in hull) / len(hull), sum(p[1] for p in hull) / len(hull)))
         def grow(poly, g): return [tuple(c + (Vector(q) - c).normalized() * ((Vector(q) - c).length + g)) for q in poly]
         fb = 'J_Bip_%s_Foot' % ('L' if sx > 0 else 'R')       # piezas rígidas: siguen al pie sin deformarse
-        P.append(bone_parent(prism('fia_sole', grow(hull, 0.0085), 0.004, 0.034, M['sole'], bev=0.003), fb))
-        P.append(bone_parent(prism('fia_solebase', grow(hull, 0.009), 0.0, 0.009, M['boot'], bev=0.002), fb))
+        P.append(bone_parent(prism('fia_solebase', grow(hull, 0.0135), 0.0, 0.044, M['dark'], bev=0.003), fb))
+        P.append(bone_parent(prism('fia_sole', grow(hull, 0.0172), 0.016, 0.029, M['sole'], bev=0.0015), fb))
         cx, cy_ = leg_center(body, sx, ztop - 0.01)
-        top = ring_probe(up, cx, cy_, ztop - 0.004, 32, 0.002)
-        P.append(bind(tube_line('fia_bootcollar', smooth_pts(top, 2), 0.0055, M['boot']), body, k=4))
-        P.append(bind(tube_line('fia_boottrim', smooth_pts(ring_probe(up, cx, cy_, ztop - 0.016, 32, 0.0012), 2), 0.0016, M['trim']), body, k=4))
+        top = ring_probe(up, cx, cy_, ztop - 0.005, 32, 0.003)
+        P.append(bind(tube_line('fia_bootcollar', smooth_pts(top, 2), 0.0085, M['boot']), body, k=4))
+        P.append(bind(tube_line('fia_boottrim', smooth_pts(ring_probe(up, cx, cy_, ztop - 0.022, 32, 0.0012), 2), 0.0016, M['trim']), body, k=4))
         cx, cy_ = leg_center(body, sx, 0.13)
         P.append(bind(band_mesh('fia_bootstrap', ring_probe(up, cx, cy_, 0.118, 32, 0.0018), ring_probe(up, cx, cy_, 0.138, 32, 0.0018), M['dark']), body, k=4))
-        # placa Fi por fuera del tobillo
-        th = math.radians(78 * sx); d = Vector((math.sin(th), -math.cos(th), 0))
-        pt = ring_probe(up, cx, cy_, 0.128, 72, 0.004)[int(round((th % (2 * math.pi)) / (2 * math.pi) * 72)) % 72]
-        P.append(bone_parent(F.box('fia_bootplate', pt, (0.034, 0.004, 0.026), M['dark'], bev=0, rot=(0, 0, th)), fb))
-        P.append(bone_parent(F.box('fia_bootplaterim', pt - d * 0.0008, (0.0375, 0.003, 0.0295), M['trim'], bev=0, rot=(0, 0, th)), fb))
-        t = F.text('fia_bootfi', 'Fi', pt + d * 0.0025, 0.022, M['white'], rot=(math.pi / 2, 0, th))
-        P.append(bone_parent(F.to_mesh(t), fb))
-        # cordones (rayitas oscuras delante)
-        for k in range(4):
-            z = 0.07 + 0.022 * k; cx2, cy2 = leg_center(body, sx, z)
-            fr = ring_probe(up, cx2, cy2, z, 32, 0.0015)[0]
-            P.append(bone_parent(F.box('fia_lace', fr, (0.016, 0.003, 0.0035), M['cloth2'], bev=0, rot=(0, math.radians(18 if k % 2 else -18), 0)), fb))
+        # placa Fi delante y un poco por fuera, arriba del tobillo (se ve de frente, como en la referencia)
+        zp = 0.168; cx3, cy3 = leg_center(body, sx, zp)
+        th = math.radians(32 * sx); d = Vector((math.sin(th), -math.cos(th), 0))
+        pt = ring_probe(up, cx3, cy3, zp, 72, 0.0045)[int(round((th % (2 * math.pi)) / (2 * math.pi) * 72)) % 72]
+        sb = 'J_Bip_%s_LowerLeg' % ('L' if sx > 0 else 'R')
+        P.append(bone_parent(F.box('fia_bootplate', pt, (0.04, 0.004, 0.032), M['dark'], bev=0, rot=(0, 0, th)), sb))
+        P.append(bone_parent(F.box('fia_bootplaterim', pt - d * 0.0008, (0.044, 0.003, 0.036), M['trim'], bev=0, rot=(0, 0, th)), sb))
+        t = F.text('fia_bootfi', 'Fi', pt + d * 0.0026, 0.027, M['white'], rot=(math.pi / 2, 0, th))
+        P.append(bone_parent(F.to_mesh(t), sb))
+        # cordones cruzados delante (se doblan con el botín)
+        for k in range(5):
+            z = 0.072 + 0.024 * k; cx2, cy2 = leg_center(body, sx, z)
+            fr = ring_probe(up, cx2, cy2, z, 32, 0.0016)[0]
+            for a in (24, -24):
+                lc = F.box('fia_lace', fr, (0.019, 0.0025, 0.0036), M['lace'], bev=0, rot=(0, math.radians(a), 0))
+                lc.data.transform(lc.matrix_basis); lc.matrix_basis = Matrix.Identity(4)     # posición real antes de copiar pesos
+                P.append(bind(lc, body, k=4))
     return P
 
 
@@ -943,7 +999,7 @@ def sleeve(body, sx, M):
     P.append(bone_parent(patch, bone))
     prim = F.box('fia_patchrim', pt + Vector((0, 0, -0.0004)), (0.0435, 0.0375, 0.0012), M['trim'], bev=0)
     P.append(bone_parent(prim, bone))
-    t = F.text('fia_patchfi', 'Fi', pt + Vector((0, 0, 0.0012)), 0.033, M['white'], rot=(0, 0, 0))
+    t = F.text('fia_patchfi', 'Fi', pt + Vector((0, 0, 0.0012)), 0.033, M['white'], rot=(0, 0, 0 if sx > 0 else -math.pi / 2))
     t = F.to_mesh(t) if hasattr(F, 'to_mesh') else t
     P.append(bone_parent(t, bone))
     return P
@@ -1293,9 +1349,11 @@ def pose_selfie():
     local_rot('J_Bip_C_Head', (0, 1, 0), 11); local_rot('J_Bip_C_Head', (0, 0, 1), -5); local_rot('J_Bip_C_Head', (1, 0, 0), 4)
     local_rot('J_Bip_C_Neck', (0, 1, 0), 4)
     local_rot('J_Bip_C_UpperChest', (0, 0, 1), -6); local_rot('J_Bip_C_Spine', (0, 0, 1), -4)
-    # piernas: la derecha con la rodilla un poco adelante y hacia dentro, apoyada en la punta
-    local_rot('J_Bip_R_UpperLeg', (1, 0, 0), -16); local_rot('J_Bip_R_UpperLeg', (0, 1, 0), -6)
-    local_rot('J_Bip_R_LowerLeg', (1, 0, 0), 32); local_rot('J_Bip_R_Foot', (1, 0, 0), -12)
+    # piernas: la derecha con la rodilla adelante y hacia dentro y el pie hacia fuera, apoyada en la punta
+    local_rot('J_Bip_R_UpperLeg', (1, 0, 0), -16); local_rot('J_Bip_R_UpperLeg', (0, 1, 0), -8)
+    local_rot('J_Bip_R_LowerLeg', (1, 0, 0), 34); local_rot('J_Bip_R_LowerLeg', (0, 1, 0), 30)
+    local_rot('J_Bip_R_Foot', (1, 0, 0), 14)       # de puntillas: la punta toca el piso
+    local_rot('J_Bip_L_UpperLeg', (0, 1, 0), 3)
     upd()
 
 def expression(face, kind='wink'):
