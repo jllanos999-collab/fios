@@ -997,6 +997,9 @@ def collar(body, top, M):
     return P
 
 FIOS_SIZE = 0.02            # tamaño del texto Fi.OS del pecho
+FIOS_Z = 1.18               # altura del Fi.OS (sobre el pecho izquierdo de ella)
+MARKS_Z = 1.179             # altura de las tres marcas (pecho derecho de ella)
+TIE_FI_Z = 1.112            # altura del logo Fi de la corbata
 FIOS_SPACE = None           # separación entre letras de Fi.OS (None = la de la fuente)
 
 def tie(top, body, M):
@@ -1050,11 +1053,11 @@ def tie(top, body, M):
                    space=FIOS_SPACE if txt == 'Fi.OS' else None)
         t = F.to_mesh(t) if hasattr(F, 'to_mesh') else t
         return bind(t, top, k=10)
-    for it in (label('Fi', 0.0, 1.112, 0.024, M['white'], surf=o, dy=-0.004),
-               label('Fi.OS', 0.06, 1.18, FIOS_SIZE, M['white'], dy=-0.012)):
+    for it in (label('Fi', 0.0, TIE_FI_Z, 0.024, M['white'], surf=o, dy=-0.004),
+               label('Fi.OS', 0.06, FIOS_Z, FIOS_SIZE, M['white'], dy=-0.012)):
         if it: P.append(it)
     for k in range(3):
-        p, n = ray_front(top, -0.077 + k * 0.0068, 1.179)
+        p, n = ray_front(top, -0.077 + k * 0.0068, MARKS_Z)
         if p is None: continue
         b = F.box('fia_mark', p + Vector((0, -0.0025, 0)), (0.0042, 0.001, 0.0064), M['trim'], bev=0)
         P.append(bind(b, top))

@@ -138,10 +138,19 @@ resultado vive en `fia3d/` (ver `fia3d/README.md`).
      - falda: 12 cadenas de 3 huesos, que chocan con las piernas y la cadera;
      - mangas: 4 cadenas de 2 huesos por brazo, que chocan con el antebrazo;
      - corbata: 3 huesos que chocan con el pecho.
+   - **Busto firme y alto** (`BUST`): el volumen sube hacia el pecho superior y se proyecta un poco
+     hacia delante y arriba. Crece hacia arriba, casi nada hacia abajo y sin caída por peso: el vértice
+     pasa de 1.17 a 1.19 m y el pliegue inferior de 1.08 a 1.115 m. El "Fi.OS", las marcas y el "Fi"
+     de la corbata siguen al pecho nuevo.
+   - **Física del pecho** (`BUST_SPRING`): un resorte por lado, rígido, amortiguado y sin gravedad,
+     con un cono de límite inclinado hacia arriba (baja como mucho 2°).
+   - **Corbata** (`TIE_SPRING`): casi sin gravedad, con un cono de 18° por hueso. Se apoya en esferas
+     que van en los huesos del pecho y no hereda su rebote.
    - Los huesos de giro de la base (antebrazos, brazos, hombros y muslos) conservan sus pesos.
    - Exporta `fia_rt.glb`, `fia_rt_springs.json` (huesos y colisionadores) y la textura de sombra del atlas.
 2. `vrm_pack.py` lo convierte en VRM 1.0 sobre el esqueleto ORIGINAL de la base, así siguen
-   funcionando sus restricciones de giro. Le pone materiales MToon:
+   funcionando sus restricciones de giro. Escribe los límites de los resortes como
+   `VRMC_springBone_limit` (cono), que three-vrm aplica solo. Le pone materiales MToon:
    - piel cálida con sombra suave;
    - pelo con borde azul;
    - ropa con luz de borde azul eléctrico y emisión.

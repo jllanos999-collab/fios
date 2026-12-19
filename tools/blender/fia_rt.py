@@ -30,6 +30,32 @@ A.SLEEVE_FL = 0.072            # campana grande al final
 A.FIOS_SIZE = 0.026            # Fi.OS del pecho más grande
 A.FIOS_SPACE = 1.12            # y con las letras separadas (no se lee "FLOS")
 
+# Busto firme y alto (como la ilustración): el volumen sube hacia el pecho superior, debajo de las
+# clavículas, y se proyecta un poco hacia delante y arriba. Nada de caída por peso en reposo.
+BUST = dict(
+    cz=1.212,       # altura del centro de crecimiento (antes 1.178): el vértice pasa de 1.17 a 1.19 m
+    cx=0.058,       # separación de cada lado
+    R=0.13,         # radio de influencia
+    g=0.72,         # cuánto crece hacia fuera
+    ku=0.45,        # crecimiento hacia arriba (lleno, sin escalón bajo el cuello)
+    kd=0.06,        # crecimiento hacia abajo: casi nada (el pliegue inferior queda en 1.115 m, antes 1.08)
+    lift=0.017,     # sube el volumen (antes bajaba 0.013 por "peso")
+    fwd=0.009,      # y lo proyecta un poco hacia delante
+)
+A.FIOS_Z = 1.198               # Fi.OS y marcas siguen al pecho nuevo (parte alta, como en la referencia)
+A.MARKS_Z = 1.197
+A.TIE_FI_Z = 1.105             # Fi de la corbata en la parte baja, ya sobre la zona plana bajo el pecho
+
+# Física del pecho: rebote firme, corto y elástico (VRMC_springBone). La rigidez de VRM se mide en
+# longitudes de hueso por segundo: en un hueso de 5.7 cm, 0.8 ya devuelve el pecho a su sitio en pocos
+# cuadros. Sin gravedad: en reposo queda exactamente donde se modeló (con 0.02 ya bajaba 1.4°).
+# El cono limita el recorrido (5°) y está inclinado 3° hacia arriba: hacia abajo solo puede bajar 2°,
+# hacia arriba y a los lados hasta 8°.
+BUST_SPRING = dict(stiff=0.8, grav=0.0, drag=0.6, cone=5.0, up=3.0)
+# Corbata: descansa plana sobre el pecho; casi sin gravedad (su forma ya cuelga) y con un cono de 18°
+# para que nunca se doble en ángulos forzados.
+TIE_SPRING = dict(stiff=2.0, grav=0.02, drag=0.6, hit=0.012, cone=18.0)
+
 REG = {}                  # material -> parámetros con los que se creó (para el atlas y el MToon)
 
 def rt_twist_map():
@@ -51,6 +77,7 @@ def patch():
     A.twist_map = rt_twist_map
     thick = A.thick_legs
     A.thick_legs = lambda body, gain=None, w_in=0.75: thick(body, [(z, g * LEG_SCALE) for z, g in A.LEG_GAIN], w_in)
+    A.bust = bust_firm
     toon = A.toon
     def rec_toon(name, img=None, col=None, **kw):
         m = toon(name, img, col, **kw); REG[m.name] = dict(kind='toon', img=img, col=col, **kw); return m
@@ -59,6 +86,26 @@ def patch():
     def rec_glow(name, c, s=4.0):
         m = glow(name, c, s); REG[m.name] = dict(kind='glow', col=c, s=s); return m
     F.glow = rec_glow
+
+def bust_firm(body, **_):
+    """Pecho firme y alto. Como fia4.bust (piel y camiseta de la base se mueven juntas, cada lado crece
+    alrededor de un centro dentro del pecho, solo por delante y sin juntarse en el centro), pero el
+    crecimiento es asimétrico: hacia arriba lleno, hacia abajo casi nada, y todo sube un poco."""
+    b = BUST; me = body.data; mw = body.matrix_world; inv = mw.inverted()
+    chest = {'J_Bip_C_UpperChest', 'J_Bip_C_Chest', 'J_Bip_C_Spine'} | {f'J_Sec_{s}_Bust{k}' for s in 'LR' for k in (1, 2)}
+    gi = {g_.index for g_ in body.vertex_groups if g_.name in chest}
+    for v in me.vertices:
+        wm = sum(g_.weight for g_ in v.groups if g_.group in gi)
+        if wm < 0.05: continue
+        p = mw @ v.co; dsp = Vector()
+        for sx in (-1, 1):
+            C = Vector((b['cx'] * sx, -0.06, b['cz'])); r = p - C; d = r.length
+            if d >= b['R']: continue
+            w = (1 - (d / b['R']) ** 2) ** 1.5 * A._sstep(-0.04, -0.09, p.y) * A._sstep(-0.01, 0.03, p.x * sx) * min(1.0, wm)
+            grow = Vector((r.x, r.y, r.z * (b['ku'] if r.z > 0 else b['kd'])))
+            dsp += grow * b['g'] * w + Vector((0.006 * sx, -b['fwd'], b['lift'])) * w
+        if dsp.length_squared > 0: v.co = inv @ (p + dsp)
+    me.update()
 
 # ------------------------------------------------------------------ utilidades
 def upd(): bpy.context.view_layer.update()
@@ -282,9 +329,12 @@ def chain(prefix, parent, joints):
         defs.append((nm, parent if i == 0 else names[-1], p.copy(), tail.copy())); names.append(nm)
     return defs, names
 
-def spring(name, names, stiff, grav, drag, hit, groups):
-    SPR['springs'].append({'name': name, 'joints': names, 'stiffness': stiff, 'gravityPower': grav,
-                           'dragForce': drag, 'hitRadius': hit, 'colliderGroups': groups})
+def spring(name, names, stiff, grav, drag, hit, groups, limit=None):
+    """limit: {'cone': grados, 'up': grados que se inclina el cono hacia arriba} (VRMC_springBone_limit)."""
+    sp = {'name': name, 'joints': names, 'stiffness': stiff, 'gravityPower': grav,
+          'dragForce': drag, 'hitRadius': hit, 'colliderGroups': groups}
+    if limit: sp['limit'] = limit
+    SPR['springs'].append(sp)
 
 def collider(group, bone, shape, offset, radius, tail=None):
     """offset/tail: desde la cabeza del hueso, en coordenadas del mundo (Blender)."""
@@ -419,20 +469,36 @@ def tie_rig(o, NB=3):
     J = [mid(zt + (zb - zt) * (s0 + (1 - s0) * i / NB)) for i in range(NB + 1)]
     J[-1].z = zb
     defs, names = chain('J_Sec_Tie', 'J_Bip_C_UpperChest', J); add_bones(defs)
-    spring('Tie', names, 1.6, 0.25, 0.5, 0.012, ['Bust'])
+    T = TIE_SPRING
+    spring('Tie', names, T['stiff'], T['grav'], T['drag'], T['hit'], ['Bust'], limit={'cone': T['cone']})
+    bust_bones = {f'J_Sec_{s}_Bust{k}' for s in 'LR' for k in (1, 2)}
     for v in V:
         s = min(1.0, max(0.0, (zt - v.co.z) / (zt - zb)))
         g = sstep(s0 * 0.5, s0 + 0.12, s)
-        if g <= 0: continue
-        ws = {o.vertex_groups[gr.group].name: gr.weight * (1 - g) for gr in v.groups if not o.vertex_groups[gr.group].name.startswith('_')}
+        ws = {}
+        for gr in v.groups:
+            n = o.vertex_groups[gr.group].name
+            if n.startswith('_'): continue
+            # la corbata no se mueve con el rebote del pecho: lo que venía del pecho pasa al torso
+            if n in bust_bones: n = 'J_Bip_C_UpperChest'
+            ws[n] = ws.get(n, 0) + gr.weight * (1 - g)
         u = min(1.0, max(0.0, (s - s0) / (1 - s0))); wv = hats(u, NB)
-        for i in range(NB): ws[names[i]] = ws.get(names[i], 0) + g * wv[i]
+        if g > 0:
+            for i in range(NB): ws[names[i]] = ws.get(names[i], 0) + g * wv[i]
         set_weights(o, v, ws)
-    # pecho: la corbata no se mete dentro
-    uc = A.ARM.data.bones['J_Bip_C_UpperChest'].head_local
-    for sx in (-1, 1):
-        c = Vector((0.058 * sx, -0.045, 1.17))
-        collider('Bust', 'J_Bip_C_UpperChest', 'sphere', tuple(c - uc), 0.072)
+    # pecho: la corbata no se mete dentro. Las esferas van en los huesos del pecho, así acompañan su
+    # rebote, y están 1 cm por dentro de la blusa: la corbata se apoya en el contorno sin hundirse.
+    for sn, sx in (('L', 1), ('R', -1)):
+        bn = f'J_Sec_{sn}_Bust1'; head = A.ARM.data.bones[bn].head_local
+        c = Vector(((BUST['cx'] + 0.004) * sx, -0.072, BUST['cz'] - 0.01))
+        collider('Bust', bn, 'sphere', tuple(c - head), 0.078)
+
+def bust_rig():
+    """Rebote del pecho: un resorte por lado (Bust1 se mueve, Bust2 es la punta), sin colisiones."""
+    B = BUST_SPRING
+    for sn in 'LR':
+        spring(f'Bust{sn}', [f'J_Sec_{sn}_Bust1', f'J_Sec_{sn}_Bust2'], B['stiff'], B['grav'], B['drag'], 0.0, [],
+               limit={'cone': B['cone'], 'up': B['up']})
 
 def hair_clip(hairs, M):
     """Pasador "Fi" en el mechón del lado izquierdo de Fia (derecha de la pantalla), como en la referencia."""
@@ -486,7 +552,7 @@ def convert(objs, M):
     hair = join([hair] + hair_parts, 'Hair')
     outfit = join(outfit_parts, 'Outfit')
     atlas = outfit_atlas(outfit)
-    skirt_rig(outfit); sleeve_rig(outfit); tie_rig(outfit)
+    skirt_rig(outfit); sleeve_rig(outfit); tie_rig(outfit); bust_rig()
     for o in (outfit,):
         for g in list(o.vertex_groups):
             if g.name.startswith('_'): o.vertex_groups.remove(g)

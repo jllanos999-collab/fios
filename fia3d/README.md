@@ -74,6 +74,11 @@ calidad), `?plano=busto`.
   - Huesos de giro en antebrazos, brazos, hombros y muslos.
   - 76 huesos de física nuevos: 12 cadenas de falda, 8 de mangas y la corbata, además de los
     mechones de la base.
+  - Pecho: un resorte firme por lado (rigidez 0.8, amortiguación 0.6, sin gravedad), con un cono
+    de límite de 5° inclinado 3° hacia arriba (`VRMC_springBone_limit`): rebota corto con los gestos,
+    nunca baja más de 2° y en reposo queda donde se modeló.
+  - Corbata: casi sin gravedad (0.02), con un cono de 18° por hueso y esferas en los huesos del
+    pecho, así descansa plana sobre el contorno sin hundirse.
   - 20 colisionadores: piernas, cadera, brazos y pecho.
 - Expresiones: las de VRM (felicidad, sorpresa, enojo, tristeza, parpadeo, vocales A-I-U-E-O,
   mirada) y las propias de Fia: `fiaWink` (guiño asimétrico con sonrisa abierta), `think`, `concern`

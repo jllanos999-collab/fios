@@ -100,6 +100,38 @@ CUSTOM_EXPR = {
     'smileSoft': ([('MTH_Fun', 0.45), ('EYE_Fun', 0.25), ('BRW_Fun', 0.3)], 'none'),
 }
 
+def _q_from_units(a, b):
+    """Cuaternión [x, y, z, w] que gira el vector unitario a hasta b (igual que three.js setFromUnitVectors)."""
+    r = float(np.dot(a, b)) + 1.0
+    if r < 1e-6:
+        q = np.array([-a[1], a[0], 0.0, 0.0]) if abs(a[0]) > abs(a[2]) else np.array([0.0, -a[2], a[1], 0.0])
+    else:
+        c = np.cross(a, b); q = np.array([c[0], c[1], c[2], r])
+    return q / np.linalg.norm(q)
+
+def _q_mat(q):
+    x, y, z, w = q
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                     [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+
+def cone_limit(nodes, W, node, child, cone, up=0.0):
+    """VRMC_springBone_limit de tipo cono: el hueso solo se aparta `cone` grados de su dirección de
+    reposo. Con `up`, el eje del cono se inclina hacia arriba (mundo): hacia abajo solo baja cone-up
+    grados. El marco del límite es el de three-vrm: rotación del hueso en reposo × (Y -> eje del hueso)."""
+    Y = np.array([0.0, 1.0, 0.0])
+    axis = np.array(nodes[child].get('translation', [0, 1, 0]), dtype=float); axis /= np.linalg.norm(axis)
+    Rw = W[node][:3, :3] / np.linalg.norm(W[node][:3, :3], axis=0)
+    Rt = Rw @ _q_mat(_q_from_units(Y, axis))
+    rot = [0.0, 0.0, 0.0, 1.0]
+    if up:
+        u = Rt.T @ Y; perp = u - u[1] * Y; n = np.linalg.norm(perp)
+        if n > 1e-6:
+            k = np.cross(Y, perp / n); k /= np.linalg.norm(k); h = math.radians(up) / 2
+            rot = [float(k[0] * math.sin(h)), float(k[1] * math.sin(h)), float(k[2] * math.sin(h)), math.cos(h)]
+    return {'specVersion': '1.0', 'limit': {'cone': {'angle': round(math.radians(cone), 5),
+                                                      'rotation': [round(x, 6) for x in rot]}}}
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--base', required=True); ap.add_argument('--rt', required=True); ap.add_argument('--out', required=True)
@@ -246,16 +278,23 @@ def main():
         new_groups.setdefault(c['group'], []).append(len(sb['colliders']) - 1)
     for g, cs in new_groups.items():
         sb['colliderGroups'].append({'name': g, 'colliders': cs}); gidx[g] = len(sb['colliderGroups']) - 1
+    use_limit = False
     for s in springs['springs']:
         groups = []
         for g in s['colliderGroups']: groups += arm_groups.get(g) or [gidx[g]]
-        sb['springs'].append({'name': s['name'], 'colliderGroups': groups, 'joints': [
-            {'node': name2node[n], 'hitRadius': s['hitRadius'], 'stiffness': s['stiffness'],
-             'gravityPower': s['gravityPower'], 'gravityDir': [0, -1, 0], 'dragForce': s['dragForce']} for n in s['joints']]})
+        joints = [{'node': name2node[n], 'hitRadius': s['hitRadius'], 'stiffness': s['stiffness'],
+                   'gravityPower': s['gravityPower'], 'gravityDir': [0, -1, 0], 'dragForce': s['dragForce']} for n in s['joints']]
+        if s.get('limit'):
+            # cada hueso que se mueve (todos menos la punta) lleva su cono de límite
+            for jt, nxt in zip(joints, joints[1:]):
+                jt['extensions'] = {'VRMC_springBone_limit': cone_limit(nodes, W, jt['node'], nxt['node'], **s['limit'])}
+            use_limit = True
+        sb['springs'].append({'name': s['name'], 'colliderGroups': groups, 'joints': joints})
 
     out['extensions'] = {'VRMC_vrm': vrm, 'VRMC_springBone': sb}
     out['extensionsUsed'] = ['KHR_materials_unlit', 'KHR_materials_emissive_strength', 'VRMC_materials_mtoon',
                              'VRMC_node_constraint', 'VRMC_springBone', 'VRMC_vrm']
+    if use_limit: out['extensionsUsed'].append('VRMC_springBone_limit')
     out['buffers'][0]['byteLength'] = len(binb)
     glb_write(a.out, out, binb)
     tri = 0
