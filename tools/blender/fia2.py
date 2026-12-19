@@ -130,7 +130,7 @@ def loft(name, rings, mat, cap_top=False, cap_bot=False, seg=40):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     o = mesh_obj(name, bm); setmat(o, mat); return o
 
-def tube(name, pts, radii, mat, seg=20, sub=2):
+def tube(name, pts, radii, mat, seg=20, sub=2, caps=True):
     """Tubo suave por una lista de puntos (brazos, piernas, dedos)."""
     pts = [Vector(p) for p in pts]; bm = bmesh.new(); rings = []
     up = Vector((0, 0, 1))
@@ -145,7 +145,8 @@ def tube(name, pts, radii, mat, seg=20, sub=2):
     c0 = bm.verts.new(pts[0] - (pts[1] - pts[0]).normalized() * radii[0] * 0.6 if not isinstance(radii[0], tuple) else pts[0])
     c1 = bm.verts.new(pts[-1] + (pts[-1] - pts[-2]).normalized() * (radii[-1] if not isinstance(radii[-1], tuple) else radii[-1][0]) * 0.6)
     for j in range(seg):
-        bm.faces.new((rings[0][(j + 1) % seg], rings[0][j], c0)); bm.faces.new((rings[-1][j], rings[-1][(j + 1) % seg], c1))
+        if caps: bm.faces.new((rings[0][(j + 1) % seg], rings[0][j], c0)); bm.faces.new((rings[-1][j], rings[-1][(j + 1) % seg], c1))
+    if not caps: bm.verts.remove(c0); bm.verts.remove(c1)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     o = mesh_obj(name, bm); setmat(o, mat); smooth(o, sub); return o
 
