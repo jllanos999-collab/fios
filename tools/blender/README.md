@@ -49,3 +49,10 @@ obligación de dar crédito (licencia VRM 1.0, https://vrm.dev/licenses/1.0/). E
 descarga solo la primera vez en `tools/blender/base/` (esa carpeta no se sube a git).
 La base trae caras listas (guiño, sonrisa, vocales A/I/U/E/O), útiles para mover la boca
 cuando haya voz.
+
+**Pulido de cara y pelo (v4.2).** El pelo largo de la base se corta en un bob que cae recto
+desde las sienes, con volumen a media altura y las puntas hacia dentro (ya no se abre a los
+lados como coletas). Se agregan mechones de flequillo que tapan la frente, un degradado
+(coronilla clara, puntas más oscuras) y la cabeza un poco más grande. En la cara: ojos más
+grandes, pestañas más oscuras, nariz más pequeña, barbilla corta y guiño con sonrisa abierta.
+La manga del brazo levantado es más corta, para que se vea el antebrazo.

@@ -44,7 +44,7 @@ def get_base():
 # ------------------------------------------------------------------ materiales anime (toon suave)
 def toon(name, img=None, col=None, shade=(0.82, 0.72, 0.85), recolor=None, rim=(0.25, 0.55, 1.0), rim_s=0.35,
          lo=0.04, hi=0.5, emit=None, emit_s=0.0, spec=None, light_mix=0.35, gloss=0.0, tint=None,
-         ao=0.0, ao_dist=0.12, ao_col=(0.35, 0.42, 0.75), hair_spec=0.0):
+         ao=0.0, ao_dist=0.12, ao_col=(0.35, 0.42, 0.75), hair_spec=0.0, vgrad=None):
     """Color = textura (o color) con sombra suave tipo anime, luz de borde azul y un poco del color de las luces."""
     m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree; N = nt.nodes; L = nt.links; N.clear()
     out = N.new('ShaderNodeOutputMaterial')
@@ -103,6 +103,15 @@ def toon(name, img=None, col=None, shade=(0.82, 0.72, 0.85), recolor=None, rim=(
         k = N.new('ShaderNodeMath'); k.operation = 'MULTIPLY'; k.inputs[1].default_value = ao; L.new(inv.outputs[0], k.inputs[0])
         L.new(k.outputs[0], am.inputs['Factor']); L.new(col_out, am.inputs['A']); am.inputs['B'].default_value = (*ao_col, 1)
         col_out = am.outputs['Result']
+    if vgrad:   # degradado vertical: las puntas del pelo un poco más oscuras que la coronilla (da volumen)
+        z_lo, z_hi, dk = vgrad
+        tc = N.new('ShaderNodeTexCoord'); sx = N.new('ShaderNodeSeparateXYZ'); L.new(tc.outputs['Object'], sx.inputs[0])
+        vm = N.new('ShaderNodeMapRange'); vm.interpolation_type = 'SMOOTHSTEP'
+        vm.inputs['From Min'].default_value = z_lo; vm.inputs['From Max'].default_value = z_hi
+        vm.inputs['To Min'].default_value = 1.0; vm.inputs['To Max'].default_value = 0.0; L.new(sx.outputs['Z'], vm.inputs['Value'])
+        vg = N.new('ShaderNodeMix'); vg.data_type = 'RGBA'; vg.blend_type = 'MULTIPLY'
+        L.new(vm.outputs['Result'], vg.inputs['Factor']); L.new(col_out, vg.inputs['A']); vg.inputs['B'].default_value = (*dk, 1)
+        col_out = vg.outputs['Result']
     if hair_spec and img is not None:   # brillo de luz sobre el pelo, cortado en mechones (como en el anime 3D)
         gl = N.new('ShaderNodeBsdfGlossy'); gl.inputs['Roughness'].default_value = 0.32
         g2 = N.new('ShaderNodeShaderToRGB'); L.new(gl.outputs[0], g2.inputs[0])
@@ -182,17 +191,18 @@ def materials(objs):
             if n.startswith('Hair_00'):
                 spe = bpy.data.images.get('Hair_00_spe')
                 nm = toon('fia_hair', img, shade=(0.52, 0.7, 0.92), recolor=blue_hair, rim=(0.4, 0.8, 1.0), rim_s=0.55, spec=None, lo=-0.1, hi=0.35, light_mix=0.08,
-                          ao=0.45, ao_dist=0.14, ao_col=(0.3, 0.6, 0.9), hair_spec=0.5)
+                          ao=0.45, ao_dist=0.14, ao_col=(0.3, 0.6, 0.9), hair_spec=0.5, vgrad=(1.36, 1.58, (0.5, 0.64, 0.88)))
             elif n.startswith('HairBack'):
                 nm = toon('fia_hairback', img, shade=(0.6, 0.7, 0.95), recolor=(0.047, 0.095, blue_hair[2]), rim_s=0.4, ao=0.6, ao_dist=0.18)
             elif n.startswith('EyeIris'):
-                nm = toon('fia_iris', img, shade=(1, 1, 1), recolor=(0.0, 0.32, [(0.0, '#06123f'), (0.12, '#0e3a9e'), (0.4, '#2a7ff0'), (0.7, '#62bdff'), (1.0, '#dff4ff')]),
+                nm = toon('fia_iris', img, shade=(1, 1, 1), recolor=(0.0, 0.3, [(0.0, '#061646'), (0.07, '#0c3794'), (0.22, '#1a69dc'), (0.45, '#3a9dff'), (0.75, '#8fd2ff'), (1.0, '#e8f8ff')]),
                           rim_s=0.0, lo=-1, hi=-0.5, light_mix=0.0)
             elif n.startswith(('EyeWhite', 'EyeHighlight', 'FaceEyeline', 'FaceBrow', 'FaceMouth')):
                 sh = (0.9, 0.86, 0.92) if 'Mouth' in n else (1, 1, 1)
-                nm = toon('fia_' + n, img, shade=sh, rim_s=0.0, lo=-1, hi=-0.5, light_mix=0.1)
+                tn = {'FaceEyeline': (0.34, 0.34, 0.5), 'FaceBrow': (0.45, 0.62, 1.0)}.get(n.split('_')[0])
+                nm = toon('fia_' + n, img, shade=sh, rim_s=0.0, lo=-1, hi=-0.5, light_mix=0.1, tint=tn)
             elif n.startswith('Face_00'):
-                nm = toon('fia_face', img, shade=skin_sh, rim=(0.3, 0.55, 1.0), rim_s=0.16, lo=-0.02, hi=0.6, light_mix=0.2, tint=skin_t,
+                nm = toon('fia_face', img, shade=skin_sh, rim=(0.3, 0.55, 1.0), rim_s=0.16, lo=0.05, hi=1.1, light_mix=0.2, tint=skin_t,
                           ao=0.35, ao_dist=0.1, ao_col=(0.85, 0.55, 0.6))
             elif n.startswith('Body_00'):
                 nm = toon('fia_skin', img, shade=skin_sh, rim=(0.3, 0.6, 1.0), rim_s=0.35, lo=-0.02, hi=0.6, light_mix=0.2, tint=skin_t,
@@ -213,6 +223,7 @@ def materials(objs):
         pts = [uv_at(face, 'fia_face', Vector((sx * 0.047, -0.08, 1.413))) for sx in (-1, 1)]
         if all(p is not None for p in pts): paint_blush(fimg, face, [(p.x, 1 - p.y) for p in pts] if False else [(p.x, p.y) for p in pts])
     M = {}
+    M['hair_tex'] = new.get('Hair_00_HAIR')
     M['skin'] = toon('fia_skinflat', None, col='#fbe6da', shade=skin_sh, rim=(0.3, 0.55, 1.0), rim_s=0.3, lo=-0.02, hi=0.6, light_mix=0.2, tint=skin_t)
     M['cloth'] = toon('fia_cloth', None, col='#1a2132', shade=(0.5, 0.56, 0.78), rim=(0.25, 0.55, 1.0), rim_s=0.6, lo=0.0, hi=0.65, gloss=0.35,
                       ao=0.6, ao_dist=0.15, ao_col=(0.3, 0.35, 0.55))
@@ -269,10 +280,10 @@ def delete_material_faces(o, names):
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index in idx], context='FACES')
     bm.to_mesh(me); bm.free()
 
-def bob_hair(o, z0=1.465, zend=1.352, flare=0.3, p=2.1, spread=0.5):
-    """Convierte el pelo largo en un bob: cada mechón se acorta hasta la mandíbula, con más
-    compresión arriba (queda bajo las otras capas) y menos en la punta, para que las puntas
-    sigan afiladas. Largos un poco distintos para que se vean capas, y puntas hacia fuera."""
+def bob_hair(o, z0=1.465, zend=1.352, p=2.1, puff=0.028, tuck=0.005, vol=0.075):
+    """Convierte el pelo largo en un bob: cada mechón cae recto desde la altura de las sienes
+    (ya no se abre hacia los lados como coletas), con un poco de volumen a media altura y las
+    puntas metidas hacia dentro, como un bob de verdad. Largos un poco distintos para que se vean capas."""
     me = o.data; bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table()
     seen = set(); comps = []
     for v in bm.verts:
@@ -285,7 +296,7 @@ def bob_hair(o, z0=1.465, zend=1.352, flare=0.3, p=2.1, spread=0.5):
                 if w.index not in seen: seen.add(w.index); st.append(w)
         comps.append(comp)
     bm.free()
-    c = Vector((0.0, 0.012))
+    c = Vector((0.0, 0.012)); NB = 16
     for comp in comps:
         vs = [me.vertices[k] for k in comp]
         zmin = min(v.co.z for v in vs)
@@ -295,18 +306,32 @@ def bob_hair(o, z0=1.465, zend=1.352, flare=0.3, p=2.1, spread=0.5):
         front = tip.y < -0.02
         end = zend + jit + (0.004 if front else 0.0)
         L = z0 - zmin; Ln = max(0.02, z0 - end)
+        low = [v for v in vs if v.co.z < z0]
         ref = [v.co for v in vs if abs(v.co.z - z0) < 0.012] or [tip]
-        x0 = sum(q.x for q in ref) / len(ref); y0 = sum(q.y for q in ref) / len(ref)
-        for v in vs:
-            if v.co.z >= z0: continue
+        R = Vector((sum(q.x for q in ref) / len(ref), sum(q.y for q in ref) / len(ref)))
+        # línea central del mechón (media por tramos de altura)
+        acc = [[0.0, 0.0, 0] for _ in range(NB)]
+        for v in low:
+            t = (z0 - v.co.z) / L; i = min(NB - 1, int(t * NB))
+            acc[i][0] += v.co.x; acc[i][1] += v.co.y; acc[i][2] += 1
+        cen = []
+        for i in range(NB):
+            if acc[i][2]: cen.append(Vector((acc[i][0] / acc[i][2], acc[i][1] / acc[i][2])))
+            else: cen.append(cen[-1] if cen else R.copy())
+        def cl(t):
+            u = min(NB - 1.0, max(0.0, t * NB - 0.5)); i = int(u); j = min(NB - 1, i + 1); f = u - i
+            return cen[i].lerp(cen[j], f)
+        d = R - c; d = d.normalized() if d.length > 1e-6 else Vector((0, 1))
+        side = abs(d.x); fr = max(0.0, -d.y)
+        a_puff = puff * (0.35 + 0.65 * side) * (1 - 0.6 * fr)
+        for v in low:
             t = (z0 - v.co.z) / L
-            v.co.z = z0 - Ln * t ** p
-            # el mechón ya no cae sobre los hombros: se abre menos hacia los lados
-            v.co.x = x0 + (v.co.x - x0) * spread; v.co.y = y0 + (v.co.y - y0) * spread
-            xy = Vector((v.co.x, v.co.y)) - c
-            f = 1 + flare * t ** 2
-            if xy.y < 0: f = 1 + (f - 1) * (0.5 + 0.5 * abs(xy.x) / max(1e-6, xy.length))
-            xy *= f; v.co.x, v.co.y = c.x + xy.x, c.y + xy.y
+            off = Vector((v.co.x, v.co.y)) - cl(t)
+            q = t ** p                       # posición nueva a lo largo del mechón (0 arriba, 1 punta)
+            r = a_puff * math.sin(math.pi * min(1.0, q)) * (1 - 0.3 * q) - tuck * q ** 3
+            xy = R + off * 0.8 + d * r
+            v.co.x, v.co.y = xy.x, xy.y
+            v.co.z = z0 - Ln * q
     # más volumen: inflar el pelo desde el centro de la cabeza (menos por delante, para no tapar la cara)
     hc = Vector((0.0, 0.015, 1.47))
     for v in me.vertices:
@@ -314,8 +339,8 @@ def bob_hair(o, z0=1.465, zend=1.352, flare=0.3, p=2.1, spread=0.5):
         if d.length < 1e-6: continue
         front = max(0.0, -d.normalized().y)
         side = 1.0 - front
-        low = min(1.0, max(0.0, (1.5 - v.co.z) / 0.12))      # más volumen a la altura de las mejillas
-        k = 1.0 + (0.04 * side + 0.012 * front + 0.05 * side * low) * (1.0 if v.co.z < 1.56 else max(0.3, 1 - (v.co.z - 1.56) / 0.06))
+        crown = min(1.0, max(0.0, (v.co.z - 1.5) / 0.07))
+        k = 1.0 + (vol * side + 0.015 * front) * (1.0 if v.co.z < 1.56 else max(0.3, 1 - (v.co.z - 1.56) / 0.06)) + 0.045 * crown * (0.4 + 0.6 * side)
         v.co = hc + d * k
     me.update()
 
@@ -328,7 +353,40 @@ def import_base():
     tm = twist_map()
     for n in ('Body', 'Face', 'Hair'): merge_groups(objs[n], tm)
     bob_hair(objs['Hair'])
+    face_reshape(objs['Face'])
     return objs
+
+def face_reshape(face, eye_s=(1.19, 1.29), chin=0.93, cheek=0.04, nose=0.006):
+    """Ojos más grandes, nariz más pequeña, barbilla más corta y mejillas más llenas (más parecida a la referencia).
+    Se aplica igual a todas las formas de la cara (guiño, bocas...), para que sigan funcionando."""
+    me = face.data; names = [m.name if m else '' for m in me.materials]
+    eye_m = {i for i, n in enumerate(names) if n.startswith(('EyeWhite', 'EyeIris', 'EyeHighlight', 'FaceEyeline'))}
+    eye_v = set()
+    for pl in me.polygons:
+        if pl.material_index in eye_m: eye_v.update(pl.vertices)
+    white = {i for pl in me.polygons if names[pl.material_index].startswith('EyeWhite') for i in pl.vertices}
+    cen = {}
+    for sd in (-1, 1):
+        pts = [me.vertices[i].co for i in white if me.vertices[i].co.x * sd > 0]
+        cen[sd] = Vector(((min(p.x for p in pts) + max(p.x for p in pts)) / 2, 0, (min(p.z for p in pts) + max(p.z for p in pts)) / 2))
+    zc = 1.385
+    def T(i, p):
+        q = p.copy()
+        if i in eye_v:
+            c = cen[1 if q.x > 0 else -1]
+            q.x = c.x + (q.x - c.x) * eye_s[0]; q.z = c.z + (q.z - c.z) * eye_s[1]
+        if q.z < zc: q.z = zc - (zc - q.z) * chin
+        if 1.35 < q.z < 1.44 and q.y < 0.02:
+            w = math.sin(math.pi * (q.z - 1.35) / 0.09) * min(1.0, (0.02 - q.y) / 0.06)
+            q.x *= 1 + cheek * w
+        if q.y < -0.07 and i not in eye_v:      # nariz más pequeña (estilo anime: casi solo un punto)
+            q.y += nose * math.exp(-(q.x / 0.008) ** 2 - ((q.z - 1.408) / 0.007) ** 2)
+        return q
+    for kb in me.shape_keys.key_blocks:
+        for i, d in enumerate(kb.data): d.co = T(i, d.co)
+    basis = me.shape_keys.key_blocks[0]
+    for i, v in enumerate(me.vertices): v.co = basis.data[i].co
+    me.update()
 
 # ------------------------------------------------------------------ pegar piezas nuevas al cuerpo
 _KD = {}
@@ -588,7 +646,8 @@ def sleeve(body, sx, M):
         if p.material_index in skin: vs.update(p.vertices)
     pts = [body.matrix_world @ me.vertices[i].co for i in vs]
     arm_pts = [p for p in pts if p.x * sx > 0.17 and abs(p.z - 1.274) < 0.07 and abs(p.y - 0.025) < 0.07]
-    x0, xe, xw = 0.175, 0.55, 0.53
+    # la del brazo levantado (izquierdo) queda más corta: cae hacia el codo y se ve el antebrazo
+    x0, xe, xw = 0.175, (0.55 if sx < 0 else 0.46), 0.53
     rings, nseg, nr = [], 28, 22
     bm = bmesh.new()
     for i in range(nr):
@@ -681,6 +740,42 @@ def ribbon(name, pts, widths, mat, thick=0.0015):
         rows.append((bm.verts.new(p - side * w / 2), bm.verts.new(p + side * w / 2)))
     for A, B in zip(rows, rows[1:]): bm.faces.new((A[0], B[0], B[1], A[1]))
     o = mesh_obj(name, bm); setmat(o, mat); o.modifiers.new('sol', 'SOLIDIFY').thickness = thick; smooth(o, 1); return o
+
+def bang_locks(face, hair, M):
+    """Mechones extra del flequillo: rellenan el hueco que dejaba el pelo base sobre la frente
+    (salen de debajo del pelo y bajan pegados a la frente, con punta afilada, como en la referencia)."""
+    dg = bpy.context.evaluated_depsgraph_get(); fe = face.evaluated_get(dg); he = hair.evaluated_get(dg)
+    def fy(x, z):
+        ok, loc, nor, _ = fe.ray_cast(Vector((x, -0.5, z)), Vector((0, 1, 0)))
+        if ok: return loc.y
+        ok, loc, nor, _ = he.ray_cast(Vector((x, -0.5, z)), Vector((0, 1, 0)))
+        return loc.y + 0.016 if ok else -0.05          # sin frente: justo detrás de la superficie del pelo
+    P = []
+    #   x raíz, x punta, z punta, ancho, separación de la frente
+    # (anchos solapados y a profundidades alternas: sin huecos oscuros entre las raíces)
+    locks = [(-0.066, -0.078, 1.468, 0.044, 0.012), (-0.044, -0.052, 1.458, 0.046, 0.0165),
+             (-0.020, -0.026, 1.452, 0.044, 0.013), (0.004, 0.006, 1.460, 0.042, 0.0175),
+             (0.026, 0.034, 1.466, 0.038, 0.012)]
+    z_root = 1.572                                       # la raíz queda escondida bajo el pelo
+    for k, (x0, x1, zt, w, gap) in enumerate(locks):
+        n = 16; bm = bmesh.new(); uvl = bm.loops.layers.uv.new(); rows = []
+        for i in range(n):
+            t = i / (n - 1)
+            z = z_root + (zt - z_root) * t
+            x = x0 + (x1 - x0) * t ** 1.6
+            y = fy(x, z)
+            c = Vector((x, y - gap * min(1.0, 0.3 + 2.2 * t) * (1 - 0.25 * t), z))
+            ww = w * (1 - t ** 1.4) + 0.0006
+            sag = 0.002 * math.sin(math.pi * t)          # un poco de curva hacia fuera en el centro del mechón
+            rows.append((bm.verts.new(c + Vector((-ww / 2, -sag, 0))), bm.verts.new(c + Vector((ww / 2, -sag, 0))), t))
+        for (a0, a1, ta), (b0, b1, tb) in zip(rows, rows[1:]):
+            f = bm.faces.new((a0, b0, b1, a1))           # normal hacia la cámara
+            for lp, uv in zip(f.loops, ((0.08, 0.72 - ta * 0.52), (0.08, 0.72 - tb * 0.52), (0.4, 0.72 - tb * 0.52), (0.4, 0.72 - ta * 0.52))):
+                lp[uvl].uv = uv
+        o = mesh_obj('bang_lock', bm); setmat(o, M['hair_tex'])
+        sd = o.modifiers.new('sol', 'SOLIDIFY'); sd.thickness = 0.0025; smooth(o, 1); P.append(o)
+    for o in P: bone_parent(o, 'J_Bip_C_Head')
+    return P
 
 def ahoge(M):
     P = []
@@ -775,7 +870,7 @@ def expression(face, kind='wink'):
         if n in kb: kb[n].value = v
     for b in kb: b.value = 0.0 if b.name != 'Basis' else b.value
     if kind == 'wink':
-        k('EYE_Close_R', 1.0); k('EYE_Fun_L', 0.2); k('BRW_Fun', 0.6); k('MTH_Fun', 0.65); k('MTH_A', 0.45); k('MTH_Joy', 0.25)
+        k('EYE_Joy_R', 1.0); k('BRW_Fun', 0.6); k('MTH_Joy', 0.7); k('MTH_A', 0.22)
     elif kind == 'happy':
         k('EYE_Joy', 1.0); k('BRW_Fun', 0.6); k('MTH_Fun', 0.8); k('MTH_A', 0.5)
     elif kind == 'talk':
@@ -788,8 +883,9 @@ def place_root():
 def build4(expr='wink', pose=True):
     objs = import_base()
     M = materials(objs)
-    parts = outfit(objs, M) + headphones(M) + ahoge(M)
+    parts = outfit(objs, M) + headphones(M) + ahoge(M) + bang_locks(objs['Face'], objs['Hair'], M)
     expression(objs['Face'], expr)
+    ARM.pose.bones['J_Bip_C_Head'].scale = (1.06, 1.06, 1.06)     # cabeza un poco más grande (proporción anime)
     if pose: pose_selfie()
     place_root()
     return objs, M
