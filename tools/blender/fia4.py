@@ -208,7 +208,8 @@ def materials(objs):
                 nm = toon('fia_skin', img, shade=skin_sh, rim=(0.3, 0.6, 1.0), rim_s=0.35, lo=-0.02, hi=0.6, light_mix=0.2, tint=skin_t,
                           ao=0.45, ao_dist=0.12, ao_col=(0.8, 0.5, 0.58))
             elif n.startswith('Bottoms'):
-                nm = toon('fia_bottoms', None, col='#101522', shade=(0.6, 0.65, 0.85), rim_s=0.4)
+                nm = toon('fia_bottoms', None, col='#171d2c', shade=(0.5, 0.56, 0.78), rim=(0.25, 0.55, 1.0), rim_s=0.6, lo=0.0, hi=0.65,
+                          gloss=0.3, ao=0.6, ao_dist=0.15, ao_col=(0.3, 0.35, 0.55))
             elif n.startswith('Shoes'):
                 nm = toon('fia_shoes', img, shade=(0.6, 0.65, 0.85), recolor=(0.0, 1.0, [(0.0, '#06080f'), (0.6, '#1d2433'), (1.0, '#3fa0ff')]))
             else:
@@ -229,7 +230,7 @@ def materials(objs):
                       ao=0.6, ao_dist=0.15, ao_col=(0.3, 0.35, 0.55))
     M['cloth2'] = toon('fia_cloth2', None, col='#1d2536', shade=(0.55, 0.6, 0.8), rim=(0.25, 0.55, 1.0), rim_s=0.5, gloss=0.5, ao=0.5)
     M['tie'] = toon('fia_tie', None, col='#2189ea', shade=(0.5, 0.62, 0.9), rim=(0.45, 0.8, 1.0), rim_s=0.45, gloss=0.4, lo=0.0, hi=0.65, ao=0.5)
-    M['trim'] = glowm('fia_trim', '#2a8cff', 3.2)
+    M['trim'] = glowm('fia_trim', '#2a8cff', 1.7)      # ribete azul (brilla menos que antes: tela, no neón)
     M['white'] = toon('fia_white', None, col='#f4f8ff', shade=(0.8, 0.85, 0.95), rim_s=0.0, emit='#ffffff', emit_s=0.5)
     M['dark'] = toon('fia_dark', None, col='#0d1018', shade=(0.6, 0.65, 0.8), rim=(0.3, 0.6, 1.0), rim_s=0.5, gloss=0.6)
     M['glow'] = glowm('fia_glow', '#36a3ff', 5.0)
@@ -396,19 +397,25 @@ def body_kd(body):
     for v in me.vertices: kd.insert(body.matrix_world @ v.co, v.index)
     kd.balance(); _KD[body.name] = kd; return kd
 
-def bind(o, body, clamp=None):
-    """Copia los pesos de hueso del vértice del cuerpo más cercano, para que la pieza se doble con la pose."""
+def bind(o, body, clamp=None, k=1):
+    """Copia los pesos de hueso del cuerpo cercano, para que la pieza se doble con la pose.
+    Con k > 1 promedia varios vértices (la pieza se dobla suave, sin escalones)."""
     kd = body_kd(body); names = [g.name for g in body.vertex_groups]
     groups = {}
     for v in o.data.vertices:
         p = o.matrix_world @ v.co
         if clamp: p = clamp(p)
-        _, i, _ = kd.find(p)
-        for g in body.data.vertices[i].groups:
-            if g.weight < 0.01: continue
-            n = names[g.group]
+        acc = {}; tot = 0.0
+        for _, i, dist in (kd.find_n(p, k) if k > 1 else [kd.find(p)]):
+            wd = 1.0 / (dist + 0.004); tot += wd
+            for g in body.data.vertices[i].groups:
+                acc[g.group] = acc.get(g.group, 0.0) + g.weight * wd
+        for gi, w in acc.items():
+            w /= tot
+            if w < 0.01: continue
+            n = names[gi]
             if n not in groups: groups[n] = o.vertex_groups.new(name=n)
-            groups[n].add([v.index], g.weight, 'REPLACE')
+            groups[n].add([v.index], w, 'REPLACE')
     md = o.modifiers.new('arm', 'ARMATURE'); md.object = ARM
     o.parent = ARM; return o
 
@@ -442,7 +449,7 @@ def region_copy(body, name, keep, off, mat, src='fia_skin', xform=None, grow=Fal
     md = o.modifiers.new('arm', 'ARMATURE'); md.object = ARM
     return o
 
-def boundary_loops(o):
+def boundary_loops(o, idx=False):
     bm = bmesh.new(); bm.from_mesh(o.data); bm.verts.ensure_lookup_table()
     be = [e for e in bm.edges if e.is_boundary]; used = set(); loops = []
     adj = {}
@@ -457,7 +464,7 @@ def boundary_loops(o):
             e = nxt[0]; used.add(e.index); cur = e.other_vert(bm.verts[cur]).index
             if cur == loop[0]: break
             loop.append(cur)
-        loops.append([o.matrix_world @ bm.verts[i].co.copy() for i in loop])
+        loops.append(list(loop) if idx else [o.matrix_world @ bm.verts[i].co.copy() for i in loop])
     bm.free(); return loops
 
 def tube_line(name, pts, r, mat, closed=True, seg=8):
@@ -472,6 +479,11 @@ def tube_line(name, pts, r, mat, closed=True, seg=8):
         A, B = rings[i], rings[(i + 1) % n]
         for k in range(seg): bm.faces.new((A[k], A[(k + 1) % seg], B[(k + 1) % seg], B[k]))
     o = mesh_obj(name, bm); setmat(o, mat); smooth(o, 0); return o
+
+def resample_loop(pts, step):
+    """Reparte los puntos de un lazo cerrado a distancia fija (quita los dientes del borde de la malla)."""
+    L = sum((pts[(i + 1) % len(pts)] - pts[i]).length for i in range(len(pts)))
+    n = max(8, int(L / step)); return resample(pts + [pts[0]], n + 1)[:-1]
 
 def smooth_pts(pts, it=3):
     for _ in range(it):
@@ -519,14 +531,53 @@ def outfit(objs, M):
     top.modifiers.move(1, 0) if len(top.modifiers) > 1 else None
     smooth(top, 1); P.append(top)
     bpy.context.view_layer.update()
-    # ribetes azules en las sisas y en el cuello
-    for k, lp in enumerate(boundary_loops(top)):
-        zs = [p.z for p in lp]
-        if max(zs) < 1.0 or len(lp) < 8: continue
-        tr = tube_line('fia_toptrim%d' % k, smooth_pts(lp, 2), 0.0016, M['trim'])
-        P.append(bind(tr, body))
+    # bordes de las sisas y el cuello: se alisan (sin dientes) y llevan ribete azul encima
+    mw = top.matrix_world; inv = mw.inverted(); tv = top.data.vertices
+    for k, li in enumerate(boundary_loops(top, idx=True)):
+        lp = [mw @ tv[i].co for i in li]
+        if len(lp) < 8: continue
+        S = smooth_pts(resample_loop(lp, 0.004), 40)
+        kd = KDTree(len(S))
+        for j, q in enumerate(S): kd.insert(q, j)
+        kd.balance()
+        for i in li: tv[i].co = inv @ kd.find(mw @ tv[i].co)[0]
+        tr = tube_line('fia_toptrim%d' % k, S, 0.0017, M['trim'])
+        P.append(bind(tr, body, k=4))
+    top.data.update()
+    # ribete azul en las piernas del short
+    tmp = region_copy(body, 'fia_tmp', lambda p: True, lambda co: 0.0, M['trim'], src='fia_bottoms')
+    tv = [tmp.matrix_world @ v.co for v in tmp.data.vertices]
+    for sx in (-1, 1):
+        lv = [p for p in tv if p.z < 0.8 and p.x * sx > 0.01]
+        if len(lv) < 20: continue
+        cx = sum(p.x for p in lv) / len(lv); cy_ = sum(p.y for p in lv) / len(lv)
+        zmin = min(p.z for p in lv); bins = {}
+        for p in lv:                      # la malla es sencilla: los vértices del bajo, por ángulo (el de más afuera)
+            if p.z > zmin + 0.03: continue
+            a = int(((math.atan2(p.y - cy_, p.x - cx) + math.pi) / (2 * math.pi)) * 24) % 24
+            r = math.hypot(p.x - cx, p.y - cy_)
+            if a not in bins or r > bins[a][1]: bins[a] = (p, r)
+        if len(bins) < 8: continue
+        ring = []
+        for a in sorted(bins):
+            p, r = bins[a]; d = Vector((p.x - cx, p.y - cy_, 0)).normalized()
+            ring.append(Vector((p.x, p.y, p.z + 0.003)) + d * 0.0025)
+        S = smooth_pts(resample_loop(ring, 0.004), 10)
+        P.append(bind(tube_line('fia_shortstrim', S, 0.0024, M['trim']), body, k=4))
+    # línea azul en la cintura (donde el short se junta con el top)
+    zmax = max(p.z for p in tv); bins = {}
+    for p in tv:
+        if p.z < zmax - 0.025: continue
+        a = int(((math.atan2(p.y - 0.0, p.x) + math.pi) / (2 * math.pi)) * 32) % 32
+        r = math.hypot(p.x, p.y)
+        if a not in bins or r > bins[a][1]: bins[a] = (p, r)
+    if len(bins) >= 12:
+        ring = [bins[a][0] + Vector((bins[a][0].x, bins[a][0].y, 0)).normalized() * 0.002 for a in sorted(bins)]
+        S = smooth_pts(resample_loop(ring, 0.004), 8)
+        P.append(bind(tube_line('fia_waisttrim', S, 0.002, M['trim']), body, k=4))
+    bpy.data.objects.remove(tmp)
     # cuello de camisa
-    P += collar(body, M)
+    P += collar(body, top, M)
     P += tie(top, body, M)
     for sx in (-1, 1): P += sleeve(body, sx, M)
     return P
@@ -560,81 +611,105 @@ def neck_ring(body, z, n=48):
     cy = sum(p.y for p in ring) / len(ring); r = max(math.hypot(p.x, p.y - cy) for p in ring)
     return cy, r
 
-def collar(body, M):
-    P = []; cy, r = neck_ring(body, 1.315)
-    r += 0.004
-    # banda que rodea el cuello
+def collar(body, top, M):
+    """Cuello de camisa: banda alrededor del cuello y dos solapas en punta que se doblan
+    sobre la camiseta (apoyadas en su superficie), con borde azul, abiertas en V delante."""
+    P = []; cy, r = neck_ring(body, 1.315); r += 0.004
+    dg = bpy.context.evaluated_depsgraph_get(); te = top.evaluated_get(dg)
+    def surf(d, z):
+        st = Vector((0, cy, z)) + d * 0.3
+        ok, loc, nor, _ = te.ray_cast(st, -d)
+        return loc if ok else Vector((0, cy, z)) + d * (r + 0.02)
+    # banda
     bm = bmesh.new(); rows = []
-    angs = [math.radians(a) for a in range(-160, 161, 8)]
-    for a in angs:
+    for a in [math.radians(a) for a in range(-164, 165, 6)]:
         d = Vector((math.sin(a), -math.cos(a), 0))
-        rows.append([bm.verts.new(Vector((0, cy, 1.302)) + d * (r + 0.003)), bm.verts.new(Vector((0, cy, 1.334)) + d * (r - 0.001))])
+        rows.append([bm.verts.new(Vector((0, cy, 1.300)) + d * (r + 0.003)), bm.verts.new(Vector((0, cy, 1.331)) + d * (r - 0.0005))])
     for A, B in zip(rows, rows[1:]): bm.faces.new((A[0], B[0], B[1], A[1]))
     band = mesh_obj('fia_collarband', bm); setmat(band, M['cloth2'])
     band.modifiers.new('sol', 'SOLIDIFY').thickness = 0.0025; smooth(band, 1); P.append(bind(band, body))
-    # solapas puntiagudas dobladas hacia abajo, con borde azul
+    # solapas
     for sx in (-1, 1):
-        bm = bmesh.new(); rows = []; edge = []
-        steps = 12
+        bm = bmesh.new(); cols = []; edge = []
+        steps = 22
         for i in range(steps + 1):
             t = i / steps
-            a = math.radians(10 + 110 * t) * sx
+            a = math.radians(17 + 163 * t) * sx
             d = Vector((math.sin(a), -math.cos(a), 0))
-            top_p = Vector((0, cy, 1.333)) + d * (r + 0.002)
-            depth = 0.016 + 0.024 * (1 - t) ** 1.6
-            out = 0.010 + 0.006 * (1 - t)
-            low = Vector((0, cy, 1.333 - depth)) + d * (r + out)
-            if t == 0: low.x = 0.012 * sx; low.y = cy - r - 0.016; low.z = 1.333 - 0.045
-            rows.append([bm.verts.new(top_p), bm.verts.new(low)]); edge.append(low.copy())
-        for A, B in zip(rows, rows[1:]): bm.faces.new((A[0], B[0], B[1], A[1]))
+            fold = Vector((0, cy, 1.333)) + d * (r + 0.0025)
+            depth = 0.024 + 0.03 * (1 - t) ** 2.2
+            low = surf(d, 1.333 - depth) + d * 0.0035
+            if i == 0:          # la punta: baja hacia la corbata
+                p_, n_ = ray_front(top, 0.03 * sx, 1.268)
+                low = (p_ + Vector((0, -0.0035, 0))) if p_ is not None else low
+            mid = (fold + low) / 2 + d * 0.0045 + Vector((0, 0, 0.002))
+            cols.append([bm.verts.new(fold), bm.verts.new(mid), bm.verts.new(low)]); edge.append(low.copy())
+        for A, B in zip(cols, cols[1:]):
+            bm.faces.new((A[0], A[1], B[1], B[0])); bm.faces.new((A[1], A[2], B[2], B[1]))
         fl = mesh_obj('fia_collar', bm); setmat(fl, M['cloth2'])
-        fl.modifiers.new('sol', 'SOLIDIFY').thickness = 0.0025; smooth(fl, 1); P.append(bind(fl, body))
-        P.append(bind(tube_line('fia_collartrim', edge, 0.0013, M['trim'], closed=False), body))
+        fl.modifiers.new('sol', 'SOLIDIFY').thickness = 0.0022; smooth(fl, 1); P.append(bind(fl, body))
+        f0 = Vector((0, cy, 1.333)) + Vector((math.sin(math.radians(17) * sx), -math.cos(math.radians(17)), 0)) * (r + 0.0025)
+        trim = [f0.lerp(edge[0], k / 6) for k in range(6)] + edge
+        P.append(bind(tube_line('fia_collartrim', smooth_pts(trim, 1), 0.0015, M['trim'], closed=False), body))
     return P
 
 def tie(top, body, M):
+    """Corbata: nudo de verdad (trapecio redondeado) y hoja lisa que cuelga por delante del pecho."""
     P = []
-    # nudo
-    _, _ = None, None
-    cy, r = neck_ring(body, 1.30)
-    knot_c = Vector((0, cy - r - 0.006, 1.297))
-    kn = F.sphere('fia_knot', knot_c, (0.011, 0.007, 0.012), M['tie'], sub=2); P.append(bind(kn, top))
-    # hoja de la corbata, pegada al pecho
-    bm = bmesh.new(); rows = []
-    nz = 30; zs = [1.288 - i * 0.0079 for i in range(nz)]
-    front = None
-    for i, z in enumerate(zs):
-        t = i / (nz - 1)
-        w = 0.010 + 0.012 * min(1, t * 1.6)
-        if t > 0.88: w *= max(0.0, (1 - t) / 0.12)
-        xs = [w * (k / 2 - 1) for k in range(5)]
-        # la corbata cuelga: va por delante del pecho y debajo del busto no se mete hacia dentro
+    zs = [1.281 - i * 0.004 for i in range(56)]
+    fr = []
+    for z in zs:
         sf = []
-        for x in (-0.024, -0.012, 0.0, 0.012, 0.024):
+        for x in (-0.022, -0.011, 0.0, 0.011, 0.022):
             p, n = ray_front(top, x, z)
             if p is not None: sf.append(-p.y)
-        f = (max(sf) if sf else 0.12) + 0.005
-        if front is not None: f = max(f, front - 0.3 * 0.0079)
-        front = f
-        rows.append([bm.verts.new(Vector((x, -f, z))) for x in xs])
+        fr.append((max(sf) if sf else (fr[-1] if fr else 0.1)) + 0.0045)
+    for i in range(1, len(fr)): fr[i] = max(fr[i], fr[i - 1] - 0.0015)      # cuelga: no se mete bajo el pecho
+    for _ in range(6): fr = [fr[0]] + [(fr[i - 1] + 2 * fr[i] + fr[i + 1]) / 4 for i in range(1, len(fr) - 1)] + [fr[-1]]
+    # hoja
+    bm = bmesh.new(); rows = []; nc = 7; n = len(zs)
+    for i, z in enumerate(zs):
+        t = i / (n - 1)
+        w = 0.018 + 0.02 * _sstep(0.0, 0.6, t)
+        k = 1.0 if t < 0.88 else max(0.0, (1 - t) / 0.12)
+        row = []
+        for j in range(nc):
+            u = -1 + 2 * j / (nc - 1)
+            row.append(bm.verts.new(Vector((u * w * k / 2, -fr[i] - 0.0016 * (1 - u * u), z - (0.004 * (1 - abs(u)) if t >= 0.9 else 0.0)))))
+        rows.append(row)
     for A, B in zip(rows, rows[1:]):
-        for k in range(4): bm.faces.new((A[k], B[k], B[k + 1], A[k + 1]))
+        for j in range(nc - 1): bm.faces.new((A[j], B[j], B[j + 1], A[j + 1]))
     o = mesh_obj('fia_tie', bm); setmat(o, M['tie']); o.modifiers.new('sol', 'SOLIDIFY').thickness = 0.002; smooth(o, 1)
-    P.append(bind(o, top))
+    P.append(bind(o, top, k=10))
+    # nudo
+    cy, r = neck_ring(body, 1.315)
+    yb = min(cy - (r + 0.008), -fr[0] + 0.006)          # delante de la banda del cuello
+    bm = bmesh.new(); V = {}
+    for zi, (z, hw) in enumerate(((1.306, 0.0155), (1.276, 0.009))):
+        for yi, yy in enumerate((yb, yb - 0.012)):
+            for xi, xx in enumerate((-hw, hw)):
+                V[(zi, yi, xi)] = bm.verts.new(Vector((xx * (0.85 if yi == 1 else 1.0), yy, z)))
+    for f in (((0, 1, 0), (0, 1, 1), (1, 1, 1), (1, 1, 0)), ((0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)),
+              ((0, 0, 0), (0, 0, 1), (0, 1, 1), (0, 1, 0)), ((1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 0, 1)),
+              ((0, 0, 0), (0, 1, 0), (1, 1, 0), (1, 0, 0)), ((0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1))):
+        bm.faces.new([V[k] for k in f])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    kno = mesh_obj('fia_knot', bm); setmat(kno, M['tie'])
+    bv = kno.modifiers.new('bev', 'BEVEL'); bv.width = 0.003; bv.segments = 3; smooth(kno, 1); P.append(bind(kno, top, k=10))
     # logo Fi en la corbata, Fi.OS en el pecho y tres marcas
     def label(txt, x, z, size, mat, dy=-0.0075, surf=top, rotz=0.0):
         p, n = ray_front(surf, x, z)
         if p is None: return None
         t = F.text('fia_lbl', txt, p + Vector((0, dy, 0)), size, mat, rot=(math.pi / 2 - 0.25 * (n.z if n else 0), 0, rotz))
         t = F.to_mesh(t) if hasattr(F, 'to_mesh') else t
-        return bind(t, top)
-    for it in (label('Fi', 0.0, 1.11, 0.02, M['white'], surf=o, dy=-0.006),
-               label('Fi.OS', 0.058, 1.178, 0.015, M['white'], dy=-0.014)):
+        return bind(t, top, k=10)
+    for it in (label('Fi', 0.0, 1.112, 0.024, M['white'], surf=o, dy=-0.004),
+               label('Fi.OS', 0.06, 1.18, 0.02, M['white'], dy=-0.012)):
         if it: P.append(it)
     for k in range(3):
-        p, n = ray_front(top, -0.072 + k * 0.009, 1.175)
+        p, n = ray_front(top, -0.077 + k * 0.0068, 1.179)
         if p is None: continue
-        b = F.box('fia_mark', p + Vector((0, -0.003, 0)), (0.0035, 0.001, 0.0025), M['glow'], bev=0)
+        b = F.box('fia_mark', p + Vector((0, -0.0025, 0)), (0.0048, 0.001, 0.0034), M['trim'], bev=0)
         P.append(bind(b, top))
     return P
 
@@ -658,7 +733,7 @@ def sleeve(body, sx, M):
             ra = max(math.hypot(p.y - cy_, p.z - cz) for p in sl)
         else:
             cy_, cz, ra = 0.025, 1.274, 0.03
-        fl = 0.006 + 0.04 * max(0.0, (t - 0.2) / 0.8) ** 1.8
+        fl = 0.006 + 0.035 * max(0.0, (t - 0.2) / 0.8) ** 1.8
         r = ra + fl
         ring = []
         for k in range(nseg):
@@ -676,20 +751,26 @@ def sleeve(body, sx, M):
     clamp = lambda p: Vector((sx * min(abs(p.x), 0.5), 0.025 + (p.y - 0.025) * 0.4, 1.274 + (p.z - 1.274) * 0.4))
     P = [bind(o, body, clamp)]
     # ribete y banda arriba, puño azul abajo
-    for idx, rr in ((0, 0.0018), (2, 0.0016), (nr - 1, 0.0022)):
+    for idx, rr in ((0, 0.0016), (nr - 1, 0.002)):
         ring = ring_co[idx]
         P.append(bind(tube_line('fia_sleevetrim', ring, rr, M['trim']), body, clamp))
+    # banda azul ancha arriba de la manga (como en la referencia)
+    bm = bmesh.new(); cA = ring_co[0]; cB = ring_co[1]
+    ctr = [sum(r_, Vector()) / len(r_) for r_ in (cA, cB)]
+    ra = [bm.verts.new(ctr[0] + (p - ctr[0]) * 1.03) for p in cA]; rb = [bm.verts.new(ctr[1] + (p - ctr[1]) * 1.03) for p in cB]
+    for k in range(nseg): bm.faces.new((ra[k], ra[(k + 1) % nseg], rb[(k + 1) % nseg], rb[k]))
+    bnd = mesh_obj('fia_sleeveband', bm); setmat(bnd, M['tie']); smooth(bnd, 1); P.append(bind(bnd, body, clamp))
     # parche Fi en la manga (por fuera)
-    xp = 0.215
+    xp = 0.232
     sl = [p for p in arm_pts if abs(p.x * sx - xp) < 0.012]
     ztop = max(p.z for p in sl) if sl else 1.3
     pt = Vector((xp * sx, 0.012, ztop + 0.009))
     bone = 'J_Bip_%s_UpperArm' % ('L' if sx > 0 else 'R')
-    patch = F.box('fia_patch', pt, (0.03, 0.026, 0.0015), M['dark'], bev=0)
+    patch = F.box('fia_patch', pt, (0.04, 0.034, 0.0015), M['dark'], bev=0)
     P.append(bone_parent(patch, bone))
-    prim = F.box('fia_patchrim', pt + Vector((0, 0, -0.0004)), (0.033, 0.029, 0.0012), M['glow'], bev=0)
+    prim = F.box('fia_patchrim', pt + Vector((0, 0, -0.0004)), (0.0435, 0.0375, 0.0012), M['trim'], bev=0)
     P.append(bone_parent(prim, bone))
-    t = F.text('fia_patchfi', 'Fi', pt + Vector((0, 0, 0.0012)), 0.026, M['white'], rot=(0, 0, 0))
+    t = F.text('fia_patchfi', 'Fi', pt + Vector((0, 0, 0.0012)), 0.033, M['white'], rot=(0, 0, 0))
     t = F.to_mesh(t) if hasattr(F, 'to_mesh') else t
     P.append(bone_parent(t, bone))
     return P
@@ -717,13 +798,13 @@ def hex_block(name, c, n, r, d, M, up=Vector((0, 0, 1)), logo=True):
 def headphones(M):
     P = []
     for sx in (-1, 1):
-        # copa en la oreja (casi tapada por el pelo) con su logo de lado
-        cup = Vector((0.138 * sx, 0.01, 1.428))
+        # copa en la oreja, apoyada sobre el pelo, con su logo de lado
+        cup = Vector((0.168 * sx, 0.012, 1.428))
         P += hex_block('hp_cup', cup, (sx, -0.35, 0.0), 0.034, 0.032, M)
         # bloque grande arriba, a los lados de la cabeza, con el logo mirando hacia delante
-        top = Vector((0.118 * sx, 0.004, 1.548))
+        top = Vector((0.138 * sx, 0.006, 1.553))
         P += hex_block('hp_top', top, (0.8 * sx, -0.52, 0.28), 0.038, 0.028, M)
-    q = [Vector(p) for p in ((-0.14, -0.005, 1.415), (-0.12, -0.05, 1.388), (-0.088, -0.08, 1.373), (-0.05, -0.09, 1.37))]
+    q = [Vector(p) for p in ((-0.168, -0.003, 1.415), (-0.142, -0.05, 1.39), (-0.096, -0.084, 1.374), (-0.05, -0.092, 1.37))]
     P.append(tube_line('hp_mic', F2_smooth(q), 0.0026, M['dark'], closed=False))
     P.append(F.sphere('hp_mictip', (-0.046, -0.089, 1.37), (0.01, 0.006, 0.0065), M['dark'], sub=2))
     for dx in (-0.05, -0.043):
@@ -741,9 +822,154 @@ def ribbon(name, pts, widths, mat, thick=0.0015):
     for A, B in zip(rows, rows[1:]): bm.faces.new((A[0], B[0], B[1], A[1]))
     o = mesh_obj(name, bm); setmat(o, mat); o.modifiers.new('sol', 'SOLIDIFY').thickness = thick; smooth(o, 1); return o
 
+def _sstep(a, b, x):
+    t = min(1.0, max(0.0, (x - a) / (b - a))); return t * t * (3 - 2 * t)
+
+def lock_mesh(name, pts, S, N, widths, M, bulge=0.2, cols=7, thick=0.0024):
+    """Un mechón grueso: tira curva (más gruesa en el centro que en los bordes), afilada en la punta.
+    pts: línea central (raíz -> punta); S: dirección del ancho; N: hacia fuera; widths: ancho en cada punto."""
+    bm = bmesh.new(); uvl = bm.loops.layers.uv.new(); n = len(pts); grid = []
+    for i in range(n):
+        t = i / (n - 1); row = []
+        for j in range(cols):
+            u = -1 + 2 * j / (cols - 1); w = widths[i]
+            p = pts[i] + S[i] * (u * w / 2) + N[i] * (bulge * w * (1 - u * u) - 0.06 * w * u * u)
+            row.append((bm.verts.new(p), (0.06 + 0.36 * j / (cols - 1), 0.86 - 0.72 * t)))
+        grid.append(row)
+    for i in range(n - 1):
+        for j in range(cols - 1):
+            q = (grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1])
+            f = bm.faces.new([v for v, _ in q])
+            for lp, (_, uv) in zip(f.loops, q): lp[uvl].uv = uv
+    bm.normal_update()
+    c = sum((f.calc_center_median() for f in bm.faces), Vector()) / len(bm.faces)
+    nn = sum((f.normal for f in bm.faces), Vector())
+    if nn.dot(sum(N, Vector())) < 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+    o = mesh_obj(name, bm); setmat(o, M['hair_tex'])
+    sd = o.modifiers.new('sol', 'SOLIDIFY'); sd.thickness = thick
+    smooth(o, 1); return o
+
+def resample(pts, n):
+    """Reparte n puntos a la misma distancia a lo largo de una línea."""
+    d = [0.0]
+    for a, b in zip(pts, pts[1:]): d.append(d[-1] + (b - a).length)
+    out = []; k = 0
+    for i in range(n):
+        s = d[-1] * i / (n - 1)
+        while k < len(d) - 2 and d[k + 1] < s: k += 1
+        f = (s - d[k]) / max(1e-9, d[k + 1] - d[k]); out.append(pts[k].lerp(pts[k + 1], min(1.0, f)))
+    return out
+
+def frames(pts, side_fn, out_fn):
+    """Direcciones de ancho (S) y hacia fuera (N) en cada punto, perpendiculares a la línea."""
+    S, N = [], []
+    for i, p in enumerate(pts):
+        T = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized()
+        o = out_fn(i, p); o = (o - T * o.dot(T)).normalized()
+        sd = T.cross(o).normalized()
+        if sd.dot(side_fn(i, p)) < 0: sd = -sd
+        S.append(sd); N.append(o)
+    return S, N
+
+def leaf(t, root=0.3, peak=0.3, fall=0.5, tipw=0.0):
+    """Perfil del ancho: fino en la raíz, ancho al medio, punta afilada."""
+    r = root + (1 - root) * math.sin(min(1.0, t / peak) * math.pi / 2)
+    f = 1.0 if t < fall else max(0.0, (1 - t) / (1 - fall)) ** 0.8
+    return r * f + tipw
+
+def head_probe(o):
+    """Radio de la superficie de un objeto alrededor del eje de la cabeza (por ángulo y altura)."""
+    dg = bpy.context.evaluated_depsgraph_get(); oe = o.evaluated_get(dg); ax = Vector((0.0, 0.012))
+    def rad(th, z):
+        d = Vector((math.sin(th), -math.cos(th), 0.0)); st = Vector((ax.x, ax.y, z)) + d * 0.4
+        ok, loc, nor, _ = oe.ray_cast(st, -d)
+        if not ok: return None
+        v = Vector((loc.x, loc.y)) - ax
+        return v.length if v.dot(d.xy) > 0 else None
+    return rad
+
+HAIR_AX = Vector((0.0, 0.012))
+
+def hair_locks(objs, M):
+    """Capa de mechones gruesos sobre el bob: le da el volumen esponjoso y los mechones
+    anchos de la referencia (el pelo de la base solo queda como relleno por debajo)."""
+    hr = head_probe(objs['Hair']); fr = head_probe(objs['Face'])
+    TH = [math.radians(a) for a in range(-180, 181, 6)]; ZS = [1.30 + 0.01 * k for k in range(34)]
+    G = [[hr(th, z) for z in ZS] for th in TH]
+    # envolvente suave: máximo de los vecinos y luego promedio (tapa los pelos sueltos)
+    def gv(i, j):
+        i %= len(TH) - 1
+        return G[i][j] if 0 <= j < len(ZS) else None
+    E = []
+    for i in range(len(TH)):
+        row = []
+        for j in range(len(ZS)):
+            nb = [gv(i + a, j + b) for a in (-1, 0, 1) for b in (-1, 0, 1)]
+            nb = [x for x in nb if x]
+            row.append(max(nb) if nb and G[i][j] else None)
+        E.append(row)
+    def env(th, z):
+        th = (th + math.pi) % (2 * math.pi) - math.pi
+        fi = (th - TH[0]) / (TH[1] - TH[0]); i = int(fi); fi -= i; i = min(i, len(TH) - 2)
+        fj = (z - ZS[0]) / 0.01; j = int(math.floor(fj)); fj -= j
+        vals = []
+        for a, wa in ((i, 1 - fi), (i + 1, fi)):
+            for b, wb in ((j, 1 - fj), (j + 1, fj)):
+                if 0 <= b < len(ZS) and E[a][b]: vals.append((E[a][b], wa * wb))
+        if not vals: return None
+        return sum(v * w for v, w in vals) / sum(w for _, w in vals)
+    P = []
+    rnd = random.Random(7)
+    def back_lock(thd, W, z_tip, off, puff, flick, name='lock'):
+        th = math.radians(thd); d = Vector((math.sin(th), -math.cos(th), 0.0))
+        line = []; last = None; z = 1.612
+        while z > z_tip:
+            R = env(th, z)
+            if R is None and last is None: z -= 0.004; continue
+            if R is None: R = last - 0.0015          # bajo el pelo base: sigue cayendo y se mete un poco
+            last = R
+            bump = math.exp(-((z - 1.43) / 0.06) ** 2)
+            top = 0.35 + 0.65 * (1 - _sstep(1.5, 1.6, z))     # cerca de la coronilla, más pegado (cabeza redonda)
+            line.append(Vector((HAIR_AX.x, HAIR_AX.y, z)) + Vector((d.x, d.y, 0)) * (R + off * top + puff * bump))
+            z -= 0.004
+        if len(line) < 6: return
+        pts = resample(line, 26); n = len(pts)
+        for i in range(n):              # puntas: unas hacia fuera y otras hacia dentro
+            t = i / (n - 1); k = max(0.0, (t - 0.72) / 0.28) ** 2
+            pts[i] += Vector((d.x, d.y, 0)) * flick * k
+        S, N = frames(pts, lambda i, p: Vector((math.cos(th), math.sin(th), 0)), lambda i, p: Vector((d.x, d.y, 0.25)))
+        ws = [W * leaf(i / (n - 1)) for i in range(n)]
+        P.append(lock_mesh(name, pts, S, N, ws, M, bulge=0.22))
+    # capa interior: mechones juntos alrededor de la nuca y los lados
+    for k, thd in enumerate(list(range(-174, -47, 11)) + list(range(48, 175, 11)) + [180]):
+        side = abs(math.sin(math.radians(thd)))
+        back_lock(thd + rnd.uniform(-2, 2), 0.05, 1.352 - 0.006 * side + rnd.uniform(-0.008, 0.008),
+                  0.003, 0.006, rnd.choice((0.006, -0.004, 0.0)))
+    # capa exterior: menos mechones, más anchos y un poco más fuera (volumen esponjoso)
+    for k, thd in enumerate(list(range(-168, -50, 22)) + list(range(53, 170, 22))):
+        back_lock(thd + rnd.uniform(-3, 3), 0.058, 1.362 + rnd.uniform(-0.01, 0.006), 0.009, 0.01, rnd.choice((0.008, -0.003)))
+    # mechones de los lados de la cara (enmarcan las mejillas hasta la barbilla)
+    for sx in (-1, 1):
+        for th0, th1, W, zt, off in ((52, 38, 0.032, 1.356, 0.012), (62, 50, 0.037, 1.348, 0.016)):
+            pts = []
+            for i in range(40):
+                t = i / 39; z = 1.565 + (zt - 1.565) * t
+                th = math.radians(sx * (th0 + (th1 - th0) * t ** 1.2))
+                face = max([fr(th, zz) or 0.0 for zz in (z, z + 0.02, z + 0.04, z + 0.06)])
+                R = max(env(th, z) or 0.0, face + off) if z > 1.47 else face + off
+                d = Vector((math.sin(th), -math.cos(th), 0.0))
+                pts.append(Vector((HAIR_AX.x + d.x * R, HAIR_AX.y + d.y * R, z)))
+            pts = resample(pts, 26); n = len(pts)
+            def outf(i, p): v = Vector((p.x - HAIR_AX.x, p.y - HAIR_AX.y, 0.15)); return v
+            S, N = frames(pts, lambda i, p: Vector((-(p.y - HAIR_AX.y), p.x - HAIR_AX.x, 0)) * sx, outf)
+            ws = [W * leaf(i / (n - 1), root=0.35, fall=0.4) for i in range(n)]
+            P.append(lock_mesh('lock_side', pts, S, N, ws, M, bulge=0.2))
+    for o in P: bone_parent(o, 'J_Bip_C_Head')
+    return P
+
 def bang_locks(face, hair, M):
-    """Mechones extra del flequillo: rellenan el hueco que dejaba el pelo base sobre la frente
-    (salen de debajo del pelo y bajan pegados a la frente, con punta afilada, como en la referencia)."""
+    """Mechones gruesos del flequillo: salen de debajo del pelo y bajan pegados a la frente,
+    anchos y con punta afilada, como en la referencia."""
     dg = bpy.context.evaluated_depsgraph_get(); fe = face.evaluated_get(dg); he = hair.evaluated_get(dg)
     def fy(x, z):
         ok, loc, nor, _ = fe.ray_cast(Vector((x, -0.5, z)), Vector((0, 1, 0)))
@@ -751,29 +977,21 @@ def bang_locks(face, hair, M):
         ok, loc, nor, _ = he.ray_cast(Vector((x, -0.5, z)), Vector((0, 1, 0)))
         return loc.y + 0.016 if ok else -0.05          # sin frente: justo detrás de la superficie del pelo
     P = []
-    #   x raíz, x punta, z punta, ancho, separación de la frente
-    # (anchos solapados y a profundidades alternas: sin huecos oscuros entre las raíces)
-    locks = [(-0.066, -0.078, 1.468, 0.044, 0.012), (-0.044, -0.052, 1.458, 0.046, 0.0165),
-             (-0.020, -0.026, 1.452, 0.044, 0.013), (0.004, 0.006, 1.460, 0.042, 0.0175),
-             (0.026, 0.034, 1.466, 0.038, 0.012)]
+    #   x raíz, x punta, z punta, ancho, separación de la frente (anchos solapados, profundidades alternas)
+    locks = [(-0.072, -0.086, 1.47, 0.046, 0.012), (-0.046, -0.056, 1.456, 0.05, 0.0165),
+             (-0.020, -0.027, 1.448, 0.048, 0.013), (0.006, 0.008, 1.458, 0.046, 0.0175),
+             (0.030, 0.040, 1.466, 0.044, 0.012), (0.054, 0.068, 1.474, 0.04, 0.015)]
     z_root = 1.572                                       # la raíz queda escondida bajo el pelo
     for k, (x0, x1, zt, w, gap) in enumerate(locks):
-        n = 16; bm = bmesh.new(); uvl = bm.loops.layers.uv.new(); rows = []
-        for i in range(n):
-            t = i / (n - 1)
-            z = z_root + (zt - z_root) * t
+        pts = []
+        for i in range(30):
+            t = i / 29; z = z_root + (zt - z_root) * t
             x = x0 + (x1 - x0) * t ** 1.6
-            y = fy(x, z)
-            c = Vector((x, y - gap * min(1.0, 0.3 + 2.2 * t) * (1 - 0.25 * t), z))
-            ww = w * (1 - t ** 1.4) + 0.0006
-            sag = 0.002 * math.sin(math.pi * t)          # un poco de curva hacia fuera en el centro del mechón
-            rows.append((bm.verts.new(c + Vector((-ww / 2, -sag, 0))), bm.verts.new(c + Vector((ww / 2, -sag, 0))), t))
-        for (a0, a1, ta), (b0, b1, tb) in zip(rows, rows[1:]):
-            f = bm.faces.new((a0, b0, b1, a1))           # normal hacia la cámara
-            for lp, uv in zip(f.loops, ((0.08, 0.72 - ta * 0.52), (0.08, 0.72 - tb * 0.52), (0.4, 0.72 - tb * 0.52), (0.4, 0.72 - ta * 0.52))):
-                lp[uvl].uv = uv
-        o = mesh_obj('bang_lock', bm); setmat(o, M['hair_tex'])
-        sd = o.modifiers.new('sol', 'SOLIDIFY'); sd.thickness = 0.0025; smooth(o, 1); P.append(o)
+            pts.append(Vector((x, fy(x, z) - gap * min(1.0, 0.3 + 2.2 * t) * (1 - 0.2 * t), z)))
+        pts = resample(pts, 22); n = len(pts)
+        S, N = frames(pts, lambda i, p: Vector((1, 0, 0)), lambda i, p: Vector((p.x * 0.6, -1, 0)))
+        ws = [w * leaf(i / (n - 1), root=0.8, peak=0.2, fall=0.35) for i in range(n)]
+        P.append(lock_mesh('bang_lock', pts, S, N, ws, M, bulge=0.16))
     for o in P: bone_parent(o, 'J_Bip_C_Head')
     return P
 
@@ -883,7 +1101,7 @@ def place_root():
 def build4(expr='wink', pose=True):
     objs = import_base()
     M = materials(objs)
-    parts = outfit(objs, M) + headphones(M) + ahoge(M) + bang_locks(objs['Face'], objs['Hair'], M)
+    parts = outfit(objs, M) + headphones(M) + ahoge(M) + bang_locks(objs['Face'], objs['Hair'], M) + hair_locks(objs, M)
     expression(objs['Face'], expr)
     ARM.pose.bones['J_Bip_C_Head'].scale = (1.06, 1.06, 1.06)     # cabeza un poco más grande (proporción anime)
     if pose: pose_selfie()

@@ -56,3 +56,13 @@ lados como coletas). Se agregan mechones de flequillo que tapan la frente, un de
 (coronilla clara, puntas más oscuras) y la cabeza un poco más grande. En la cara: ojos más
 grandes, pestañas más oscuras, nariz más pequeña, barbilla corta y guiño con sonrisa abierta.
 La manga del brazo levantado es más corta, para que se vea el antebrazo.
+
+**Mechones gruesos y traje (v4.3).** Encima del bob se pone una capa de mechones gruesos
+hechos a mano por código (`hair_locks`): cada mechón es una tira curva, más gruesa al
+centro, fina en la raíz y con punta afilada, siguiendo la forma de la cabeza. Hay dos capas
+alrededor de la nuca y los lados, mechones que enmarcan las mejillas hasta la barbilla y un
+flequillo del mismo estilo. Los audífonos quedan apoyados por encima del pelo.
+En el traje: cuello de camisa con solapas en punta y borde azul, corbata lisa con nudo de
+verdad, bordes de las sisas sin dientes, "Fi.OS" y las tres marcas más grandes, banda azul y
+parche "Fi" más grande en las mangas, short con la misma tela que el top y ribete azul en
+las piernas y la cintura.
