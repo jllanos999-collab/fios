@@ -1,0 +1,31 @@
+name: Despacho · diagnóstico Cloudflare
+
+# Se corre cambiando el archivo despacho/DIAGNOSTICO. Solo lee: errores del Worker y de los
+# Durable Objects (últimas 24 h) y el plan de la cuenta. No imprime secretos.
+on:
+  push:
+    paths: ['despacho/DIAGNOSTICO']
+  workflow_dispatch:
+
+jobs:
+  diagnostico:
+    runs-on: ubuntu-latest
+    env:
+      T: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      A: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Errores e invocaciones (24 h)
+        run: |
+          S=$(date -u -d '-24 hours' +%Y-%m-%dT%H:%M:%SZ); E=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          q() { jq -n --arg q "$1" --arg a "$A" --arg s "$S" --arg e "$E" '{query:$q, variables:{a:$a,s:$s,e:$e}}' |
+            curl -s https://api.cloudflare.com/client/v4/graphql -H "Authorization: Bearer $T" -H 'Content-Type: application/json' --data @- ; }
+          echo '--- Worker por estado'
+          q 'query($a:String!,$s:Time!,$e:Time!){viewer{accounts(filter:{accountTag:$a}){workersInvocationsAdaptive(limit:50,filter:{datetime_geq:$s,datetime_leq:$e,scriptName:"despacho"}){sum{requests errors subrequests} quantiles{cpuTimeP99 cpuTimeP50} dimensions{status}}}}}' | jq .
+          echo '--- Durable Objects por estado'
+          q 'query($a:String!,$s:Time!,$e:Time!){viewer{accounts(filter:{accountTag:$a}){durableObjectsInvocationsAdaptiveGroups(limit:50,filter:{datetime_geq:$s,datetime_leq:$e}){sum{requests errors} dimensions{status scriptName}}}}}' | jq .
+          echo '--- Durable Objects por hora (errores)'
+          q 'query($a:String!,$s:Time!,$e:Time!){viewer{accounts(filter:{accountTag:$a}){durableObjectsInvocationsAdaptiveGroups(limit:100,filter:{datetime_geq:$s,datetime_leq:$e},orderBy:[datetimeHour_ASC]){sum{requests errors} dimensions{datetimeHour status}}}}}' | jq .
+      - name: Plan de la cuenta
+        run: |
+          curl -s "https://api.cloudflare.com/client/v4/accounts/$A/subscriptions" -H "Authorization: Bearer $T" |
+            jq '{ok:.success, planes:[.result[]? | {producto:.rate_plan.public_name, id:.rate_plan.id, estado:.state}], errores:.errors}'
