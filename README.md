@@ -25,6 +25,16 @@
 - `apk-admin.yml`: APK de analíticas → solo como *artifact* privado de la ejecución.
 - `deploy-worker.yml`: publica `worker.js` en Cloudflare al cambiar en `main` (requiere los secretos `CLOUDFLARE_API_TOKEN` y `CLOUDFLARE_ACCOUNT_ID`).
 
+## Actualizar la APK sin desinstalar
+
+- **Firma fija:** todas las APK se firman con la misma llave (`.github/scripts/firma-apk.sh`). Android solo instala una APK encima de otra si la firma es igual; si no, obliga a desinstalar y se borran los datos.
+- La llave está **cifrada** en `app/firma/apk-firma.enc` (se crea sola en la primera compilación de `main`). La frase que la abre es el secreto **`FIRMA_APK`** de GitHub (Settings → Secrets and variables → Actions). **No borres ni cambies ese secreto**: sin la misma frase no se pueden publicar actualizaciones. Si falta, la APK de `main` no se publica (a propósito).
+- **Versión:** cada APK lleva su número (`APK_BUILD` en `index.html` y `versionCode` de Android = número de ejecución del workflow). En la web queda en 0.
+- **Aviso en la app:** al abrir (máximo cada 6 h) la APK consulta GitHub Releases; si hay una `apk-N` más nueva, muestra un aviso **opcional** (*Descargar actualización* / *Ahora no*; “Ahora no” lo calla 3 días para esa versión). También en Configuración → Acerca de Fi.OS → *Buscar actualizaciones*.
+- **Novedades del aviso:** salen de `app/novedades.md` (las líneas que empiezan con `- `). Actualízalo en cada versión.
+- Solo las compilaciones de `main` se publican en Releases; las de otras ramas quedan como *artifact*.
+- Los datos viven en el teléfono (`localStorage`): se conservan al actualizar encima y se **borran si se desinstala** la app.
+
 ## Secretos del Worker (Cloudflare → Settings → Variables and Secrets)
 
 `GEMINI_API_KEY`, `GEMINI_API_KEY_PRO` (opcional), `GEMINI_API_KEY_ADMIN`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `ALLOWED_ORIGIN` (`https://jllanos999-collab.github.io,https://localhost`).

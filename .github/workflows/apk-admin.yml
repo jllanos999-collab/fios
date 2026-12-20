@@ -5,6 +5,7 @@ on:
     paths:
       - 'admin-apk/**'
       - '.github/workflows/apk-admin.yml'
+      - '.github/scripts/firma-apk.sh'
 permissions:
   contents: read
 defaults:
@@ -22,6 +23,12 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      # La misma firma fija que la APK principal (si ya existe): se actualiza sin desinstalar.
+      - name: Firma fija de la APK
+        working-directory: ${{ github.workspace }}
+        env:
+          FIRMA_APK: ${{ secrets.FIRMA_APK }}
+        run: bash .github/scripts/firma-apk.sh usar
       - name: Preparar la web
         run: |
           mkdir -p www
