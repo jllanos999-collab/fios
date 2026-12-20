@@ -35,9 +35,17 @@
 - Solo las compilaciones de `main` se publican en Releases; las de otras ramas quedan como *artifact*.
 - Los datos viven en el teléfono (`localStorage`): se conservan al actualizar encima y se **borran si se desinstala** la app.
 
+## Trading en vivo (práctica)
+
+- `trading.js`: **MarketDataService** (Binance público por REST + WebSocket con reconexión; Twelve Data vía el Worker), motor de **paper trading** (Mercado/Límite/Stop, SL/TP, PnL flotante, puesta al día con velas al volver) y la pantalla `V='trade'` (Inversiones → *Trading en vivo*).
+- `chart.html`: **TradingChart** en un iframe con TradingView Lightweight Charts (`lib/lightweight-charts/`, Apache-2.0). Se controla con `postMessage`: `init`, `setData`, `update`, `lines`/`line`/`lineRemove` (entrada, SL, TP) y `status`; responde `ready` y `tap` (precio tocado).
+- Velas normalizadas: `{time, open, high, low, close}` (`time` en segundos UTC).
+- Twelve Data: el Worker expone `GET /market/candles` y `GET /market/price` (solo fundadores aprobados), con caché y un freno de ~7 consultas por minuto (plan gratis: 8/min y 800/día). Sin el secreto `TWELVE_DATA_API_KEY` solo funciona cripto.
+- La APK copia `trading.js`, `chart.html` y `lib/` (ver `apk.yml`).
+
 ## Secretos del Worker (Cloudflare → Settings → Variables and Secrets)
 
-`GEMINI_API_KEY`, `GEMINI_API_KEY_PRO` (opcional), `GEMINI_API_KEY_ADMIN`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `ALLOWED_ORIGIN` (`https://jllanos999-collab.github.io,https://localhost`).
+`GEMINI_API_KEY`, `GEMINI_API_KEY_PRO` (opcional), `GEMINI_API_KEY_ADMIN`, `TWELVE_DATA_API_KEY` (opcional, trading de divisas/acciones), `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `ALLOWED_ORIGIN` (`https://jllanos999-collab.github.io,https://localhost`).
 
 Diagnóstico: `https://fios.manueljllanos999.workers.dev/models` muestra qué modelo real usa cada nombre y si Supabase está conectado.
 

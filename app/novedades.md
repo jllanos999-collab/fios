@@ -1,6 +1,5 @@
 Novedades de esta versión:
-- Nueva regla de presupuesto 50/15/25/10: Esenciales, Estabilidad (fondo de emergencia), Crecimiento (inversiones) y Ocio. Puedes personalizar los porcentajes.
-- Notas de voz para Fia: toca el micrófono, habla y Fia escucha tu audio directamente.
-- Fia revisa tu saldo antes de proponer algo, recuerda si cobras mensual o quincenal y no repite automatizaciones que ya tienes.
-- Deudas a cuotas: nueva fecha límite de pago (opcional), para que Fia sepa hasta cuándo puedes pagar sin recargo.
-- El botón de reportar errores ya no tapa el chat de Fia: ahora está arriba, junto al sonido.
+- Trading en vivo (práctica): gráficas de velas reales de TradingView dentro de Inversiones.
+- Cripto en vivo (Binance) y divisas, oro, acciones e índice S&P 500 (Twelve Data).
+- Órdenes a Mercado, Límite y Stop, con Stop Loss y Take Profit que se ven como líneas en la gráfica.
+- Ganancia o pérdida flotante en tiempo real, y cierre automático al tocar el SL o el TP.

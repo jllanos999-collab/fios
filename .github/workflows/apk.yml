@@ -6,6 +6,9 @@ on:
       - 'app/**'
       - 'index.html'
       - 'privacy.html'
+      - 'trading.js'
+      - 'chart.html'
+      - 'lib/**'
       - '.github/workflows/apk.yml'
       - '.github/scripts/firma-apk.sh'
 permissions:
@@ -44,6 +47,9 @@ jobs:
           sed -i "s/const APK_BUILD=0;/const APK_BUILD=${{ github.run_number }};/" www/index.html
           grep -q "const APK_BUILD=${{ github.run_number }};" www/index.html || { echo "No se pudo poner el número de versión en la app"; exit 1; }
           cp ../privacy.html www/privacy.html || true
+          # Trading en vivo: módulo, gráfica (TradingChart) y librería de TradingView
+          cp ../trading.js ../chart.html www/
+          mkdir -p www/lib && cp -r ../lib/lightweight-charts www/lib/
           cp ../manifest.webmanifest www/ || true
           cp -r ../icons www/ || true
           if [ ! -f icon.png ] && [ ! -f ../icon.png ]; then echo "FALTA icon.png (debe estar en la carpeta app)"; exit 1; fi

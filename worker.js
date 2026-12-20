@@ -146,6 +146,43 @@ async function analyze(req,env,cors){
  if(g.error)return J({error:g.error},502);
  return J({ok:1,model:g.model,analisis:g.o,metricas:met})}
 
+/* ===== Mercado (Twelve Data) para el trading de práctica =====
+   La llave TWELVE_DATA_API_KEY vive SOLO aquí (Cloudflare → Settings → Variables and Secrets): nunca llega al teléfono.
+   GET /market/candles?s=EUR/USD&i=1min|5min|15min|1h|1day[&n=300][&start=unix]&fid=FND-XXXXXX → {bars:[{time,open,high,low,close}]}
+   GET /market/price?s=EUR/USD&fid=FND-XXXXXX → {price,time}
+   Plan gratis de Twelve Data: ~8 consultas por minuto y 800 al día. Por eso todo pasa por una caché en memoria
+   y un freno de consultas por minuto: si se llega al límite, se devuelve el último dato guardado (stale:true). */
+const TD='https://api.twelvedata.com/',TD_SYMS={'EUR/USD':['EUR/USD'],'GBP/USD':['GBP/USD'],'AUD/USD':['AUD/USD'],'XAU/USD':['XAU/USD'],AAPL:['AAPL'],TSLA:['TSLA'],NVDA:['NVDA'],MSFT:['MSFT'],US500:['SPX','SPY']};
+const TD_INT={'1min':30,'5min':60,'15min':120,'1h':300,'1day':1800},mcacheTD=new Map(),tdUse={m:0,n:0},tdAlias={},mhits=new Map();
+function tdTime(s){s=String(s||'');const t=Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(s)?s+'T00:00:00Z':s.replace(' ','T')+'Z');return Number.isFinite(t)?Math.floor(t/1000):NaN}
+async function tdGet(env,path,params){const m=Math.floor(Date.now()/6e4);if(tdUse.m!=m){tdUse.m=m;tdUse.n=0}if(tdUse.n>=7)return{busy:1};tdUse.n++;
+ const q=new URLSearchParams(Object.assign({},params,{apikey:String(env.TWELVE_DATA_API_KEY).trim()}));
+ try{const r=await fetch(TD+path+'?'+q,{signal:AbortSignal.timeout(12000)});const j=await r.json().catch(()=>({}));
+  if(j&&j.status=='error'){const c=+j.code||r.status;return{err:c==429?'busy':c==401||c==403&&/key/i.test(j.message||'')?'bad_key':c==400||c==404||c==403?'symbol':'upstream',code:c}}
+  if(!r.ok)return{err:r.status==429?'busy':'upstream',code:r.status};return{j}}catch(e){return{err:'timeout'}}}
+async function tdTry(env,sym,path,params){const al=TD_SYMS[sym];let last={err:'symbol'};const order=tdAlias[sym]?[tdAlias[sym]].concat(al.filter(x=>x!=tdAlias[sym])):al;
+ for(const s of order){const r=await tdGet(env,path,Object.assign({symbol:s},params));if(r.j){tdAlias[sym]=s;r.used=s;return r}last=r;if(r.err!='symbol')break}return last}
+async function market(req,env,u,cors){
+ if(!(env.SUPABASE_URL&&env.SUPABASE_SECRET_KEY))return json({error:'not_configured'},503,cors);
+ const fid=String(u.searchParams.get('fid')||'').trim().toUpperCase();let okF=false;try{okF=await founderOk(env,fid)}catch(e){}
+ if(!okF)return json({error:'not_member'},403,cors);
+ const ip=req.headers.get('CF-Connecting-IP')||'x',now=Date.now(),h=(mhits.get(ip)||[]).filter(t=>now-t<6e4);if(h.length>=40)return json({error:'rate'},429,cors);h.push(now);mhits.set(ip,h);
+ if(!env.TWELVE_DATA_API_KEY)return json({error:'no_key'},503,cors);
+ const sym=String(u.searchParams.get('s')||'').toUpperCase();if(!TD_SYMS[sym])return json({error:'symbol'},400,cors);
+ const kind=u.pathname.slice(8);let key,ttl,run;
+ if(kind=='price'){key='p|'+sym;ttl=15;run=async()=>{const r=await tdTry(env,sym,'price',{});if(!r.j)return r;const p=+r.j.price;return Number.isFinite(p)?{v:{price:p,time:Math.floor(Date.now()/1000),src:r.used}}:{err:'upstream'}}}
+ else if(kind=='candles'){const i=String(u.searchParams.get('i')||'1min');if(!TD_INT[i])return json({error:'interval'},400,cors);
+  const n=Math.max(10,Math.min(1000,parseInt(u.searchParams.get('n'))||300)),st=parseInt(u.searchParams.get('start'))||0;
+  key='c|'+sym+'|'+i+'|'+n+'|'+(st?Math.floor(st/60):0);ttl=st?60:TD_INT[i];
+  run=async()=>{const pr={interval:i,outputsize:n,timezone:'UTC',order:'asc'};if(st)pr.start_date=new Date(st*1000).toISOString().slice(0,19).replace('T',' ');
+   const r=await tdTry(env,sym,'time_series',pr);if(!r.j)return r;const bars=(r.j.values||[]).map(x=>({time:tdTime(x.datetime),open:+x.open,high:+x.high,low:+x.low,close:+x.close})).filter(b=>Number.isFinite(b.time)&&[b.open,b.high,b.low,b.close].every(Number.isFinite)).sort((a,b)=>a.time-b.time);
+   return{v:{bars,src:r.used}}}}
+ else return json({error:'not_found'},404,cors);
+ const c=mcacheTD.get(key);if(c&&now-c.t<ttl*1000)return json(Object.assign({},c.v,{cached:true}),200,cors);
+ const r=await run();if(r.v){mcacheTD.set(key,{t:now,v:r.v});if(mcacheTD.size>400)mcacheTD.delete(mcacheTD.keys().next().value);return json(r.v,200,cors)}
+ if(c)return json(Object.assign({},c.v,{stale:true}),200,cors);
+ return json({error:r.busy?'busy':r.err||'upstream'},r.busy||r.err=='busy'?429:502,cors)}
+
 export default{async fetch(req,env){
  const origin=req.headers.get('Origin')||'',allow=(env.ALLOWED_ORIGIN||'').split(',').map(x=>x.trim().replace(/\/+$/,'')).filter(Boolean);
  const cors={'Access-Control-Allow-Origin':allow.includes(origin)?origin:(allow[0]||'null'),'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Content-Type,Authorization','Vary':'Origin'};
@@ -155,6 +192,7 @@ export default{async fetch(req,env){
  if(u.pathname=='/models'&&req.method=='GET'){if(!env.GEMINI_API_KEY)return json({error:'not_configured'},503,cors);return json({fia:await resolve(FREE,env.GEMINI_API_KEY),ultra:env.GEMINI_API_KEY_PRO?await resolve(PRO,env.GEMINI_API_KEY_PRO):'sin GEMINI_API_KEY_PRO',supabase:await sbDiag(env),admin_key:!!env.GEMINI_API_KEY_ADMIN,allowed_origin:allow},200,cors)}
  if(u.pathname=='/admin/analyze'&&req.method=='POST'){if(!allow.includes(origin))return json({error:'forbidden'},403,cors);return analyze(req,env,cors)}
  if(u.pathname.startsWith('/beta/'))return beta(req,env,u.pathname,cors,allow,origin);
+ if(u.pathname.startsWith('/market/')&&req.method=='GET')return market(req,env,u,cors);
  /* ===== Fia ===== */
  if(req.method!='POST'||!allow.includes(origin))return json({error:'forbidden'},403,cors);
  if(!env.GEMINI_API_KEY)return json({error:'not_configured'},500,cors);
