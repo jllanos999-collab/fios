@@ -7,8 +7,13 @@ on:
       - 'index.html'
       - 'privacy.html'
       - '.github/workflows/apk.yml'
+      - '.github/scripts/firma-apk.sh'
 permissions:
   contents: write
+# Una compilación a la vez por rama: la primera en main crea la firma fija y no debe haber dos a la vez.
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: false
 defaults:
   run:
     working-directory: app
@@ -24,10 +29,20 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      # Siempre la misma firma: así Android instala cada APK nueva encima de la anterior,
+      # sin desinstalar y sin borrar los datos. Ver .github/scripts/firma-apk.sh
+      - name: Firma fija de la APK
+        working-directory: ${{ github.workspace }}
+        env:
+          FIRMA_APK: ${{ secrets.FIRMA_APK }}
+        run: bash .github/scripts/firma-apk.sh crear
       - name: Preparar la web
         run: |
           mkdir -p www
           cp ../index.html www/index.html
+          # número de versión de esta APK: la app lo usa para avisar cuando hay una más nueva
+          sed -i "s/const APK_BUILD=0;/const APK_BUILD=${{ github.run_number }};/" www/index.html
+          grep -q "const APK_BUILD=${{ github.run_number }};" www/index.html || { echo "No se pudo poner el número de versión en la app"; exit 1; }
           cp ../privacy.html www/privacy.html || true
           cp ../manifest.webmanifest www/ || true
           cp -r ../icons www/ || true
@@ -38,6 +53,21 @@ jobs:
         run: |
           npx cap add android
           npx cap sync android
+      - name: Número de versión de Android
+        env:
+          RUN: ${{ github.run_number }}
+        run: |
+          python3 - <<'PY'
+          import os,re
+          f='android/app/build.gradle'
+          n=int(os.environ['RUN'])
+          t=open(f,encoding='utf8').read()
+          t,a=re.subn(r'versionCode\s+\d+','versionCode %d'%n,t,count=1)
+          t,b=re.subn(r'versionName\s+"[^"]*"','versionName "1.0.%d"'%n,t,count=1)
+          assert a and b,'no se encontró versionCode/versionName en build.gradle'
+          open(f,'w',encoding='utf8').write(t)
+          print('versión de Android:',n)
+          PY
       - name: Bloquear modo vertical
         run: |
           python3 - <<'PY'
@@ -83,13 +113,23 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk ../../FiOS-demo.apk
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
+          CERT="$("${BT}apksigner" verify --print-certs ../../FiOS-demo.apk | grep -m1 'certificate SHA-256 digest' | awk '{print $NF}')"
+          echo "Firma de la APK (SHA-256): $CERT"
+          echo "Versión ${{ github.run_number }} · firma SHA-256 \`$CERT\`" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "${FIRMA_HUELLA:-}" ] && [ "$CERT" != "$FIRMA_HUELLA" ]; then
+            echo "::error::La APK no salió con la firma fija ($CERT en vez de $FIRMA_HUELLA)"; exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: FiOS-demo-apk
           path: FiOS-demo.apk
+      # Solo se publica lo que llega a main: la app avisa de estas versiones a los usuarios.
       - name: Publicar en Releases
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-${{ github.run_number }}
           name: Fi.OS demo (APK de prueba) ${{ github.run_number }}
+          body_path: app/novedades.md
           files: FiOS-demo.apk
