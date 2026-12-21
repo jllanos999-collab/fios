@@ -1,10 +1,10 @@
 {
-  "name": "Despacho · Panel del dueño",
+  "name": "Despacho · Chamaquito Express",
   "short_name": "Despacho",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#f4f6f5",
-  "theme_color": "#0f3d3e",
+  "background_color": "#080D0D",
+  "theme_color": "#080D0D",
   "icons": [
     {
       "src": "icono.svg",
@@ -15,7 +15,7 @@
       "src": "icono-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }

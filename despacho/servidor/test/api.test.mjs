@@ -82,7 +82,7 @@ t('ajustes del dueño: tasa, tarifa, comisión y cotización', async () => {
 t('un operador no puede cambiar la tarifa (lo bloquea SQL)', async () => {
   await db.insert('admin_users', { user_id: '00000000-0000-0000-0000-00000000f002', role: 'operator', display_name: 'Operador' });
   const r = await api('POST', '/api/ajustes/tarifa', { base_minor: 1, included_km: 0, per_km_minor: 1 }, { a: authOperador });
-  assert.equal(r.cuerpo.error, 'TARIFF_ONLY_OWNER');
+  assert.match(r.cuerpo.error, /ONLY_OWNER/);   // lo frena el servidor; SQL lo vuelve a frenar
 });
 
 t('catálogo: el dueño crea un plato y la búsqueda lo encuentra', async () => {
@@ -100,7 +100,7 @@ t('zona de reparto: el dueño la cambia y la prueba; un operador no puede', asyn
   assert.equal(r.status, 200);
   assert.deepEqual(r.cuerpo.fuera, ['Santo Domingo', 'Bávaro']);
   assert.equal((await api('POST', '/api/ajustes/zona/probar', { lat: 18.6502, lng: -68.6628 })).cuerpo.ok, false, 'con radio 4 km queda fuera');
-  assert.equal((await api('POST', '/api/ajustes/zona', { nombre: 'x', lat: 18.6, lng: -68.7, radio_km: 8 }, { a: authOperador })).cuerpo.error, 'ZONE_ONLY_OWNER');
+  assert.equal((await api('POST', '/api/ajustes/zona', { nombre: 'x', lat: 18.6, lng: -68.7, radio_km: 8 }, { a: authOperador })).cuerpo.error, 'ONLY_OWNER');
   assert.equal((await api('POST', '/api/ajustes/zona', { nombre: 'x', lat: 40, lng: -3, radio_km: 8 })).cuerpo.error, 'ZONE_BAD_CENTER');
   await api('POST', '/api/ajustes/zona', { nombre: 'Higüey hasta La Otra Banda', lat: 18.616, lng: -68.708, radio_km: 8, dentro: 'Higüey, La Otra Banda', fuera: 'Santo Domingo' });
 });
@@ -159,4 +159,35 @@ test('webhook de Meta: firma y traducción de mensajes', async () => {
   assert.equal(mensajes[1].m.boton_id, 'ped:conf:x');
   assert.equal(mensajes[2].mediaId, 'MEDIA1');
   assert.equal(estados[0].estado, 'read');
+});
+
+t('Inicio, Finanzas y Reportes: lo lee el dueño; el operador no ve el dinero', async () => {
+  const ini = await api('GET', '/api/inicio');
+  assert.equal(ini.status, 200, JSON.stringify(ini.cuerpo));
+  assert.equal(ini.cuerpo.serie.length, 7);
+  assert.equal(ini.cuerpo.dinero, true);
+  const iniOp = await api('GET', '/api/inicio', null, { a: authOperador });
+  assert.equal(iniOp.cuerpo.dinero, false);
+  assert.equal(iniOp.cuerpo.serie[0].ganancia_minor, null, 'al operador no le llegan cifras de ganancia');
+
+  const rs = (await api('GET', '/api/repartidores')).cuerpo;
+  const r = rs[0];
+  assert.equal((await api('POST', `/api/repartidores/${r.id}/adelanto`, { monto_minor: 200000, moneda: 'DOP', motivo: 'fondo del día' }, { a: authOperador })).cuerpo.error, 'ONLY_OWNER');
+  assert.equal((await api('POST', `/api/repartidores/${r.id}/adelanto`, { monto_minor: 200000, moneda: 'DOP', motivo: 'fondo del día' })).status, 200);
+
+  const f = await api('GET', '/api/finanzas');
+  assert.equal(f.status, 200, JSON.stringify(f.cuerpo));
+  const fondo = f.cuerpo.fondos.find((m) => m.rider_id === r.id);
+  assert.ok(fondo, 'el fondo aparece en Fondos');
+  assert.equal(Number(fondo.amount_minor), 200000);
+  const yo = f.cuerpo.repartidores.find((x) => x.id === r.id);
+  assert.equal(Number(yo.desglose.find((x) => x.component === 'advance' && x.currency === 'DOP').amount_minor), 200000, 'el fondo está en el desglose de su saldo');
+  assert.equal((await api('GET', '/api/finanzas', null, { a: authOperador })).cuerpo.error, 'ONLY_OWNER');
+
+  const rep = await api('GET', '/api/reportes?desde=2026-12-01&hasta=2026-12-07');
+  assert.equal(rep.status, 200, JSON.stringify(rep.cuerpo));
+  assert.equal(rep.cuerpo.serie.length, 7);
+  assert.equal(rep.cuerpo.anterior.desde, '2026-11-24');
+  assert.equal((await api('GET', '/api/reportes?desde=ayer')).cuerpo.error, 'BAD_DATE');
+  assert.equal((await api('GET', '/api/reportes', null, { a: authOperador })).cuerpo.error, 'ONLY_OWNER');
 });

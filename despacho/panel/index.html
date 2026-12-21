@@ -3,53 +3,49 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0f3d3e">
-  <title>Despacho · Panel</title>
+  <meta name="theme-color" content="#080D0D">
+  <title>Despacho · Chamaquito Express</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icono.svg" type="image/svg+xml">
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
-  <div id="login" class="login" hidden>
-    <form id="form-login" class="tarjeta">
-      <h1>Despacho</h1>
-      <p class="sutil">Panel privado del dueño</p>
-      <div id="login-supabase">
+  <section id="login" class="login" hidden>
+    <form id="form-login">
+      <img class="logo" src="logo.svg" alt="Chamaquito Express">
+      <div id="login-supabase" class="seccion">
         <label>Correo <input name="email" type="email" autocomplete="username"></label>
         <label>Contraseña <input name="password" type="password" autocomplete="current-password"></label>
       </div>
       <div id="login-token">
         <label>Token del servidor local <input name="token" autocomplete="off" spellcheck="false"></label>
       </div>
-      <button class="primario" type="submit">Entrar</button>
+      <button class="turq" type="submit">Entrar</button>
       <p id="login-error" class="error" role="alert"></p>
+      <p class="pie">Uso exclusivo del personal autorizado</p>
     </form>
-  </div>
+  </section>
 
   <div id="app" hidden>
     <header class="barra">
-      <strong>Despacho</strong>
-      <span id="alarma-chip" class="chip alarma" hidden>🚨 <span></span></span>
+      <img class="marca" src="icono.svg" alt="">
+      <div class="titulo"><b>Despacho</b><span>Chamaquito Express</span></div>
       <span class="espacio"></span>
-      <button id="btn-sonido" class="fantasma" title="Alarma sonora">🔕 Activar alarma</button>
-      <button id="btn-salir" class="fantasma">Salir</button>
+      <button id="btn-alarmas" class="icono-btn" title="Alarmas sin atender" aria-label="Alarmas sin atender">
+        <svg class="i" viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+        <span class="punto" hidden>0</span>
+      </button>
+      <button id="btn-sonido" class="icono-btn" title="Alarma sonora" aria-label="Alarma sonora"></button>
+      <button id="btn-salir" class="icono-btn" title="Cerrar sesión" aria-label="Cerrar sesión">
+        <svg class="i" viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l5-5-5-5"/><path d="M15 12H4"/></svg>
+      </button>
     </header>
-    <nav class="pestanas" role="tablist">
-      <button data-vista="hoy" class="activa">Hoy</button>
-      <button data-vista="pedidos">Pedidos</button>
-      <button data-vista="simulador">Simulador</button>
-      <button data-vista="repartidores">Repartidores</button>
-      <button data-vista="catalogo">Catálogo</button>
-      <button data-vista="socios">Socios</button>
-      <button data-vista="cuentas">Cuentas</button>
-      <button data-vista="ajustes">Ajustes</button>
-      <button data-vista="auditoria">Auditoría IA</button>
-    </nav>
     <main id="vista"></main>
+    <nav class="nav" id="nav" aria-label="Secciones"></nav>
   </div>
 
   <dialog id="dialogo"><div id="dialogo-cuerpo"></div></dialog>
-  <div id="aviso" class="toast" hidden></div>
+  <div id="aviso" class="toast" role="status" hidden></div>
 
   <script src="config.js"></script>
   <script src="app.js" type="module"></script>

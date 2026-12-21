@@ -43,6 +43,15 @@ export async function manejarApi(ctx, req, { auth, origenes = [] }) {
 const quien = (a) => `${a.role}:${a.user_id}`;
 const uuid = (x) => { if (!/^[0-9a-f-]{36}$/i.test(String(x))) throw new Error('BAD_ID'); return x; };
 const entero = (x, nombre) => { const n = Number(x); if (!Number.isInteger(n)) throw new Error('BAD_NUMBER: ' + nombre); return n; };
+const SOLO_DUENO = /^(GET api\/(contabilidad|finanzas|reportes)|POST api\/(comercios\/:id\/pago|repartidores\/:id\/adelanto|turnos\/:id\/liquidar|ajustes\/(tarifa|zona|tasa|comision|encargados)))$/;
+// Días en hora de RD (UTC−4, sin horario de verano)
+const RD_MS = 4 * 3600e3;
+const diaRD = (t = Date.now()) => new Date(t - RD_MS).toISOString().slice(0, 10);
+const inicioDiaUtc = (dia) => new Date(Date.parse(dia + 'T00:00:00Z') + RD_MS).toISOString();
+const sumarDias = (dia, n) => new Date(Date.parse(dia + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+// 'day' viene como texto ISO de PostgREST o como Date del driver local
+const diaDe = (x) => (x instanceof Date ? x.toISOString() : String(x)).slice(0, 10);
+const FECHA = (x, def) => { if (x == null || x === '') return def; if (!/^\d{4}-\d{2}-\d{2}$/.test(x)) throw new Error('BAD_DATE'); return x; };
 const MONEDA = (x) => { if (!['DOP', 'USD'].includes(x)) throw new Error('BAD_CURRENCY'); return x; };
 
 async function ruta(ctx, admin, metodo, p, q, b) {
@@ -51,6 +60,8 @@ async function ruta(ctx, admin, metodo, p, q, b) {
   const esId = (x) => /^[0-9a-f-]{36}$/i.test(x) || /^\d+$/.test(x);
   const id = p[2] && esId(p[2]) ? p[2] : null;
   const R = `${metodo} ` + p.map((x, i) => (i === 2 && id ? ':id' : x)).join('/');
+  // Dinero y ajustes: solo el dueño (los operadores ven la operación, no las finanzas)
+  if (SOLO_DUENO.test(R) && admin.role !== 'owner') throw new Error('ONLY_OWNER');
   switch (R) {
     case 'GET api/yo': return admin;
 
@@ -80,10 +91,31 @@ async function ruta(ctx, admin, metodo, p, q, b) {
 
     // ---------------- tablero y pedidos
     case 'GET api/tablero': return db.rpc('fn_dashboard');
+    case 'GET api/inicio': {   // lo de hoy + los últimos 7 días (para el gráfico); el dinero solo para el dueño
+      const hoy = diaRD(Date.parse(ahoraIso(ctx)));
+      const desde = sumarDias(hoy, -7);
+      const [ps, gs] = await Promise.all([
+        db.select('orders', { where: { created_at: ['gte', inicioDiaUtc(desde)] }, columns: 'status,created_at,delivered_at', limit: 3000 }),
+        admin.role === 'owner' ? db.select('v_daily_delivery_revenue', { where: { day: ['gte', desde] } }) : [],
+      ]);
+      const dia = (t) => diaRD(Date.parse(t));
+      const serie = Array.from({ length: 7 }, (_, i) => sumarDias(hoy, i - 6)).map((d) => ({ dia: d,
+        pedidos: ps.filter((o) => o.status !== 'draft' && dia(o.created_at) === d).length,
+        entregados: ps.filter((o) => o.delivered_at && dia(o.delivered_at) === d).length,
+        ganancia_minor: admin.role === 'owner' ? gs.filter((g) => g.currency === 'DOP' && diaDe(g.day) === d).reduce((a, g) => a + Number(g.owner_revenue_minor ?? 0), 0) : null }));
+      const deHoy = ps.filter((o) => dia(o.created_at) === hoy && o.status !== 'draft');
+      return { hoy, serie, pedidos_hoy: deHoy.length, cancelados_hoy: deHoy.filter((o) => ['cancelled', 'failed_delivery'].includes(o.status)).length,
+        semana_pasada: { dia: desde, pedidos: ps.filter((o) => o.status !== 'draft' && dia(o.created_at) === desde).length,
+          ganancia_minor: admin.role === 'owner' ? gs.filter((g) => g.currency === 'DOP' && diaDe(g.day) === desde).reduce((a, g) => a + Number(g.owner_revenue_minor ?? 0), 0) : null },
+        dinero: admin.role === 'owner' };
+    }
     case 'GET api/pedidos': {
       const where = q.get('estado') ? { status: ['in', q.get('estado').split(',')] } : {};
+      if (q.get('comercio')) where.merchant_id = uuid(q.get('comercio'));
+      if (q.get('repartidor')) where.rider_id = uuid(q.get('repartidor'));
+      if (q.get('desde')) where.created_at = ['gte', inicioDiaUtc(FECHA(q.get('desde')))];
       return db.select('orders', { where, order: 'created_at.desc', limit: Math.min(200, Number(q.get('limite') ?? 50)),
-        columns: 'id,code,status,kind,category_id,currency,product_amount_estimated_minor,product_amount_final_minor,delivery_fee_minor,tip_minor,rider_id,customer_name_snapshot,created_at,delivered_at' });
+        columns: 'id,code,status,kind,category_id,currency,product_amount_estimated_minor,product_amount_final_minor,delivery_fee_minor,tip_minor,rider_id,merchant_id,pickup_text,customer_name_snapshot,created_at,delivered_at' });
     }
     case 'GET api/pedidos/:id': {
       const o = await cargarPedido(ctx, uuid(id));
@@ -270,6 +302,64 @@ async function ruta(ctx, admin, metodo, p, q, b) {
       return { id: await db.rpc('fn_set_commission', { p_actor: admin.user_id, p_bps: entero(b.bps, 'bps'), p_note: b.note ?? null }) };
 
     // ---------------- contabilidad y auditoría
+    case 'GET api/finanzas': {   // ¿quién le debe a quién? Todo sale del libro contable; aquí no se recalcula nada
+      const [rs, saldos, desglose, turnos, comercios, pendientes, movs] = await Promise.all([
+        db.select('riders', { order: 'full_name.asc', columns: 'id,full_name,status,is_active' }),
+        db.select('v_rider_balances'), db.select('v_rider_desglose'),
+        db.select('shifts', { where: { status: ['in', ['open', 'closing']] } }),
+        db.select('v_merchant_payables'), db.select('v_merchant_pending_orders', { order: 'delivered_at.asc' }),
+        db.select('v_movimientos', { order: 'created_at.desc', limit: 150 }),
+      ]);
+      return {
+        repartidores: rs.map((r) => ({ ...r, saldos: saldos.filter((x) => x.rider_id === r.id), desglose: desglose.filter((x) => x.rider_id === r.id),
+          turno: turnos.find((t) => t.rider_id === r.id) ?? null })),
+        comercios: comercios.filter((x) => Number(x.owed_minor) !== 0), pendientes,
+        fondos: movs.filter((m) => m.kind === 'cash_advance'), movimientos: movs,
+      };
+    }
+    case 'GET api/reportes': {   // ?desde=AAAA-MM-DD&hasta=AAAA-MM-DD (días de RD, ambos incluidos)
+      const hasta = FECHA(q.get('hasta'), diaRD(Date.parse(ahoraIso(ctx))));
+      const desde = FECHA(q.get('desde'), sumarDias(hasta, -6));
+      const largo = Math.round((Date.parse(hasta) - Date.parse(desde)) / 864e5) + 1;
+      if (largo < 1 || largo > 366) throw new Error('BAD_RANGE');
+      const antes = sumarDias(desde, -largo);   // período anterior del mismo largo, para comparar
+      const [gs, ganRep, ps, rs] = await Promise.all([
+        db.select('v_daily_delivery_revenue', { where: { day: ['gte', antes] } }),
+        db.select('v_rider_daily_earnings', { where: { day: ['gte', desde] } }),
+        db.select('orders', { where: { created_at: ['gte', inicioDiaUtc(antes)] }, columns: 'status,category_id,created_at,delivered_at,rider_id,currency', limit: 20000 }),
+        db.select('riders', { columns: 'id,full_name' }),
+      ]);
+      const enRango = (d, a, b) => d >= a && d <= b;
+      const dia = diaDe;
+      const suma = (a, b) => {
+        const g = gs.filter((x) => enRango(dia(x.day), a, b));
+        const t = (cur, k) => g.filter((x) => x.currency === cur).reduce((s, x) => s + Number(x[k] ?? 0), 0);
+        return Object.fromEntries(['DOP', 'USD'].map((cur) => [cur, { casa: t(cur, 'owner_revenue_minor'), repartidores: t(cur, 'riders_earnings_minor'),
+          propinas: t(cur, 'tips_minor'), productos: t(cur, 'product_passthrough_minor'), entregados: t(cur, 'orders_delivered') }]));
+      };
+      const pedidos = (a, b) => ps.filter((o) => o.status !== 'draft' && enRango(diaRD(Date.parse(o.created_at)), a, b));
+      const actuales = pedidos(desde, hasta);
+      const cuenta = (xs, f) => xs.reduce((m, x) => { const k = f(x); m[k] = (m[k] ?? 0) + 1; return m; }, {});
+      const tiempos = actuales.filter((o) => o.delivered_at).map((o) => (Date.parse(o.delivered_at) - Date.parse(o.created_at)) / 60e3);
+      const dias = Array.from({ length: largo }, (_, i) => sumarDias(desde, i));
+      return {
+        desde, hasta, dias: largo, anterior: { desde: antes, hasta: sumarDias(desde, -1) },
+        dinero: suma(desde, hasta), dinero_anterior: suma(antes, sumarDias(desde, -1)),
+        pedidos: { total: actuales.length, anterior: pedidos(antes, sumarDias(desde, -1)).length, por_estado: cuenta(actuales, (o) => o.status),
+          por_rubro: cuenta(actuales, (o) => o.category_id), minutos_promedio: tiempos.length ? Math.round(tiempos.reduce((a, b) => a + b, 0) / tiempos.length) : null },
+        serie: dias.map((d) => ({ dia: d, pedidos: actuales.filter((o) => diaRD(Date.parse(o.created_at)) === d).length,
+          casa_minor: gs.filter((x) => x.currency === 'DOP' && dia(x.day) === d).reduce((s, x) => s + Number(x.owner_revenue_minor ?? 0), 0) })),
+        repartidores: rs.map((r) => {
+          const g = ganRep.filter((x) => x.rider_id === r.id && enRango(dia(x.day), desde, hasta));
+          const mios = actuales.filter((o) => o.rider_id === r.id && o.delivered_at);
+          const min = mios.map((o) => (Date.parse(o.delivered_at) - Date.parse(o.created_at)) / 60e3);
+          return { id: r.id, nombre: r.full_name, entregas: g.reduce((s, x) => s + Number(x.deliveries ?? 0), 0),
+            ganancia_minor: g.filter((x) => x.currency === 'DOP').reduce((s, x) => s + Number(x.earnings_minor ?? 0), 0),
+            propinas_minor: g.filter((x) => x.currency === 'DOP').reduce((s, x) => s + Number(x.tips_minor ?? 0), 0),
+            minutos_promedio: min.length ? Math.round(min.reduce((a, b) => a + b, 0) / min.length) : null };
+        }).filter((x) => x.entregas > 0).sort((a, b) => b.entregas - a.entregas),
+      };
+    }
     case 'GET api/contabilidad': return {
       saldos: await db.select('v_rider_balances'),
       comercios: await db.select('v_merchant_payables'),

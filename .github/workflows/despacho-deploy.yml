@@ -48,6 +48,7 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 -q -f ../db/002_orquestador.sql
           psql "$DB" -v ON_ERROR_STOP=1 -q -f ../db/003_endurecer.sql
           psql "$DB" -v ON_ERROR_STOP=1 -q -f ../db/004_zona_socios.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -q -f ../db/005_finanzas.sql
           echo "Esquema aplicado ✅" >> "$GITHUB_STEP_SUMMARY"
       - name: Regenerar prompts empaquetados
         run: node dev/generar-prompts.mjs
