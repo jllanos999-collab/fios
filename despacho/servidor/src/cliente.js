@@ -117,9 +117,12 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
 
   // Lo que no cambia dentro del turno se lee una sola vez
   const mensajes = await historial(ctx, conv);
+  const negocio = await ajuste(ctx, 'business_name', 'Chamaquito Express');
   const enCurso = draft ? null : await pedidoEnCurso(ctx, cliente).then((o) => (o ? { code: o.code, status: o.status } : null));
   for (let paso = 0; paso < 5; paso++) {
     const ctxModelo = {
+      negocio: negocio ?? 'Chamaquito Express',
+      primer_mensaje: mensajes.length <= 1,
       cliente: { nombre: cliente.name },
       zona: z ? { nombre: z.nombre, dentro: z.dentro, fuera: z.fuera, envios_fuera: z.envios_fuera } : null,
       borrador: draft ? resumenParaIA(draft) : null,
@@ -382,7 +385,6 @@ function faltantes(d) {
   const falta = [];
   if (['catalog', 'shopping'].includes(d.kind) && !d.merchant) falta.push('el comercio');
   if (d.kind !== 'parcel' && !d.items.length) falta.push('qué productos quieres');
-  if (['shopping', 'errand'].includes(d.kind) && d.product_amount_estimated_minor == null) falta.push('un tope de gasto para la compra');
   if (d.dropoff_lat == null) falta.push('tu ubicación (envíame el pin 📍)');
   if (!d.dropoff_reference) falta.push('una referencia para encontrarte');
   if (!(d.payment_plan || {}).method) falta.push('cómo pagas (efectivo o transferencia)');

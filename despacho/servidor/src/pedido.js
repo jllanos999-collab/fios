@@ -27,12 +27,16 @@ export function producto(o) {
   if (o.kind === 'parcel') return 0;
   return n(o.product_amount_final_minor) ?? n(o.product_amount_estimated_minor) ?? 0;
 }
+// Mandado o compra sin precio dicho: el monto de los productos se sabe en caja (no se exige un tope)
+export const sinPrecio = (o) => o.kind !== 'parcel' && o.product_amount_final_minor == null && o.product_amount_estimated_minor == null;
 export const total = (o) => producto(o) + n(o.delivery_fee_minor) + n(o.tip_minor);
 export const gananciaRepartidor = (o) => Math.round(n(o.delivery_fee_minor) * n(o.rider_share_bps ?? 6000) / 10000);
 
 // Texto del plan de pago: "Efectivo con US$20.00 (= RD$1,190.00 a 59.50) → vuelto RD$240.00"
 export function textoPago(o, tot = total(o)) {
   const p = o.payment_plan || {};
+  if (sinPrecio(o)) return p.method === 'transfer' ? 'Transferencia (el total se confirma en caja)'
+    : `Efectivo${p.tender_minor ? ` (con ${formatear(p.tender_minor, p.currency ?? o.currency)})` : ''}: delivery + lo que salga en caja`;
   if (p.method === 'transfer') return `Transferencia por ${formatear(tot, o.currency)}`;
   if (p.tender_minor && p.currency && p.currency !== o.currency && p.rate) {
     const eq = equivalente(p.tender_minor, p.currency, o.currency, p.rate);
@@ -58,13 +62,14 @@ export function textoResumen(o) {
   if (o.delivery_quote?.precio_referencial) referencial = true;
   if (o.kind !== 'parcel') {
     const est = o.items.some((i) => i.unit_price_minor == null);
-    l.push(`Productos: ${formatear(producto(o), o.currency)}${est ? ' (tope; se confirma en caja)' : ''}${referencial ? ' *' : ''}`);
+    if (sinPrecio(o)) l.push('Productos: lo que salga en caja (te avisamos el monto)');
+    else l.push(`Productos: ${formatear(producto(o), o.currency)}${est ? ' (aprox.; se confirma en caja)' : ''}${referencial ? ' *' : ''}`);
   }
   const km = o.delivery_quote?.km;
   if (o.shipping_mode === 'intercity') l.push(`Envío a ${o.destination_place ?? 'fuera de la zona'} (guagua/mensajería): ${formatear(Number(o.delivery_fee_minor), o.currency)}`);
   else l.push(`Delivery${km ? ` (${o.delivery_quote?.origen_aprox ? 'aprox. ' : ''}${Number(km).toFixed(1)} km)` : ''}: ${formatear(Number(o.delivery_fee_minor), o.currency)}`);
   if (Number(o.tip_minor)) l.push(`Propina: ${formatear(Number(o.tip_minor), o.currency)}`);
-  l.push(`*Total: ${formatear(total(o), o.currency)}*`);
+  l.push(sinPrecio(o) ? `*Total: ${formatear(total(o), o.currency)} + los productos*` : `*Total: ${formatear(total(o), o.currency)}*`);
   l.push(`Pago: ${textoPago(o)}`);
   if (o.dropoff_reference) l.push(`📍 ${o.dropoff_reference}`);
   if (o.shipping_mode === 'intercity' && o.notes) l.push(`📦 ${o.notes}`);
@@ -156,6 +161,7 @@ export function detalleRepartidor(o) {
 
 export function botonesRetiro(o) {
   if (o.kind === 'parcel') return { texto: 'Avísame cuando tengas el paquete.', botones: [{ id: `rp:retire_ok:${o.id}`, titulo: 'Ya lo tengo' }] };
+  if (sinPrecio(o)) return { texto: 'Cuando pagues, toca el botón y escríbeme cuánto salió el ticket.', botones: [{ id: `rp:retire_dif:${o.id}`, titulo: 'Escribir monto' }] };
   const est = producto(o);
   return { texto: `Cuando pagues/retires: ¿el ticket salió en ${formatear(est, o.currency)}?`,
     botones: [{ id: `rp:retire_ok:${o.id}`, titulo: `Sí, ${formatear(est, o.currency)}`.slice(0, 20) }, { id: `rp:retire_dif:${o.id}`, titulo: 'Salió distinto' }] };

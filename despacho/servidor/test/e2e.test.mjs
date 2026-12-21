@@ -714,3 +714,42 @@ t('29. tu conversación: "pizza de 350" no pregunta moneda (pesos); la referenci
   assert.ok(botones(ms).some((b) => b.startsWith('ped:conf:')), textos(ms));
   assert.doesNotMatch(textos(ms), /aviso al repartidor/);
 });
+
+t('30. repartidor fuera de turno (o en pausa) pide como cliente; "disponible" lo vuelve a poner a trabajar', async () => {
+  const CARLOS = '18095550003';
+  const r0 = await riderPorWa(CARLOS);
+  assert.equal(r0.status, 'off_shift');
+  guion('cliente', cli({ intent: 'build_order', reply: '¡Claro! ¿De dónde la quieres?' }));
+  await texto(CARLOS, 'Quiero una pizza y un refresco');
+  let ms = textos(await bandeja(CARLOS));
+  assert.match(ms, /De dónde/);
+  assert.doesNotMatch(ms, /repartidores|Usa los botones/);
+  assert.ok(llm.usados.at(-1) === 'cliente', 'lo atendió el agente de clientes');
+  // Tocar "Terminé turno" estando fuera de turno no vuelve a pedir el cierre
+  await boton(CARLOS, 'est:off_shift');
+  assert.match(textos(await bandeja(CARLOS)), /Ya estás fuera de turno/);
+  // "Disponible" escrito: vuelve al modo repartidor
+  guion('repartidor', rep({ intent: 'status_available', intent_evidence: 'disponible' }));
+  await texto(CARLOS, 'disponible');
+  await bandeja(CARLOS);
+  assert.equal(llm.usados.at(-1), 'repartidor');
+  assert.equal((await riderPorWa(CARLOS)).status, 'available');
+  // En turno, pide algo para él: la IA lo marca y desde ahí lo atiende el agente de clientes
+  guion('repartidor', rep({ intent: 'personal_order', intent_evidence: 'quiero pedir una pizza para mí', reply: '' }));
+  guion('cliente', cli({ intent: 'build_order', reply: 'Dale, ¿de dónde la quieres?' }));
+  await texto(CARLOS, 'quiero pedir una pizza para mí');
+  ms = textos(await bandeja(CARLOS));
+  assert.match(ms, /de dónde/);
+  assert.equal(llm.usados.at(-1), 'cliente');
+  guion('cliente', cli({ intent: 'build_order', reply: 'Anotado' }));
+  await texto(CARLOS, 'de Little Caesars');
+  await bandeja(CARLOS);
+  assert.equal(llm.usados.at(-1), 'cliente', 'sigue como cliente');
+  // Un botón de repartidor lo devuelve al trabajo
+  await boton(CARLOS, 'est:pause');
+  await bandeja(CARLOS);
+  guion('repartidor', rep({ intent: 'ambiguous_status', intent_evidence: 'ahorita veo', confidence: 0.5 }));
+  await texto(CARLOS, 'ahorita veo');
+  await bandeja(CARLOS);
+  assert.equal(llm.usados.at(-1), 'repartidor');
+});

@@ -38,7 +38,7 @@ export async function resolverModelos(key, lista = MODELOS_GRATIS, fetchImpl = f
   });
 }
 
-function extraer(texto) {
+export function extraer(texto) {
   try { return JSON.parse(texto); } catch { /* sigue */ }
   const a = texto.indexOf('{'), b = texto.lastIndexOf('}');
   if (a < 0 || b < a) return null;

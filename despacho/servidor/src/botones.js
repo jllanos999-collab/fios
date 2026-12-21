@@ -18,6 +18,7 @@ export async function procesarBoton(ctx, conv, id) {
     case 'of': case 'est': case 'rp': {
       const rider = await riderDe(ctx, conv);
       if (!rider || conv.role !== 'rider') return enviar(ctx, conv, { texto: 'Ese botón es solo para repartidores.' });
+      if (conv.state?.modo_cliente_hasta) await guardarEstado(ctx, conv, { modo_cliente_hasta: null });   // volvió a trabajar
       if (pref === 'of') return ejecutar(ctx, conv, rider, { tipo: accion === 'si' ? 'aceptar' : 'rechazar', offerId: arg });
       if (pref === 'est') {
         if (accion === 'cerrar') return ejecutar(ctx, conv, rider, { tipo: 'cerrar_turno' });

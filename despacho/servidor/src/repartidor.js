@@ -37,10 +37,13 @@ export async function ejecutar(ctx, conv, rider, cmd) {
       case 'pedir_cierre': {
         const act = await pedidoActivo(ctx, rider);
         if (act) return enviar(ctx, conv, { texto: `Todavía tienes el ${act.code} activo. Ciérralo primero y luego cierras turno.` });
+        if (rider.status === 'off_shift') return enviar(ctx, conv, { texto: 'Ya estás fuera de turno ✅. Si quieres pedir algo, escríbeme tu pedido.' });
         return enviar(ctx, conv, { texto: '¿Cierras tu turno ahora? Te mando tu liquidación.',
           botones: [{ id: 'est:cerrar', titulo: 'Sí, cierro' }, { id: 'est:available', titulo: 'No, sigo' }] });
       }
-      case 'cerrar_turno': return await cerrarTurno(ctx, conv, rider);
+      case 'cerrar_turno':
+        if (rider.status === 'off_shift') return enviar(ctx, conv, { texto: 'Ya cerraste tu turno ✅. Si quieres pedir algo, escríbeme tu pedido.' });
+        return await cerrarTurno(ctx, conv, rider);
       case 'aceptar': return await aceptarOferta(ctx, conv, rider, cmd.offerId);
       case 'rechazar': {
         const [of] = await ctx.db.update('dispatch_offers', { id: cmd.offerId, rider_id: rider.id, status: 'sent' },
@@ -149,6 +152,10 @@ async function ticket(ctx, conv, rider, o, { minor, currency }) {
     return enviar(ctx, conv, { texto: `Le pregunto al cliente por la diferencia (${formatear(minor, o.currency)}). Espera un momento antes de pagar.` }, o.id);
   }
   await ctx.db.update('orders', { id: o.id }, { product_amount_final_minor: minor });
+  if (est == null && o.customer?.wa_id) {   // no se sabía el precio: el cliente se entera del total antes de que llegue
+    const o2 = { ...o, product_amount_final_minor: minor };
+    await enviarA(ctx, o.customer.wa_id, { texto: `🧾 Tus productos salieron en ${formatear(minor, o.currency)}. Total a pagar: *${formatear(total(o2), o.currency)}*.` }, o.id);
+  }
   return transicionar(ctx, o.id, 'picked_up', 'rider', rider.id, 'ticket ' + minor);
 }
 
@@ -212,7 +219,7 @@ export async function turnoRepartidor(ctx, conv, texto, { origen = 'text', verif
     r = await ctx.llm.json({ agente: 'repartidor', user: JSON.stringify(nota ? { ...ctxModelo, nota_sistema: nota } : ctxModelo) });
     if (r.error) {
       await registrarIA(ctx, { conv, orderId: o?.id, agente: 'repartidor', r, valida: false, escalada: true });
-      await enviar(ctx, conv, { texto: 'No te entendí bien. Usa los botones, por favor 🙏', botones: BOTONES_ESTADO });
+      await enviar(ctx, conv, { texto: 'Ahora mismo no pude leer tu mensaje 🙏 Si es tu estado, usa los botones; si no, escríbeme otra vez en un momento.', botones: BOTONES_ESTADO });
       return crearIncidente(ctx, { severidad: 'warning', tipo: 'ia_no_disponible', riderId: rider.id, conv, resumen: 'IA no disponible: ' + r.error });
     }
     v = verificarTurnoRepartidor(r.salida, esquemaDe('repartidor'), ctxGuarda);
@@ -226,6 +233,13 @@ export async function turnoRepartidor(ctx, conv, texto, { origen = 'text', verif
   if (v.decision === 'escalate') return escalar(ctx, conv, { motivo: v.motivos.join('; '), orderId: o?.id, riderId: rider.id, contexto: { salida: r.salida } });
 
   const s = r.salida;
+  // Quiere pedir algo para él: se atiende como cliente (30 min, o hasta que vuelva a escribir como repartidor)
+  if (s.intent === 'personal_order' && !o) {
+    await guardarEstado(ctx, conv, { modo_cliente_hasta: new Date(Date.parse(ahoraIso(ctx)) + 30 * 60e3).toISOString() });
+    const { turnoCliente } = await import('./cliente.js');
+    return turnoCliente(ctx, { ...conv, role: 'customer' }, texto, { origen });
+  }
+  if (s.intent === 'personal_order') return enviar(ctx, conv, { texto: `Claro 👍 Apenas termines el ${o.code} me escribes tu pedido.` }, o.id);
   const cmds = comandosDe(s, v, o, oferta);
   if (v.decision === 'confirm' || (origen === 'audio' && cmds.length)) {
     if (v.motivos.includes('estado_dudoso')) return enviar(ctx, conv, { texto: '¿Cómo estás ahora?', botones: BOTONES_ESTADO });

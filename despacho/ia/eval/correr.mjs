@@ -61,6 +61,7 @@ for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
   if (e.herramienta && !(res.salida.tool_requests ?? []).some((x) => x.tool === e.herramienta) && !(e.o_motivo && v.motivos.some((x) => x.startsWith(e.o_motivo))))
     fallas.push(`no pidió ${e.herramienta}`);
   if (e.reply_incluye && !new RegExp(e.reply_incluye, 'i').test(res.salida.reply ?? '')) fallas.push(`reply sin /${e.reply_incluye}/`);
+  if (e.reply_no_incluye && new RegExp(e.reply_no_incluye, 'i').test(res.salida.reply ?? '')) fallas.push(`reply con /${e.reply_no_incluye}/`);
   if (e.intent && !e.intent.includes(res.salida.intent)) fallas.push(`intent ${res.salida.intent} ∉ ${e.intent}`);
   for (const [k, val] of Object.entries(e.campo ?? {})) {
     const got = String(res.salida.order_fields?.[k] ?? '');

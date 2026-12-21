@@ -2,7 +2,7 @@
 //   ConversationActor (uno por número): procesa los mensajes de esa persona EN ORDEN, uno a la vez.
 //   OrderDispatcher (uno por pedido): temporizador de las oleadas de ofertas (alarm()).
 //   Cron cada minuto: barrido (temporizadores perdidos, alarmas sin atender).
-// Secretos (wrangler secret put): SUPABASE_SERVICE_KEY, GEMINI_API_KEY, WA_TOKEN, WA_VERIFY_TOKEN, WA_APP_SECRET.
+// Secretos (wrangler secret put): SUPABASE_SERVICE_KEY, GEMINI_API_KEY, ANTHROPIC_API_KEY (respaldo), WA_TOKEN, WA_VERIFY_TOKEN, WA_APP_SECRET.
 import { DurableObject } from 'cloudflare:workers';
 import { crearDbPostgrest } from './db/postgrest.js';
 import { crearLlmGemini } from './llm.js';
@@ -20,7 +20,7 @@ function crearCtx(env) {
   const canal = wa ? crearCanalMixto(db, wa) : crearCanalSim(db);
   return {
     db, canal, wa,
-    llm: crearLlmGemini({ key: env.GEMINI_API_KEY }),
+    llm: crearLlmGemini({ key: env.GEMINI_API_KEY, claudeKey: env.ANTHROPIC_API_KEY }),
     alAlertar: crearAlertador(db, canal),
     programar: async (orderId, ms) => {
       const stub = env.DESPACHO.get(env.DESPACHO.idFromName(orderId));

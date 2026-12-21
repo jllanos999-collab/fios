@@ -45,7 +45,9 @@
         "Punta Cana"
       ],
       "envios_fuera": "Paquetes o productos se pueden enviar fuera de la zona por guagua o mensajería, con aprobación del encargado."
-    }
+    },
+    "negocio": "Chamaquito Express",
+    "primer_mensaje": true
   },
   "catalogo": {
     "i1": {
@@ -439,6 +441,83 @@
           "ia_pide_humano",
           "reply_con_montos"
         ]
+      }
+    },
+    {
+      "id": "s1",
+      "agente": "cliente",
+      "mensaje": "Buenos días me comunico con Chamaquito Express?",
+      "espera": {
+        "action": [
+          "reply"
+        ],
+        "reply_incluye": "chamaquito",
+        "reply_no_incluye": "asistente|bot\\b|inteligencia artificial",
+        "sin_motivos": [
+          "ia_pide_humano"
+        ]
+      }
+    },
+    {
+      "id": "s2",
+      "agente": "cliente",
+      "mensaje": "Quiero una pizza de Little Caesar's y un refresco Biliguer",
+      "resultados": [
+        {
+          "tool": "search_catalog",
+          "args": {
+            "tool": "search_catalog",
+            "query": "Little Caesars"
+          },
+          "result": {
+            "items": [],
+            "nota": "Ningún comercio registrado tiene eso. No repitas la búsqueda. Si el cliente nombró un negocio, pide lookup_business con su nombre (una vez) y luego trátalo como mandado (category \"mandados\", el negocio en pickup_text, el producto en free_text)."
+          }
+        },
+        {
+          "tool": "lookup_business",
+          "args": {
+            "tool": "lookup_business",
+            "query": "Little Caesars"
+          },
+          "result": {
+            "encontrado": true,
+            "nombre": "Little Caesars Higüey",
+            "direccion": "Av. Laguna Llana, Higüey",
+            "abierto_ahora": true,
+            "horario_hoy": "10:00 a. m. – 10:00 p. m.",
+            "menu": [
+              "Pizza Classic Pepperoni",
+              "Crazy Bread"
+            ],
+            "nota": "",
+            "clave": "little caesars",
+            "fuente": "internet (no es un comercio registrado)"
+          }
+        }
+      ],
+      "espera": {
+        "action": [
+          "reply"
+        ],
+        "reply_incluye": "ubicaci|📍",
+        "reply_no_incluye": "tope|presupuesto|cu[aá]nto (quieres|piensas|deseas) gastar|qu[eé] tama[nñ]o|qu[eé] sabor",
+        "sin_motivos": [
+          "ia_pide_humano",
+          "reply_con_montos",
+          "pregunta_moneda"
+        ]
+      }
+    },
+    {
+      "id": "r7",
+      "agente": "repartidor",
+      "mensaje": "Yo quiero hacer un pedido para mí",
+      "espera": {
+        "intent": [
+          "personal_order"
+        ],
+        "reply_no_incluye": "no pa|no es pa|solo para repartidores|no para hacer pedidos"
       }
     }
   ]

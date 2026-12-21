@@ -111,6 +111,19 @@ async function ejecutar(ctx, m, trabajo, todos = [m]) {
   }
 }
 
+const VUELVE_A_TRABAJAR = /(^\s*|\b(estoy|toy|me pongo|quedo) )disponible(?!\p{L})|(?<!\p{L})volv[ií](?!\p{L})|\b(empiezo|empec[eé]|arranco|arranqu[eé]|inicio|abro|comienzo|entro|entr[eé])( (el|mi))? turno\b/iu;
+async function repartidorComoCliente(ctx, conv, m) {
+  if (m.tipo === 'text' && VUELVE_A_TRABAJAR.test(m.texto ?? '')) {
+    if (conv.state?.modo_cliente_hasta) await guardarEstado(ctx, conv, { modo_cliente_hasta: null });
+    return false;
+  }
+  const r = await riderDe(ctx, conv);
+  if (!r || await pedidoActivo(ctx, r)) return false;
+  if (r.status === 'off_shift') return true;
+  // En turno: pidió algo para él (la IA lo marcó como personal_order) → sigue como cliente un rato
+  return !!conv.state?.modo_cliente_hasta && Date.parse(conv.state.modo_cliente_hasta) > Date.parse(ahoraIso(ctx));
+}
+
 const sinMedia = (m) => ({ ...m, media: m.media ? { mime: m.media.mime, bytes: Math.round((m.media.base64?.length ?? 0) * 0.75) } : undefined });
 
 async function despachar(ctx, conv, m, msg) {
@@ -157,7 +170,10 @@ async function despachar(ctx, conv, m, msg) {
   await ctx.db.update('pending_actions', { conversation_id: conv.id, status: 'open', kind: ['neq', 'ticket_approval'] },
     { status: 'expired', resolved_at: ahoraIso(ctx) });
 
-  const rider = conv.role === 'rider';
+  // Un repartidor fuera de turno o en pausa, sin pedido en curso, también es cliente: puede pedir como cualquiera.
+  // Sigue en modo repartidor solo si escribe para volver a trabajar ("disponible", "empiezo turno", "volví").
+  let rider = conv.role === 'rider';
+  if (rider && await repartidorComoCliente(ctx, conv, m)) { rider = false; conv = { ...conv, role: 'customer' }; }
   switch (m.tipo) {
     case 'location':
       if (rider) {
@@ -176,7 +192,7 @@ async function despachar(ctx, conv, m, msg) {
         }
       }
       return enviar(ctx, conv, { texto: 'Recibí tu imagen 👍. Por ahora escríbeme el pedido en texto o por audio.' });
-    case 'audio': return audio(ctx, conv, m, msg);
+    case 'audio': return audio(ctx, conv, m, msg, rider);
     case 'text':
       return rider ? turnoRepartidor(ctx, conv, m.texto) : turnoCliente(ctx, conv, m.texto, { nombre: m.nombre });
     default:
@@ -185,7 +201,7 @@ async function despachar(ctx, conv, m, msg) {
 }
 
 // Doble escucha independiente: transcripción literal + verificación SOLO de lo crítico
-async function audio(ctx, conv, m, msg) {
+async function audio(ctx, conv, m, msg, comoRepartidor = conv.role === 'rider') {
   if (!m.media?.base64) return enviar(ctx, conv, { texto: 'No pude descargar el audio. ¿Me lo envías de nuevo?' });
   const adj = [{ mime: m.media.mime || 'audio/ogg', base64: m.media.base64 }];
   const [tr, ve] = await Promise.all([
@@ -204,7 +220,7 @@ async function audio(ctx, conv, m, msg) {
     decision: claro ? 'confirmation_requested' : 'escalated' });
   if (!claro) return enviar(ctx, conv, { texto: 'No te escuché bien 🙏 ¿Me lo escribes o me mandas otro audio?' });
   await ctx.db.update('messages', { id: msg.id }, { body: transcripcion.transcript });
-  return conv.role === 'rider'
+  return comoRepartidor
     ? turnoRepartidor(ctx, conv, transcripcion.transcript, { origen: 'audio', verificacion, transcripcion })
     : turnoCliente(ctx, conv, transcripcion.transcript, { origen: 'audio', nombre: m.nombre });
 }

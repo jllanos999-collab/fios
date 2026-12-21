@@ -8,5 +8,8 @@
   },
   "devDependencies": {
     "pg": "^8.13.0"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0"
   }
 }
