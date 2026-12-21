@@ -61,7 +61,7 @@ export function verificarTurnoCliente(salida, schema, ctx) {
 
   // "por guagua", "por mensajería": es un envío fuera de la zona aunque la IA olvide marcarlo
   // (se corrige aquí mismo, sin reintentar: el modelo a veces lo olvida también en el 2.º intento)
-  if (ENVIO_GUAGUA.test(ctx.texto ?? '') && ['build_order', 'modify_order', 'ready_for_summary'].includes(salida.intent) &&
+  if (ENVIO_GUAGUA.test(ctx.texto ?? '') && ['build_order', 'modify_order', 'ready_for_summary', 'out_of_zone'].includes(salida.intent) &&
       salida.order_fields?.shipping_mode !== 'intercity' && !ctx.envioMarcado && !errores.length) {
     const f = (salida.order_fields ??= {});
     f.shipping_mode = 'intercity';

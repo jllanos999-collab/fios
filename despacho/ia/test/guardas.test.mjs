@@ -183,3 +183,11 @@ test('cliente: habla de mandar algo por guagua y la IA no marca el envío → re
   assert.equal(verificarTurnoCliente(con, CLI, ctxCliente(t)).decision, 'apply');
   assert.equal(verificarTurnoCliente(sin, CLI, ctxCliente(t, { envioMarcado: true })).decision, 'apply', 'el borrador ya es un envío');
 });
+
+test('cliente: "por guagua" con intent out_of_zone y sin marcar → el sistema lo marca como envío', () => {
+  const out = { ...base, action: 'reply', intent: 'out_of_zone', reply: 'Santiago queda fuera de la zona; lo coordinamos por guagua con el encargado 📦' };
+  const r = verificarTurnoCliente(out, CLI, ctxCliente('Quiero mandar una caja con ropa a mi hermana en Santiago por guagua', { lugaresFuera: ['Santiago', 'Santo Domingo'] }));
+  assert.equal(out.order_fields.shipping_mode, 'intercity');
+  assert.equal(out.order_fields.out_of_zone_place, 'Santiago');
+  assert.ok(r.motivos.includes('envio_marcado_por_sistema'));
+});
