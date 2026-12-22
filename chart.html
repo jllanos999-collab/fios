@@ -2,25 +2,33 @@
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Fi.OS · TradingChart</title>
-<!-- TradingChart: gráfica de velas (TradingView Lightweight Charts) que vive en un iframe.
+<!-- TradingChart: gráfica (TradingView Lightweight Charts) que vive en un iframe.
      Se controla SOLO con postMessage desde la app (mismo origen):
-       app → gráfica  {fios:'tc', cmd:'init',    dc, theme?}          precisión (decimales)
-                      {fios:'tc', cmd:'setData', bars:[{time,open,high,low,close}], fit?}
-                      {fios:'tc', cmd:'update',  bar:{time,open,high,low,close}}  vela en curso, tick a tick
-                      {fios:'tc', cmd:'lines',   lines:[{id,price,title,color,style}]}  sincroniza TODAS las líneas
-                      {fios:'tc', cmd:'line',    line:{id,price,title,color,style}}     crea o mueve una línea
-                      {fios:'tc', cmd:'lineRemove', id}
-                      {fios:'tc', cmd:'status',  text}                   texto pequeño sobre la gráfica
-       gráfica → app  {fios:'tc', ev:'ready'}   (al cargar: la app vuelve a mandar datos y líneas)
-                      {fios:'tc', ev:'tap', price}   precio donde el usuario tocó (para llenar Límite/SL/TP)
+       app → gráfica  {fios:'tc', cmd:'init',    dc, daily?, type?}   precisión y tipo: candle | bar | line | area
+                      {fios:'tc', cmd:'type',    type}
+                      {fios:'tc', cmd:'setData', bars:[{time,open,high,low,close}]}
+                      {fios:'tc', cmd:'update',  bar}                 vela en curso, tick a tick
+                      {fios:'tc', cmd:'lines',   lines:[{id,price,title,color,style, tag?,txt?,col?,drag?,ghost?,min?,max?,x?,fit?}]}
+                          tag: muestra una etiqueta que se toca o arrastra · ghost: etiqueta sin línea (SL/TP aún sin poner)
+                          min/max: límites al arrastrar · x: botón cerrar · col: 0-2, para que no se tapen · fit: incluir en la escala
+                      {fios:'tc', cmd:'auto'}                         vuelve a la vista automática
+                      {fios:'tc', cmd:'status',  text}
+       gráfica → app  {fios:'tc', ev:'ready'}
+                      {fios:'tc', ev:'drag', id, price, end}          mientras se arrastra (end:true al soltar)
+                      {fios:'tc', ev:'dragCancel', id} · {ev:'tapLine', id} · {ev:'x', id}
                       {fios:'tc', ev:'error', msg} -->
 <style>
-html,body{margin:0;height:100%;background:#050a1c;overflow:hidden;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-#c{position:absolute;inset:0}
-#st{position:absolute;left:8px;top:6px;z-index:3;font-size:11px;color:#8fa3c7;pointer-events:none;text-shadow:0 0 6px #050a1c}
-#ld{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#8fa3c7;font-size:13px;z-index:2}
+html,body{margin:0;height:100%;background:#050a1c;overflow:hidden;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none}
+#c,#ov{position:absolute;inset:0}#ov{z-index:4;pointer-events:none;overflow:hidden}
+#st{position:absolute;left:8px;top:6px;z-index:3;font-size:11px;color:#8fa3c7;pointer-events:none;text-shadow:0 0 6px #050a1c;line-height:1.5}
+#ld{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#8fa3c7;font-size:13px;z-index:2;pointer-events:none}
+.ch{position:absolute;top:0;left:0;height:46px;display:flex;align-items:center;pointer-events:auto;touch-action:none;will-change:transform;cursor:grab}
+.ch b{display:flex;align-items:center;height:28px;padding:0 9px;border-radius:8px;border:1.5px solid var(--k);background:#0a1736;color:#fff;font-size:12px;white-space:nowrap;box-shadow:0 2px 8px #0008}
+.ch i{font-style:normal;font-weight:700;color:var(--k);margin-right:5px}.ch.g b{border-style:dashed;background:#0a1736cc}.ch.g i{margin:0}
+.ch button{height:46px;width:36px;margin-left:-2px;border:0;background:none;padding:9px 0;color:#fff;font-size:17px}.ch button span{display:grid;place-items:center;height:28px;border-radius:8px;background:var(--k)}
+.ch.on{z-index:9;cursor:grabbing}.ch.on b{background:var(--k);height:34px}.ch.on i{color:#fff}
 </style></head>
-<body><div id="c"></div><div id="st"></div><div id="ld">Cargando gráfica…</div>
+<body><div id="c"></div><div id="st"></div><div id="ld">Cargando gráfica…</div><div id="ov"></div>
 <script src="lib/lightweight-charts/lightweight-charts.standalone.production.js"></script>
 <script>
 (function(){
@@ -32,29 +40,67 @@ const LC=window.LightweightCharts,STY={solid:LC.LineStyle.Solid,dashed:LC.LineSt
 const chart=LC.createChart($('c'),{autoSize:true,
  layout:{background:{type:'solid',color:'#050a1c'},textColor:'#8fa3c7',fontFamily:'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif',fontSize:11},
  grid:{vertLines:{color:'#0d1b3d'},horzLines:{color:'#0d1b3d'}},
- rightPriceScale:{borderColor:'#1f3f9a',scaleMargins:{top:.12,bottom:.08}},
- timeScale:{borderColor:'#1f3f9a',timeVisible:true,secondsVisible:false,rightOffset:4,barSpacing:7},
+ rightPriceScale:{borderColor:'#1f3f9a',scaleMargins:{top:.14,bottom:.1}},
+ timeScale:{borderColor:'#1f3f9a',timeVisible:true,secondsVisible:false,rightOffset:6,barSpacing:7},
  crosshair:{mode:LC.CrosshairMode.Normal,vertLine:{color:'#2f6bff88',labelBackgroundColor:'#2f6bff'},horzLine:{color:'#2f6bff88',labelBackgroundColor:'#2f6bff'}},
  localization:{locale:'es-DO'},handleScale:{axisPressedMouseMove:true}});
-const series=chart.addSeries(LC.CandlestickSeries,{upColor:'#2ecc71',downColor:'#ff5a6e',borderVisible:false,wickUpColor:'#2ecc71',wickDownColor:'#ff5a6e',priceLineColor:'#2f6bff',priceLineWidth:1});
-const lines=new Map();let lastT=0;
+let bars=[],series=null,type='',dc=2,DG=null,frozen=null,stx='';
+const lines=new Map();/* id → {o: datos, pl: priceLine, el: etiqueta, y} */
+const step=()=>Math.pow(10,-dc);
+/* La escala incluye las líneas marcadas con fit si están cerca; mientras se arrastra queda congelada */
+function scale(orig){if(DG&&DG.mv&&frozen)return frozen;const r=orig();if(!r||!r.priceRange)return r;let a=r.priceRange.minValue,b=r.priceRange.maxValue;const d=(b-a||b*.001)*1.5,A=a-d,B=b+d;
+ lines.forEach(l=>{const p=l.o.price;if(l.o.fit&&!l.o.ghost&&p>A&&p<B){a=Math.min(a,p);b=Math.max(b,p)}});return frozen={priceRange:{minValue:a,maxValue:b},margins:r.margins}}
+const T={candle:[LC.CandlestickSeries,{upColor:'#2ecc71',downColor:'#ff5a6e',borderVisible:false,wickUpColor:'#2ecc71',wickDownColor:'#ff5a6e'}],
+ bar:[LC.BarSeries,{upColor:'#2ecc71',downColor:'#ff5a6e'}],line:[LC.LineSeries,{color:'#5a95ff',lineWidth:2}],
+ area:[LC.AreaSeries,{lineColor:'#5a95ff',topColor:'#2f6bff66',bottomColor:'#2f6bff05',lineWidth:2}]};
+const conv=b=>type=='line'||type=='area'?{time:b.time,value:b.close}:b;
+function setType(t){if(!T[t]||t==type)return;const old=series;type=t;series=chart.addSeries(T[t][0],Object.assign({priceLineColor:'#2f6bff',priceLineWidth:1,autoscaleInfoProvider:scale,priceFormat:{type:'price',precision:dc,minMove:step()}},T[t][1]));
+ series.setData(bars.map(conv));lines.forEach(l=>{l.pl=null;draw(l)});if(old)chart.removeSeries(old)}
 const ok=b=>b&&Number.isFinite(+b.time)&&['open','high','low','close'].every(k=>Number.isFinite(+b[k]));
 const nb=b=>({time:+b.time,open:+b.open,high:+b.high,low:+b.low,close:+b.close});
-function lineOpts(l){return{price:+l.price,color:l.color||'#2f6bff',lineWidth:l.w||1,lineStyle:STY[l.style]??STY.dashed,axisLabelVisible:true,title:String(l.title||'').slice(0,24)}}
-function setLine(l){if(!l||!l.id||!Number.isFinite(+l.price))return;const o=lineOpts(l),x=lines.get(l.id);if(x)x.applyOptions(o);else lines.set(l.id,series.createPriceLine(o))}
-function rmLine(id){const x=lines.get(id);if(x){series.removePriceLine(x);lines.delete(id)}}
+/* ----- Líneas y etiquetas ----- */
+function draw(l){const o=l.o;if(o.ghost){if(l.pl){series.removePriceLine(l.pl);l.pl=null}return}
+ const p={price:o.price,color:o.color,lineWidth:1,lineStyle:STY[o.style]??STY.dashed,axisLabelVisible:true,title:o.tag?'':String(o.title||'').slice(0,24)};
+ if(l.pl)l.pl.applyOptions(p);else l.pl=series.createPriceLine(p)}
+function chip(l){const o=l.o;if(!o.tag){if(l.el){l.el.remove();l.el=null}return}
+ if(!l.el){const e=l.el=document.createElement('div'),b=document.createElement('b');e.className='ch';e.dataset.id=o.id;b.append(document.createElement('i'),document.createElement('span'));e.append(b);
+  if(o.x){const c=document.createElement('button'),s=document.createElement('span');s.textContent='×';c.setAttribute('aria-label','Cerrar');c.append(s);c.onpointerdown=ev=>ev.stopPropagation();c.onclick=()=>post({ev:'x',id:o.id});e.append(c)}
+  grab(e,o.id);$('ov').append(e)}
+ const e=l.el;e.style.setProperty('--k',o.color);e.classList.toggle('g',!!o.ghost);e.style.cursor=o.drag?'':'pointer';const i=e.querySelector('i'),s=e.querySelector('b span');if(i.textContent!=o.tag)i.textContent=o.tag;const t=o.ghost?'':String(o.txt||'');if(s.textContent!=t)s.textContent=t}
+function setLine(o){if(!o||!o.id||!Number.isFinite(+o.price))return;let l=lines.get(o.id);if(!l)lines.set(o.id,l={});const mine=DG&&DG.mv&&DG.id==o.id;
+ l.o=Object.assign({},o,{price:mine?l.o.price:+o.price,ghost:mine?0:o.ghost,color:/^#[0-9a-f]{6}$/i.test(o.color)?o.color:'#2f6bff'});draw(l);chip(l)}
+function rmLine(id){const l=lines.get(id);if(!l)return;if(l.pl)series.removePriceLine(l.pl);if(l.el)l.el.remove();lines.delete(id);if(DG&&DG.id==id)drop()}
+function drop(){DG=null;chart.applyOptions({handleScroll:true,handleScale:{axisPressedMouseMove:true,mouseWheel:true,pinch:true}})}
+function grab(e,id){
+ e.addEventListener('pointerdown',ev=>{if(DG||!lines.get(id))return;ev.preventDefault();const l=lines.get(id);try{e.setPointerCapture(ev.pointerId)}catch(x){}DG={id,pid:ev.pointerId,y0:ev.clientY,off:l.out?0:ev.clientY-l.y,mv:0,from:l.o}});
+ e.addEventListener('pointermove',ev=>{const l=lines.get(id);if(!DG||DG.id!=id||DG.pid!=ev.pointerId||!l||!l.o.drag)return;if(!DG.mv){if(Math.abs(ev.clientY-DG.y0)<5)return;DG.mv=1;e.classList.add('on');chart.applyOptions({handleScroll:false,handleScale:false})}
+  const h=chart.paneSize().height;let p=series.coordinateToPrice(Math.max(0,Math.min(h,ev.clientY-DG.off)));if(!Number.isFinite(p))return;const o=l.o;
+  if(Number.isFinite(o.min))p=Math.max(p,o.min);if(Number.isFinite(o.max))p=Math.min(p,o.max);p=+p.toFixed(dc);if(!(p>0))return;
+  l.o=Object.assign({},o,{price:p,ghost:0});draw(l);chip(l);post({ev:'drag',id,price:p,end:false})});
+ const end=(ev,cancel)=>{if(!DG||DG.id!=id||DG.pid!=ev.pointerId)return;const g=DG,l=lines.get(id);drop();e.classList.remove('on');if(!l)return;
+  if(!g.mv){if(!cancel)post({ev:'tapLine',id});return}
+  if(cancel){l.o=g.from;draw(l);chip(l);post({ev:'dragCancel',id})}else post({ev:'drag',id,price:l.o.price,end:true})};
+ e.addEventListener('pointerup',ev=>end(ev,false));e.addEventListener('pointercancel',ev=>end(ev,true))}
+/* Las etiquetas siguen a su precio; si queda fuera de la vista se pegan al borde con una flecha */
+function place(){requestAnimationFrame(place);if(!series||!lines.size)return;const z=chart.paneSize(),w=z.width,h=z.height;if(!(h>0))return;
+ const W=[0,0,0];lines.forEach(l=>{if(l.el)W[l.o.col|0]=Math.max(W[l.o.col|0],l.el.offsetWidth)});const x1=Math.max(w*.42,W[0]+8),X=[4,x1,Math.max(w*.71,x1+W[1]+4)];/* columnas: nunca se tapan */
+ lines.forEach(l=>{if(!l.el)return;const y0=series.priceToCoordinate(l.o.price);if(y0===null){l.el.style.visibility='hidden';return}
+  const y=Math.max(22,Math.min(h-16,y0));l.y=y0;l.out=y0<0||y0>h;const ew=l.el.offsetWidth,x=Math.max(4,Math.min(w-ew-2,X[l.o.col|0]));const tf='translate('+x.toFixed(1)+'px,'+(y-23).toFixed(1)+'px)';
+  if(l.tf!=tf){l.tf=tf;l.el.style.transform=tf}l.el.style.visibility='';l.el.style.opacity=l.out?.75:1})}
+/* ----- Datos bajo el dedo (cruz) ----- */
+const f=v=>v.toLocaleString('en-US',{minimumFractionDigits:dc,maximumFractionDigits:dc});
+chart.subscribeCrosshairMove(p=>{const b=p&&p.time!==undefined&&p.point?bars.find(x=>x.time==p.time):null;$('st').textContent=b?'A '+f(b.open)+'  Mx '+f(b.high)+'  Mn '+f(b.low)+'  C '+f(b.close):stx});
+function view(){const n=bars.length;chart.priceScale('right').applyOptions({autoScale:true});if(n>90)chart.timeScale().setVisibleLogicalRange({from:n-90,to:n+6});else chart.timeScale().fitContent()}
 const H={
- init(m){const dc=Math.max(0,Math.min(8,m.dc|0));series.applyOptions({priceFormat:{type:'price',precision:dc,minMove:Math.pow(10,-dc)}});
-  if(m.daily!==undefined)chart.applyOptions({timeScale:{timeVisible:!m.daily}})},
- setData(m){const b=(Array.isArray(m.bars)?m.bars:[]).filter(ok).map(nb).sort((a,c)=>a.time-c.time).filter((x,i,a)=>!i||x.time>a[i-1].time);
-  series.setData(b);lastT=b.length?b[b.length-1].time:0;$('ld').style.display=b.length?'none':'flex';$('ld').textContent=b.length?'':'Sin datos';if(m.fit!==false)chart.timeScale().fitContent();if(b.length>120)chart.timeScale().setVisibleLogicalRange({from:b.length-120,to:b.length+4})},
- update(m){if(!ok(m.bar))return;const b=nb(m.bar);if(b.time<lastT)return;series.update(b);lastT=b.time;$('ld').style.display='none'},
+ init(m){dc=Math.max(0,Math.min(8,m.dc|0));if(m.daily!==undefined)chart.applyOptions({timeScale:{timeVisible:!m.daily}});if(!series)setType(T[m.type]?m.type:'candle');else if(m.type)setType(m.type);series.applyOptions({priceFormat:{type:'price',precision:dc,minMove:step()}})},
+ type(m){setType(m.type)},
+ setData(m){bars=(Array.isArray(m.bars)?m.bars:[]).filter(ok).map(nb).sort((a,c)=>a.time-c.time).filter((x,i,a)=>!i||x.time>a[i-1].time);frozen=null;
+  series.setData(bars.map(conv));$('ld').style.display=bars.length?'none':'flex';$('ld').textContent=bars.length?'':String(m.empty||'Cargando datos…').slice(0,90);view()},
+ update(m){if(!ok(m.bar))return;const b=nb(m.bar),l=bars[bars.length-1];if(l&&b.time<l.time)return;if(l&&b.time==l.time)bars[bars.length-1]=b;else bars.push(b);series.update(conv(b));$('ld').style.display='none'},
  lines(m){const L=Array.isArray(m.lines)?m.lines:[],keep=new Set(L.map(l=>l.id));[...lines.keys()].forEach(id=>{if(!keep.has(id))rmLine(id)});L.forEach(setLine)},
- line(m){setLine(m.line)},
- lineRemove(m){rmLine(m.id)},
- status(m){$('st').textContent=String(m.text||'').slice(0,60)}};
-window.addEventListener('message',e=>{if(e.origin!==ORIGIN||e.source!==parent)return;const m=e.data;if(!m||m.fios!=='tc'||!H[m.cmd])return;try{H[m.cmd](m)}catch(err){post({ev:'error',msg:String(err&&err.message||err).slice(0,80)})}});
-chart.subscribeClick(p=>{if(!p||!p.point)return;const pr=series.coordinateToPrice(p.point.y);if(Number.isFinite(pr))post({ev:'tap',price:pr})});
-post({ev:'ready'});
+ auto(){view()},
+ status(m){stx=String(m.text||'').slice(0,60);$('st').textContent=stx}};
+window.addEventListener('message',e=>{if(e.origin!==ORIGIN||e.source!==parent)return;const m=e.data;if(!m||m.fios!=='tc'||!Object.prototype.hasOwnProperty.call(H,m.cmd))return;if(!series&&m.cmd!='init')H.init({dc:2});try{H[m.cmd](m)}catch(err){post({ev:'error',msg:String(err&&err.message||err).slice(0,80)})}});
+place();post({ev:'ready'});
 })();
 </script></body></html>

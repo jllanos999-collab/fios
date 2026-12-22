@@ -148,7 +148,7 @@ async function analyze(req,env,cors){
 
 /* ===== Mercado (Twelve Data) para el trading de práctica =====
    La llave TWELVE_DATA_API_KEY vive SOLO aquí (Cloudflare → Settings → Variables and Secrets): nunca llega al teléfono.
-   GET /market/candles?s=EUR/USD&i=1min|5min|15min|1h|1day[&n=300][&start=unix]&fid=FND-XXXXXX → {bars:[{time,open,high,low,close}]}
+   GET /market/candles?s=EUR/USD&i=1min|5min|15min|1h|4h|1day[&n=300][&start=unix]&fid=FND-XXXXXX → {bars:[{time,open,high,low,close}]}
    GET /market/price?s=EUR/USD&fid=FND-XXXXXX → {price,time}
    GET /market/quotes?s=KO,AAPL,EUR/USD&fid=FND-XXXXXX → {q:{KO:{price,pc,chg,t,sp:[…],vol,src}},pend:[…],bad:[…]}
      Lista de "Operar": 1 crédito por activo da precio, % del día y minigráfica. Máximo 5 créditos por minuto (deja 2 libres
@@ -156,7 +156,7 @@ async function analyze(req,env,cors){
    Plan gratis de Twelve Data: ~8 consultas por minuto y 800 al día. Por eso todo pasa por una caché en memoria
    y un freno de consultas por minuto: si se llega al límite, se devuelve el último dato guardado (stale:true). */
 const TD='https://api.twelvedata.com/',TD_SYMS={'EUR/USD':['EUR/USD'],'GBP/USD':['GBP/USD'],'AUD/USD':['AUD/USD'],'XAU/USD':['XAU/USD'],AAPL:['AAPL'],TSLA:['TSLA'],NVDA:['NVDA'],MSFT:['MSFT'],US500:['SPX','SPY'],US100:['QQQ'],'NZD/USD':['NZD/USD'],KO:['KO'],PEP:['PEP'],JNJ:['JNJ'],ABBV:['ABBV'],ABT:['ABT'],MO:['MO'],ADP:['ADP'],PG:['PG'],CL:['CL'],WMT:['WMT'],MCD:['MCD']};
-const TD_INT={'1min':30,'5min':60,'15min':120,'1h':300,'1day':1800},mcacheTD=new Map(),tdUse={m:0,n:0},tdAlias={},mhits=new Map();
+const TD_INT={'1min':30,'5min':60,'15min':120,'1h':300,'4h':900,'1day':1800},mcacheTD=new Map(),tdUse={m:0,n:0},tdAlias={},mhits=new Map();
 function tdTime(s){s=String(s||'');const t=Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(s)?s+'T00:00:00Z':s.replace(' ','T')+'Z');return Number.isFinite(t)?Math.floor(t/1000):NaN}
 async function tdGet(env,path,params,cost){cost=cost||1;const m=Math.floor(Date.now()/6e4);if(tdUse.m!=m){tdUse.m=m;tdUse.n=0}if(tdUse.n+cost>7)return{busy:1};tdUse.n+=cost;
  const q=new URLSearchParams(Object.assign({},params,{apikey:String(env.TWELVE_DATA_API_KEY).trim()}));

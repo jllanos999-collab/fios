@@ -38,7 +38,7 @@ const TSYM=[
 const TSY=s=>TSYM.find(x=>x.s==s);
 const TSN=a=>Array.isArray(a.n)?a.n[S.lang=='en'?1:0]:a.n;
 /* [etiqueta, intervalo Twelve Data, segundos, intervalo Binance] */
-const TINT=[['1m','1min',60,'1m'],['5m','5min',300,'5m'],['15m','15min',900,'15m'],['1h','1h',3600,'1h'],['1D','1day',86400,'1d']];
+const TINT=[['1m','1min',60,'1m'],['5m','5min',300,'5m'],['15m','15min',900,'15m'],['1h','1h',3600,'1h'],['4h','4h',14400,'4h'],['1D','1day',86400,'1d']];
 const TIV=l=>TINT.find(x=>x[0]==l)||TINT[0];
 const fmtP=(s,v)=>{const a=TSY(s),d=a?a.dc:2;return Number.isFinite(v)?v.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}):'—'};
 
@@ -110,7 +110,7 @@ const MDS={
    const p=+j.price,t=+j.time||Math.floor(Date.now()/1000);this.setSt(s,'poll');{const o={p,t},pc=(this.q[s]||{}).pc;if(pc)o.chg=(p/pc-1)*100;this.setQ(s,o)}
    /* arma las velas en curso de 1 m y del intervalo de la gráfica a partir del precio */
    const lbls=['1m'];if(this.want.chart&&this.want.chart.s==s&&this.want.chart.i!='1m')lbls.push(this.want.chart.i);
-   lbls.slice().reverse().forEach(lbl=>{const sec=TIV(lbl)[2],bt=Math.floor(t/sec)*sec,arr=this.bars[s+'|'+lbl],l=arr&&arr[arr.length-1];
+   lbls.slice().reverse().forEach(lbl=>{const sec=TIV(lbl)[2],arr=this.bars[s+'|'+lbl],l=arr&&arr[arr.length-1],bt=l&&t>=l.time?l.time+Math.floor((t-l.time)/sec)*sec:Math.floor(t/sec)*sec;/* respeta el inicio de vela de la fuente (ej. acciones: 14:30) */
     const b=l&&l.time==bt?{time:bt,open:l.open,high:Math.max(l.high,p),low:Math.min(l.low,p),close:p}:{time:bt,open:l&&l.time<bt?l.close:p,high:Math.max(p,l&&l.time<bt?l.close:p),low:Math.min(p,l&&l.time<bt?l.close:p),close:p};
     if(lbl=='1m'&&!arr){const pc=(this.last[s]||{}).price;this.last[s]={price:p,time:t};this.emit({k:'tick',s,price:p,lo:Math.min(p,Number.isFinite(pc)?pc:p),hi:Math.max(p,Number.isFinite(pc)?pc:p),t});return}
     this.onBar(s,lbl,b,t)})}catch(e){this.setSt(s,'err')}}};
@@ -196,85 +196,166 @@ async function ptCatchUp(){const pt=ptS(),now=Math.floor(Date.now()/1000);let ev
 MDS.on(ev=>{if(ev.k=='tick')ptNotify(ptTick(ev.s,ev.price,ev.lo,ev.hi,ev.t))});
 function ptCtx(){const pt=ptS();return{operaciones_abiertas:pt.o.filter(x=>x.st=='open').map(x=>({activo:x.s,lado:x.side=='buy'?'compra':'venta',entrada:x.ep,sl:x.sl||null,tp:x.tp||null,pnl_flotante:+(ptPnlUSD(x,ptPx(x.s))*ptK()).toFixed(2)})),ordenes_pendientes:pt.o.filter(x=>x.st=='pend').length,cerradas_recientes:pt.h.slice(0,5).map(h=>({activo:h.s,motivo:h.why,pnl:h.pnl}))}}
 
-/* ======================= Pantalla y TradingChart ======================= */
-let TSEL='BTCUSDT',TIL='15m',TCAT='cr',TLF='px';
-const TK={side:'buy',ty:'mkt',a:'',px:'',sl:'',tp:''};
-const TC={win:null,ready:false,
- send(m){const f=document.getElementById('tcf');if(!f||!f.contentWindow||!this.ready)return;try{f.contentWindow.postMessage(Object.assign({fios:'tc'},m),location.origin)}catch(e){}},
- lines(){const L0=[];ptS().o.filter(x=>x.s==TSEL).forEach(x=>{
-   if(x.st=='pend')L0.push({id:x.id+':o',price:x.px,title:(ptLong(x)?L('Compra ','Buy '):L('Venta ','Sell '))+ptTyN(x),color:'#ffb020',style:'dashed'});
-   else L0.push({id:x.id+':e',price:x.ep,title:L('Entrada','Entry')+' #'+x.id,color:'#2f6bff',style:'solid'});
-   if(x.sl)L0.push({id:x.id+':sl',price:x.sl,title:'SL #'+x.id,color:'#ff5a6e',style:'dashed'});
-   if(x.tp)L0.push({id:x.id+':tp',price:x.tp,title:'TP #'+x.id,color:'#2ecc71',style:'dashed'})});this.send({cmd:'lines',lines:L0})},
- full(){const a=TSY(TSEL);if(!a)return;this.send({cmd:'init',dc:a.dc,daily:TIL=='1D'});this.send({cmd:'setData',bars:MDS.bars[TSEL+'|'+TIL]||[]});this.lines();this.status()},
- status(){const st=(MDS.st[TSEL]||{}).k,a=TSY(TSEL);this.send({cmd:'status',text:a?a.lb+' · '+TIL+' · '+tStatusTxt(st,a):''})}};
+/* ======================= Pantalla completa y TradingChart ======================= */
+let TSEL='BTCUSDT',TIL='15m',TCAT='cr',TKO=0,TFO=0,TED=null,TROT=0;
+/* Orden en preparación. u: 'a' monto | 'l' lotes · rk: basado en riesgo · rp: % del capital */
+const TK={side:'buy',ty:'mkt',u:'a',a:'',l:'',px:'',sl:'',tp:'',rk:0,rp:'1'};
+const TCT=['candle','bar','line','area'];
+const tLot=a=>a.cat=='fx'?1e5:a.cat=='cm'?100:1;
+const tUnit=a=>a.src=='bn'?a.lb.split('/')[0]:a.cat=='cm'?'oz':a.cat=='fx'?a.lb.split('/')[0]:L('acciones','shares');
+const tMin=a=>Math.pow(10,-a.dc);
+const tFix=(a,v)=>String(+(+v).toFixed(a.dc));
+/* Distancia entre dos precios: pips en divisas (0.0001) y oro (0.1); puntos de precio en lo demás */
+function tDist(a,d){d=Math.abs(d);return a.cat=='fx'?(d/1e-4).toFixed(1)+' pips':a.cat=='cm'?(d/.1).toFixed(0)+' pips':fmtP(a.s,d)+' '+L('puntos','points')}
+const tSg=v=>(v>=0?'+':'')+m(v);
+const tRef=()=>TK.ty=='mkt'?ptPx(TSEL):+TK.px;
+const tMaxA=()=>Math.max(0,Math.floor(S.inv/(1+PT_FEE)*100-1)/100);
+/* Resultado neto (con comisiones) si una cantidad q entra en ref y sale en p */
+const tNet=(side,q,ref,p)=>((side=='buy'?p-ref:ref-p)*q-(ref+p)*q*PT_FEE)*ptK();
+/* Tamaño de la orden en preparación */
+function tSize(){const a=TSY(TSEL),ref=tRef(),k=ptK(),mx=tMaxA();if(!(ref>0))return{a:0,q:0,ref};let amt=0,cap=0;
+ if(TK.rk){const sl=+TK.sl,R=invTotal()*(+TK.rp||0)/100;if(sl>0&&R>0){const q=R/(k*(Math.abs(ref-sl)+PT_FEE*(ref+sl)));amt=q*k*ref;if(amt>mx){amt=mx;cap=1}}}
+ else amt=TK.u=='l'?(+TK.l||0)*tLot(a)*ref*k:+TK.a||0;
+ amt=Math.floor(amt*100+1e-6)/100;return{a:amt,q:amt/k/ref,ref,cap}}
+const TC={f:null,ready:false,t:0,
+ send(m){if(!this.f||!this.f.contentWindow||!this.ready)return;try{this.f.contentWindow.postMessage(Object.assign({fios:'tc'},m),location.origin)}catch(e){}},
+ lines(){const a=TSY(TSEL),O=[],mm=tMin(a),cur=ptPx(TSEL),G='#2ecc71',R='#ff5a6e',Y='#ffb020',B='#2f6bff',its=ptS().o.filter(x=>x.s==TSEL);if(!its.some(x=>x.id==TFO))TFO=its.length?its[its.length-1].id:0;
+  its.forEach(x=>{const op=x.st=='open',lg=ptLong(x),foc=x.id==TFO&&!TKO,ed=TED&&TED.id==x.id?TED:{},v=k=>ed.k==k?ed.v:k=='px'?(op?x.ep:x.px):x[k],e=v('px'),ref=op?(cur||x.ep):e,q=op?x.q:x.m/ptK()/e,nt=p=>tSg(tNet(x.side,q,e,p));
+   const o={id:x.id+':e',price:e,color:op?B:Y,style:op?'solid':'dashed',fit:foc,title:(op?'#':ptTyN(x)+' #')+x.id};
+   if(!TKO){o.col=0;o.x=1;o.tag=(lg?L('C','B'):L('V','S'))+(op?'':' '+ptTyN(x));o.txt=op?tSg(ptPnlUSD(x,cur)*ptK()):m(x.m)}
+   if(!op&&!TKO){o.drag=1;const buyLow=(x.ty=='lmt')==lg;let mn=mm,mx=Infinity;if(cur){if(buyLow)mx=cur-mm;else mn=cur+mm}const s1=v('sl'),t1=v('tp'),lo=lg?s1:t1,hi=lg?t1:s1;if(lo)mn=Math.max(mn,lo+mm);if(hi)mx=Math.min(mx,hi-mm);o.min=mn;if(mx<Infinity)o.max=mx}
+   O.push(o);
+   ['sl','tp'].forEach((k,n)=>{const p=v(k),dn=(k=='sl')==lg;if(!p&&!foc)return;const l={id:x.id+':'+k,price:p||e,color:k=='sl'?R:G,style:'dashed',title:k.toUpperCase()+' #'+x.id,fit:foc};if(foc){l.tag=k.toUpperCase();l.txt=p?nt(p):'';l.col=n+1;l.drag=1;l.ghost=!p;if(dn)l.max=ref-mm;else l.min=ref+mm}O.push(l)})});
+  if(TKO){const z=tSize(),lg=TK.side=='buy',ref=z.ref;if(ref>0){const o={id:'d:e',price:ref,color:TK.ty=='mkt'?B:Y,style:'solid',tag:lg?L('Compra','Buy'):L('Venta','Sell'),txt:z.a?m(z.a):'',col:0,fit:1};
+    if(TK.ty!='mkt'){o.drag=1;const low=(TK.ty=='lmt')==lg;if(cur){if(low)o.max=cur-mm;else o.min=cur+mm}}O.push(o);
+    ['sl','tp'].forEach((k,n)=>{const p=+TK[k],dn=(k=='sl')==lg,l={id:'d:'+k,price:p||ref,color:k=='sl'?R:G,style:'dashed',tag:k.toUpperCase(),txt:p&&z.q?tSg(tNet(TK.side,z.q,ref,p)):'',col:n+1,drag:1,ghost:!p,fit:1};if(dn)l.max=ref-mm;else l.min=ref+mm;O.push(l)})}}
+  this.send({cmd:'lines',lines:O})},
+ soon(){if(this.t)return;this.t=setTimeout(()=>{this.t=0;if(V=='trade')this.lines()},300)},
+ full(){const a=TSY(TSEL);if(!a)return;this.send({cmd:'init',dc:a.dc,daily:TIL=='1D',type:ptS().ct||'candle'});this.send({cmd:'setData',bars:MDS.bars[TSEL+'|'+TIL]||[],empty:L('Cargando datos…','Loading data…')});this.lines();this.status()},
+ status(){const a=TSY(TSEL);this.send({cmd:'status',text:a?TIL+' · '+tStatusTxt((MDS.st[TSEL]||{}).k,a):''})}};
 function tStatusTxt(k,a){if(k!='nokey'&&a&&!mktOpen(a,Date.now()))return L('mercado cerrado','market closed');return{live:L('en vivo','live'),poll:L('cada 20 s','every 20 s'),wait:L('conectando…','connecting…'),off:L('reconectando…','reconnecting…'),nokey:L('sin conexión a Twelve Data','Twelve Data not connected'),busy:L('límite de consultas, reintentando','rate limit, retrying'),err:L('sin datos, reintentando','no data, retrying')}[k]||L('cargando…','loading…')}
 window.addEventListener('message',e=>{const f=document.getElementById('tcf');if(!f||e.source!==f.contentWindow||e.origin!==location.origin)return;const d=e.data;if(!d||d.fios!=='tc')return;
- if(d.ev=='ready'){TC.ready=true;TC.full()}
- else if(d.ev=='tap'&&Number.isFinite(d.price)){const a=TSY(TSEL),v=+d.price.toFixed(a?a.dc:2),fld=TK.ty=='mkt'&&TLF=='px'?'sl':TLF;TK[fld]=String(v);const el=document.getElementById('tk-'+fld);if(el){el.value=TK[fld];el.focus()}toast((fld=='px'?L('Precio de la orden','Order price'):fld.toUpperCase())+': '+fmtP(TSEL,v))}});
+ if(d.ev=='ready'){TC.f=f;TC.ready=true;TC.full();return}
+ const id=String(d.id||'').split(':'),x=id[0]=='d'?null:ptS().o.find(z=>z.id==+id[0]),k=id[1];
+ if(d.ev=='drag'&&Number.isFinite(d.price))tDrag(x,k=='e'?'px':k,d.price,d.end);
+ else if(d.ev=='dragCancel'){tInfo('');if(x)TED=null;tPaint()}
+ else if(d.ev=='tapLine'&&x){if(k=='e'){TFO=x.id;TC.lines()}else if(!TED)tEdit(x.id)}
+ else if(d.ev=='x'){if(id[0]=='d')tOpen(0);else if(x)x.st=='open'?tCloseNow(x.id):tCancel(x.id)}});
+/* Arrastre de una línea desde la gráfica */
+function tDrag(x,k,p,end){const a=TSY(TSEL);if(!['px','sl','tp'].includes(k))return;let side,ref,q;
+ if(x){if(k=='px'&&x.st=='open')return;TED={id:x.id,k,v:p};side=x.side;ref=k=='px'?p:x.st=='open'?x.ep:x.px;q=x.st=='open'?x.q:x.m/ptK()/ref}
+ else{if(!TKO)return;TK[k]=tFix(a,p);const z=tSize();side=TK.side;ref=z.ref;q=z.q;const el=document.getElementById('tk-'+k);if(el)el.value=TK[k]}
+ if(k=='px')tInfo(L('Precio de la orden','Order price')+' <b>'+fmtP(a.s,p)+'</b> · '+L('a ','')+tDist(a,p-ptPx(TSEL))+L(' del precio actual',' from the current price'));
+ else{const n=tNet(side,q,ref,p),base=x?x.m:q*ref*ptK();tInfo((k=='sl'?'Stop Loss':'Take Profit')+' <b>'+fmtP(a.s,p)+'</b> · '+tDist(a,p-ref)+(q>0?'<br><b class="'+(n>=0?'pos':'neg')+'">'+tSg(n)+' ('+(n>=0?'+':'')+(n/base*100).toFixed(2)+'%)</b> '+L('de lo invertido','of the amount invested'):''))}
+ if(end){tInfo('');if(x)tPaint();else{tPaint()}}else{tCalc();TC.soon()}}
+function tInfo(h){const e=document.getElementById('tinfo');if(e){e.innerHTML=h;e.style.display=h?'block':'none'}}
+/* Confirmar o deshacer un cambio hecho con el dedo sobre una orden existente */
+function tEdOk(){const d=TED,x=d&&ptS().o.find(z=>z.id==d.id);if(!x){TED=null;return tPaint()}
+ if(d.k=='px'){if(x.st!='pend'){TED=null;tPaint();return toast(L('La orden ya se ejecutó.','The order already filled.'))}const c=ptPx(x.s),low=(x.ty=='lmt')==ptLong(x);if(Number.isFinite(c)&&(low?d.v>=c:d.v<=c)){return toast(L('El precio ya pasó ese nivel. Muévelo otra vez.','The price already crossed that level. Move it again.'))}x.px=d.v;x.q=x.m/ptK()/d.v}
+ else{const b=tBad(x,d.k=='sl'?d.v:0,d.k=='tp'?d.v:0);if(b)return toast(b);x[d.k]=d.v}
+ TED=null;save();tPaint();toast(L('Cambio guardado','Change saved'))}
+function tEdNo(){TED=null;tPaint()}
+function tBad(x,sl,tp){const ref=x.st=='open'?(ptPx(x.s)||x.ep):x.px,lg=ptLong(x);
+ if(sl&&(lg?sl>=ref:sl<=ref))return lg?L('El SL debe quedar por debajo de ','SL must be below ')+fmtP(x.s,ref):L('El SL debe quedar por encima de ','SL must be above ')+fmtP(x.s,ref);
+ if(tp&&(lg?tp<=ref:tp>=ref))return lg?L('El TP debe quedar por encima de ','TP must be above ')+fmtP(x.s,ref):L('El TP debe quedar por debajo de ','TP must be below ')+fmtP(x.s,ref);return ''}
 let TLOAD='',TUNSUB=null;
 /* Se llama después de cada render(): arranca/para los datos en vivo según la pantalla */
-function tradeAfter(){if((V!='trade'&&V!='inv')||document.hidden){if(MDS.active)MDS.stop();TC.ready=false;TLOAD='';tradeAfter.ct=0;return}
- if(V=='inv'){TC.ready=false;TLOAD='';if(typeof invAfter=='function')invAfter();tCatch();return}
- TC.ready=false;/* el iframe se vuelve a crear con cada render: esperará su 'ready' */
- MDS.start({s:TSEL,i:TIL},ptOpenSyms());
- const key=TSEL+'|'+TIL;if(TLOAD!==key){TLOAD=key;const s=TSEL,i=TIL;
-  MDS.history(s,i,{n:500}).then(b=>{const arr=MDS.bars[s+'|'+i]=b;if(TSEL==s&&TIL==i){TC.send({cmd:'setData',bars:arr});TC.lines()}
-   const l=b[b.length-1];if(l&&!MDS.last[s])MDS.last[s]={price:l.close,time:Math.floor(Date.now()/1000)-150};tLive()})
-  .catch(e=>{TLOAD='';const msg=String(e&&e.message||e);if(msg=='no_key')MDS.setSt(s,'nokey');else MDS.setSt(s,'err');TC.status();setTimeout(()=>{if(V=='trade'&&TSEL==s&&TIL==i&&!MDS.bars[s+'|'+i])tradeAfter()},msg=='no_key'?6e4:8000)})}
+function tradeAfter(){if((V!='trade'&&V!='inv')||document.hidden){if(MDS.active)MDS.stop();if(V!='trade'){TC.ready=false;TC.f=null}TLOAD='';tradeAfter.ct=0;return}
+ if(V=='inv'){TC.ready=false;TC.f=null;TLOAD='';if(typeof invAfter=='function')invAfter();tCatch();return}
+ const f=document.getElementById('tcf');if(f!==TC.f){TC.f=f;TC.ready=false}/* iframe nuevo: esperará su 'ready' */
+ MDS.start({s:TSEL,i:TIL},ptOpenSyms(),TSY(TSEL).src=='bn'?[TSEL]:[]);
+ const key=TSEL+'|'+TIL;if(TLOAD!==key){TLOAD=key;const s=TSEL,i=TIL;TC.full();
+  MDS.history(s,i,{n:500}).then(b=>{const arr=MDS.bars[s+'|'+i]=b;const l=b[b.length-1];if(l&&!MDS.last[s])MDS.last[s]={price:l.close,time:Math.min(l.time,Math.floor(Date.now()/1000)-200)};
+   if(V=='trade'&&TSEL==s&&TIL==i){TC.send({cmd:'setData',bars:arr});TC.lines()}tLive()})
+  .catch(e=>{if(TLOAD==key)TLOAD='';const msg=String(e&&e.message||e);MDS.setSt(s,msg=='no_key'?'nokey':'err');TC.status();if(V=='trade'&&TSEL==s&&TIL==i){TC.send({cmd:'setData',bars:[],empty:msg=='no_key'?L('Sin conexión a Twelve Data','Twelve Data not connected'):L('Sin datos por ahora. Reintentando…','No data for now. Retrying…')});if(!TKO)tPaint()}setTimeout(()=>{if(V=='trade'&&TSEL==s&&TIL==i&&!TLOAD)tradeAfter()},msg=='no_key'?6e4:8000)})}
  if(!TUNSUB)TUNSUB=MDS.on(ev=>{if(V!='trade')return;
   if(ev.k=='bar'&&ev.s==TSEL&&ev.i==TIL)TC.send({cmd:'update',bar:ev.bar});
-  if(ev.k=='tick'||ev.k=='status')tLive();if(ev.k=='status'&&ev.s==TSEL){TC.status();if(ev.st=='nokey'&&!document.querySelector('.sh'))render()}});
+  if(ev.k=='mig')tPaint();
+  if((ev.k=='tick'||ev.k=='quote')&&ev.s==TSEL){tLive();TC.soon()}if(ev.k=='status'){tLive();if(ev.s==TSEL)TC.status()}});
  tCatch();tLive()}
 /* La puesta al día se hace al entrar o volver a la app, no en cada redibujo */
 function tCatch(){if(tradeAfter.cu||Date.now()-(tradeAfter.ct||0)<18e4)return;tradeAfter.cu=1;tradeAfter.ct=Date.now();ptCatchUp().finally(()=>{tradeAfter.cu=0})}
 document.addEventListener('visibilitychange',()=>{if(typeof V!='undefined'&&(V=='trade'||V=='inv')){if(document.hidden)MDS.stop();else{TLOAD='';tradeAfter.ct=0;tradeAfter()}}});
-/* Actualiza solo los números en pantalla (sin volver a dibujar todo) */
-function tLive(){const a=TSY(TSEL),p=ptPx(TSEL),e=document.getElementById('tpx');if(e)e.textContent=Number.isFinite(p)?fmtP(TSEL,p):'—';
- const st=document.getElementById('tst');if(st)st.textContent=tStatusTxt((MDS.st[TSEL]||{}).k,a);
- ptS().o.forEach(x=>{const el=document.getElementById('tpl-'+x.id);if(!el)return;const v=ptPnlUSD(x,ptPx(x.s))*ptK();el.textContent=x.st=='open'?(v>=0?'+':'')+m(v):L('pendiente','pending');el.className='sm '+(x.st!='open'?'mu':v>=0?'pos':'neg')});
- const f=ptFloating(),tf=document.getElementById('tflt');if(tf){tf.textContent=(f>=0?'+':'')+m(f);tf.className=f>=0?'pos':'neg'}
- const est=document.getElementById('tk-est');if(est)est.textContent=tEst()}
-function tEst(){const a=TSY(TSEL),amt=+TK.a,ref=TK.ty=='mkt'?ptPx(TSEL):+TK.px;if(!(amt>0)||!(ref>0))return'';const q=amt/ptK()/ref;return '≈ '+q.toLocaleString('en-US',{maximumFractionDigits:q<1?6:q<100?4:2})+' '+(a.src=='bn'?a.lb.split('/')[0]:a.lb)+L(' · comisión ',' · fee ')+m(amt*PT_FEE)}
-function tSet(k,v){TK[k]=v;if(k=='a'||k=='px')tLive()}
-function tPick(s){if(!TSY(s))return;TSEL=s;TCAT=TSY(s).cat;TK.px='';TK.sl='';TK.tp='';render()}
-function tGo(){const P={t:'pt',s:TSEL,side:TK.side,ty:TK.ty,a:+TK.a||0,px:+TK.px||0,sl:+TK.sl||0,tp:+TK.tp||0},B=dry([P]);if(B){toast(B.msg);return}
- authz([P],o=>{toast(o.map(r=>r.msg).join(' · '));if(o.every(r=>r.ok)){TK.a='';TK.px='';TK.sl='';TK.tp=''}render()})}
-function tCancel(id){const x=ptS().o.find(z=>z.id==id);if(!x)return;ptClose(x,0,'cancel');save();render();toast(L('Orden cancelada','Order cancelled'))}
+/* Actualiza solo los números en pantalla (sin volver a dibujar) */
+const tTxt=(id,t,c)=>{const e=document.getElementById(id);if(e){if(e.textContent!=t)e.textContent=t;if(c!==undefined)e.className=c}};
+function tLive(){if(V!='trade')return;const a=TSY(TSEL),p=ptPx(TSEL);tTxt('tpb',fmtP(TSEL,p));tTxt('tps',fmtP(TSEL,p));tTxt('tst',tStatusTxt((MDS.st[TSEL]||{}).k,a));tTxt('teq',M(invTotal()));
+ const it=ptS().o.filter(x=>x.s==TSEL&&x.st=='open'),f=it.reduce((t,x)=>t+ptPnlUSD(x,p)*ptK(),0);tTxt('tflt',tSg(f),f>=0?'pos':'neg');tCalc()}
+function tCalc(){if(!TKO)return;const a=TSY(TSEL),z=tSize(),lg=TK.side=='buy',sl=+TK.sl,tp=+TK.tp,ref=z.ref,has=z.a>0;
+ tTxt('tk-vol',has?m(z.a)+' ≈ '+z.q.toLocaleString('en-US',{maximumFractionDigits:z.q<1?6:z.q<100?4:2})+' '+tUnit(a)+' · '+(z.q/tLot(a)).toLocaleString('en-US',{maximumFractionDigits:5})+' '+L('lotes','lots'):L('Elige cuánto invertir','Choose how much to invest'));
+ const R=invTotal()*(+TK.rp||0)/100;tTxt('tk-rk',!sl?L('Pon un Stop Loss para calcular el volumen.','Set a Stop Loss to calculate the volume.'):z.cap?L('Tu saldo no alcanza para arriesgar ','Your balance is not enough to risk ')+m(R)+L('; usamos todo lo disponible.','; using everything available.'):L('Pérdida máxima: ','Maximum loss: ')+m(R));
+ const inf=(v,good)=>{if(!v||!(ref>0))return'';const w=(good==lg)?v>ref:v<ref;return !w?L('Está del lado equivocado del precio','It is on the wrong side of the price'):tDist(a,v-ref)+(has?' · '+tSg(tNet(TK.side,z.q,ref,v)):'')};
+ tTxt('tk-sli',inf(sl,false));tTxt('tk-tpi',inf(tp,true));
+ const fee=z.a*PT_FEE,okSl=sl&&(lg?sl<ref:sl>ref);tTxt('tk-m',has?m(z.a):'—');tTxt('tk-f',has?'≈ '+m(fee*2):'—');tTxt('tk-x',!has?'—':okSl?m(Math.abs(tNet(TK.side,z.q,ref,sl))):L('hasta ','up to ')+m(z.a+fee));
+ const r=document.getElementById('tk-sr'),mx=tMaxA();if(r&&document.activeElement!==r)r.value=mx?Math.min(100,z.a/mx*100):0;
+ tTxt('tk-go',(lg?L('Confirmar compra','Confirm buy'):L('Confirmar venta','Confirm sell'))+(has?' · '+m(z.a):''));
+ tTxt('tk-gp',a.lb+' @ '+fmtP(TSEL,ref))}
+/* ----- Acciones del ticket ----- */
+function tSet(k,v){TK[k]=v;tCalc();TC.soon()}
+function tOpen(side){if(!side){TKO=0;tPaint();return}
+ const p=ptPx(TSEL);if(!Number.isFinite(p))return toast(L('Aún no hay precio para este activo.','No price for this asset yet.'));
+ const pt=ptS();if(pt.o1&&pt.oa>0&&!TKO){const amt=Math.min(pt.oa,tMaxA()),r=run('pt',{s:TSEL,side,ty:'mkt',a:amt});toast(r.ok?ptSideN({side})+' '+TSY(TSEL).lb+' · '+m(amt):r.msg);if(r.ok)TFO=pt.n;render();return}
+ if(TROT){TROT=0}TKO=1;TED=null;if(TK.side!=side){TK.side=side;TK.sl='';TK.tp=''}if(TK.ty!='mkt')tDefPx();tPaint();TC.lines()}
+/* Precio inicial de una orden pendiente: a 0.5% del precio, del lado correcto */
+function tDefPx(){const a=TSY(TSEL),p=ptPx(TSEL),low=(TK.ty=='lmt')==(TK.side=='buy');TK.px=Number.isFinite(p)?tFix(a,p*(low?.995:1.005)):''}
+function tTy(t){if(TK.ty==t)return;TK.ty=t;TK.sl='';TK.tp='';if(t!='mkt')tDefPx();tPaint()}
+function tTog(k){const a=TSY(TSEL),ref=tRef(),lg=TK.side=='buy';if(TK[k]){TK[k]='';if(k=='sl')TK.rk=0}else if(ref>0){const s=+TK.sl,d=k=='tp'&&s?Math.abs(ref-s)*2:ref*.01;TK[k]=tFix(a,ref+((k=='tp')==lg?d:-d))}tPaint()}
+function tRisk(){TK.rk=TK.rk?0:1;if(TK.rk&&!TK.sl)tTog('sl');else tPaint()}
+function tRR(n){const a=TSY(TSEL),ref=tRef(),s=+TK.sl;if(!s)return toast(L('Primero pon el Stop Loss.','Set the Stop Loss first.'));TK.tp=tFix(a,ref+(TK.side=='buy'?1:-1)*Math.abs(ref-s)*n);tPaint()}
+function tStep(k,d){const a=TSY(TSEL),ref=tRef();let v=+TK[k]||0;
+ if(k=='a'){const s=v+d>=1000?100:v+d>=100?10:1;v=Math.max(0,Math.min(tMaxA(),v+d*s));TK.a=String(+v.toFixed(2))}
+ else if(k=='l'){const s=a.cat=='st'||a.cat=='ix'?1:a.src=='bn'?(ref>1000?.001:1):.01;TK.l=String(+Math.max(0,v+d*s).toFixed(5))}
+ else if(k=='rp')TK.rp=String(Math.max(.5,Math.min(100,v+d*.5)));
+ else TK[k]=tFix(a,Math.max(tMin(a),(v||ref)+d*Math.max(tMin(a),ref*.0005)));
+ const e=document.getElementById('tk-'+k);if(e)e.value=TK[k];tCalc();TC.soon()}
+function tSlide(v){const a=tMaxA()*v/100,r=tRef();TK.a=String(Math.floor(a*100)/100);if(TK.u=='l'&&r>0)TK.l=String(+(a/ptK()/r/tLot(TSY(TSEL))).toFixed(5));const e=document.getElementById('tk-'+TK.u);if(e)e.value=TK[TK.u];tCalc();TC.soon()}
+function tUn(u){if(TK.u==u)return;const z=tSize();TK.u=u;if(z.a){TK.a=String(z.a);TK.l=String(+(z.q/tLot(TSY(TSEL))).toFixed(5))}tPaint()}
+function tGo(){const z=tSize(),P={t:'pt',s:TSEL,side:TK.side,ty:TK.ty,a:z.a,px:+TK.px||0,sl:+TK.sl||0,tp:+TK.tp||0},B=dry([P]);if(B){toast(B.msg);return}
+ const done=o=>{toast(o.map(r=>r.msg).join(' · '));if(o.every(r=>r.ok)){const pt=ptS();pt.oa=z.a;TFO=pt.n;TKO=0;TK.a='';TK.l='';TK.px='';TK.sl='';TK.tp='';TK.rk=0;TK.ty='mkt'}render()};
+ if(ptS().o1&&TK.ty=='mkt')done([run('pt',P)]);else authz([P],done)}
+function tCancel(id){const x=ptS().o.find(z=>z.id==id);if(!x||!confirm(L('¿Cancelar la orden pendiente #','Cancel pending order #')+id+'?'))return;if(!ptS().o.includes(x)||x.st!='pend')return;ptClose(x,0,'cancel');TED=null;save();render();toast(L('Orden cancelada','Order cancelled'))}
 function tCloseNow(id){const x=ptS().o.find(z=>z.id==id);if(!x)return;const p=ptPrice(x.s),a=TSY(x.s);
- if(!Number.isFinite(p))return toast(L('Sin precio en vivo para cerrar. Espera a que conecte.','No live price to close. Wait for the connection.'));
  if(a&&!mktOpen(a,Date.now()))return toast(L('El mercado está cerrado.','The market is closed.'));
- if(!confirm(L('¿Cerrar la operación #','Close position #')+id+L(' a ',' at ')+fmtP(x.s,p)+'?'))return;ptClose(x,p,'man');save();render();toast(L('Operación cerrada','Position closed'))}
+ if(!Number.isFinite(p))return toast(L('Sin precio en vivo para cerrar. Espera a que conecte.','No live price to close. Wait for the connection.'));
+ if(!confirm(L('¿Cerrar la operación #','Close position #')+id+L(' a ',' at ')+fmtP(x.s,p)+'?'))return;ptClose(x,p,'man');TED=null;save();render();toast(L('Operación cerrada','Position closed'))}
 function tEdit(id){const x=ptS().o.find(z=>z.id==id);if(!x)return;const a=TSY(x.s);
- sheetHtml(L('SL y TP · #','SL and TP · #')+id,'<p class="mu sm" style="margin:4px 0 10px">'+ptSideN(x)+' '+a.lb+' · '+(x.st=='open'?L('entrada ','entry ')+fmtP(x.s,x.ep):ptTyN(x)+' '+fmtP(x.s,x.px))+L(' · precio actual ',' · current price ')+fmtP(x.s,ptPx(x.s))+'</p><label>Stop Loss</label><input id="te-sl" type="number" inputmode="decimal" step="any" value="'+(x.sl||'')+'" placeholder="'+L('Opcional','Optional')+'"><label>Take Profit</label><input id="te-tp" type="number" inputmode="decimal" step="any" value="'+(x.tp||'')+'" placeholder="'+L('Opcional','Optional')+'"><button class="btn" onclick="tEditSave('+id+')">'+L('Guardar','Save')+'</button>')}
-function tEditSave(id){const x=ptS().o.find(z=>z.id==id);if(!x)return;const sl=+(($('#te-sl')||{}).value)||0,tp=+(($('#te-tp')||{}).value)||0,ref=x.st=='open'?(ptPx(x.s)||x.ep):x.px,lg=ptLong(x);
- if(sl&&(lg?sl>=ref:sl<=ref))return toast(lg?L('El SL debe quedar por debajo de ','SL must be below ')+fmtP(x.s,ref):L('El SL debe quedar por encima de ','SL must be above ')+fmtP(x.s,ref));
- if(tp&&(lg?tp<=ref:tp>=ref))return toast(lg?L('El TP debe quedar por encima de ','TP must be above ')+fmtP(x.s,ref):L('El TP debe quedar por debajo de ','TP must be below ')+fmtP(x.s,ref));
- x.sl=sl;x.tp=tp;save();document.querySelectorAll('.sh').forEach(z=>z.remove());render();toast(L('SL y TP actualizados','SL and TP updated'))}
-function tradeScr(){const a=TSY(TSEL)||TSYM[0],pt=ptS(),k=ptK(),p=ptPx(a.s),cats=[['cr','Cripto'],['fx',L('Divisas','Forex')],['cm',L('Oro','Gold')],['st',L('Acciones','Stocks')],['ix',L('Índices','Indices')]];
- const inp=(id,ph)=>'<input id="tk-'+id+'" type="number" inputmode="decimal" step="any" min="0" value="'+escH(TK[id])+'" placeholder="'+ph+'" onfocus="TLF=\''+id+'\'" oninput="tSet(\''+id+'\',this.value)">';
- const act=pt.o,open=act.filter(x=>x.st=='open'),pend=act.filter(x=>x.st=='pend'),used=pt.o.reduce((t,x)=>t+x.m,0);
- const row=x=>{const b=TSY(x.s)||{lb:x.s};return '<div class="card"><div class="row"><span><b>'+b.lb+'</b> <span class="badge" style="'+(ptLong(x)?'':'background:#3a0d18;color:#ff9aa8')+'">'+ptSideN(x)+'</span> <span class="mu sm">#'+x.id+'</span></span><b id="tpl-'+x.id+'" class="sm mu">—</b></div>'+
-  '<div class="mu sm" style="margin-top:4px">'+(x.st=='open'?L('Entrada ','Entry ')+fmtP(x.s,x.ep):ptTyN(x)+' '+fmtP(x.s,x.px))+' · '+m(x.m)+(x.sl?' · SL '+fmtP(x.s,x.sl):'')+(x.tp?' · TP '+fmtP(x.s,x.tp):'')+'</div>'+
-  '<div class="row" style="gap:8px;margin-top:8px">'+(x.s!=TSEL?'<button class="btn s" style="margin:0;padding:8px" onclick="tPick(\''+x.s+'\')">'+L('Ver','View')+'</button>':'')+'<button class="btn s" style="margin:0;padding:8px" onclick="tEdit('+x.id+')">SL/TP</button>'+(x.st=='open'?'<button class="btn s" style="margin:0;padding:8px" onclick="tCloseNow('+x.id+')">'+L('Cerrar','Close')+'</button>':'<button class="btn s" style="margin:0;padding:8px" onclick="tCancel('+x.id+')">'+L('Cancelar','Cancel')+'</button>')+'</div></div>'};
- const why={tp:'TP',sl:'SL',man:L('Manual','Manual'),so:L('Sin margen','Stop-out'),cancel:L('Cancelada','Cancelled')};
- return hd(L('Trading en vivo','Live trading'),L('Precios reales · dinero de práctica','Real prices · practice money'))+
- '<div class="pill">'+cats.map(c=>'<button class="'+(TCAT==c[0]?'on':'')+'" onclick="TCAT=\''+c[0]+'\';tPick(TSYM.find(z=>z.cat==\''+c[0]+'\').s)">'+c[1]+'</button>').join('')+'</div>'+
- '<div class="pill" style="margin-top:-4px">'+TSYM.filter(z=>z.cat==TCAT).map(z=>'<button class="'+(TSEL==z.s?'on':'')+'" onclick="tPick(\''+z.s+'\')">'+z.lb+'</button>').join('')+'</div>'+
- '<div class="card" style="padding:12px 14px"><div class="row"><span><b>'+a.lb+'</b> <span class="mu sm">'+TSN(a)+'</span></span><span class="sm mu" id="tst">'+tStatusTxt((MDS.st[a.s]||{}).k,a)+'</span></div><div class="big" style="font-size:26px" id="tpx">'+fmtP(a.s,p)+'</div>'+
- '<div class="pill" style="margin:8px 0 8px">'+TINT.map(x=>'<button class="'+(TIL==x[0]?'on':'')+'" onclick="TIL=\''+x[0]+'\';render()">'+x[0]+'</button>').join('')+'</div>'+
- '<div style="position:relative;height:330px;margin:0 -8px;border-radius:12px;overflow:hidden;border:1px solid var(--bd)"><iframe id="tcf" src="chart.html?v=1" title="'+L('Gráfica de ','Chart of ')+a.lb+'" style="position:absolute;inset:0;width:100%;height:100%;border:0;background:#050a1c"></iframe></div>'+
- '<div class="mu sm" style="margin-top:6px">'+L('Toca la gráfica para poner el precio en el campo que estés llenando.','Tap the chart to set the price in the field you are filling.')+'</div></div>'+
- ((MDS.st[a.s]||{}).k=='nokey'?'<div class="card" style="border-color:var(--wa)">'+L('Divisas, oro, acciones e índices se activan cuando el administrador conecte Twelve Data. Cripto ya funciona en vivo.','Forex, gold, stocks and indices turn on once the admin connects Twelve Data. Crypto already works live.')+'</div>':'')+
- '<div class="card"><div class="pill" style="margin:0 0 10px">'+[['buy',L('Comprar','Buy')],['sell',L('Vender','Sell')]].map(x=>'<button class="'+(TK.side==x[0]?'on':'')+'" style="'+(TK.side==x[0]&&x[0]=='sell'?'background:#ff5a6e;border-color:#ff5a6e':'')+'" onclick="TK.side=\''+x[0]+'\';render()">'+x[1]+'</button>').join('')+'</div>'+
- '<div class="pill" style="margin:0 0 6px">'+[['mkt',L('Mercado','Market')],['lmt',L('Límite','Limit')],['stp','Stop']].map(x=>'<button class="'+(TK.ty==x[0]?'on':'')+'" onclick="TK.ty=\''+x[0]+'\';render()">'+x[1]+'</button>').join('')+'</div>'+
- (TK.ty!='mkt'?'<label>'+L('Precio de la orden','Order price')+'</label>'+inp('px',fmtP(a.s,p).replace(/,/g,'')):'')+
- '<label>'+L('Monto','Amount')+' ('+S.cur+')</label>'+inp('a','0.00')+'<div class="mu sm" id="tk-est">'+tEst()+'</div>'+
- '<div class="row" style="gap:10px"><span style="flex:1"><label>Stop Loss</label>'+inp('sl',L('Opcional','Optional'))+'</span><span style="flex:1"><label>Take Profit</label>'+inp('tp',L('Opcional','Optional'))+'</span></div>'+
- '<button class="btn" style="'+(TK.side=='sell'?'background:#ff5a6e':'')+'" onclick="tGo()">'+(TK.side=='buy'?L('Comprar ','Buy '):L('Vender ','Sell '))+a.lb+'</button>'+
- '<div class="row mu sm" style="margin-top:8px"><span>'+L('Efectivo para invertir: ','Cash to invest: ')+m(S.inv)+'</span><span>'+L('En uso: ','In use: ')+m(used)+'</span></div>'+
- '<div class="row sm" style="margin-top:4px"><span class="mu">'+L('Ganancia/pérdida flotante','Floating P/L')+'</span><b id="tflt">'+m(0)+'</b></div></div>'+
- (open.length?'<h2>'+L('Operaciones abiertas','Open positions')+'</h2>'+open.map(row).join(''):'')+
- (pend.length?'<h2>'+L('Órdenes pendientes','Pending orders')+'</h2>'+pend.map(row).join(''):'')+
- (pt.h.length?'<h2>'+L('Historial','History')+'</h2>'+pt.h.slice(0,10).map(h=>{const b=TSY(h.s)||{lb:h.s};return '<div class="card row sm"><span><b>'+b.lb+'</b> '+(h.side=='buy'?L('Compra','Buy'):L('Venta','Sell'))+' · '+(why[h.why]||h.why)+(h.cp?'<br><span class="mu">'+fmtP(h.s,h.ep)+' → '+fmtP(h.s,h.cp)+'</span>':'')+'</span><b class="'+(h.pnl>=0?'pos':'neg')+'">'+(h.why=='cancel'?'—':(h.pnl>=0?'+':'')+m(h.pnl))+'</b></div>'}).join(''):'')+
- '<p class="mu sm">'+L('Práctica con dinero simulado y precios reales (cripto: Binance, en vivo; divisas, oro, acciones e índices: Twelve Data, cada 20 s). Las órdenes se revisan mientras esta pantalla está abierta y se ponen al día al volver. Comisión simulada 0.1% al abrir y al cerrar. No es asesoría financiera. Gráficas: TradingView Lightweight Charts.','Practice with simulated money and real prices (crypto: Binance, live; forex, gold, stocks and indices: Twelve Data, every 20 s). Orders are checked while this screen is open and catch up when you come back. Simulated 0.1% fee on open and close. Not financial advice. Charts: TradingView Lightweight Charts.')+'</p>'}
+ sheetHtml(L('SL y TP · #','SL and TP · #')+id,'<p class="mu sm" style="margin:4px 0 10px">'+ptSideN(x)+' '+a.lb+' · '+(x.st=='open'?L('entrada ','entry ')+fmtP(x.s,x.ep):ptTyN(x)+' '+fmtP(x.s,x.px))+L(' · precio actual ',' · current price ')+fmtP(x.s,ptPx(x.s))+'</p><label>Stop Loss</label><input id="te-sl" type="number" inputmode="decimal" step="any" value="'+(x.sl||'')+'" placeholder="'+L('Vacío = sin Stop Loss','Empty = no Stop Loss')+'"><label>Take Profit</label><input id="te-tp" type="number" inputmode="decimal" step="any" value="'+(x.tp||'')+'" placeholder="'+L('Vacío = sin Take Profit','Empty = no Take Profit')+'"><button class="btn" onclick="tEditSave('+id+')">'+L('Guardar','Save')+'</button>')}
+function tEditSave(id){const x=ptS().o.find(z=>z.id==id);if(!x)return;const sl=+(($('#te-sl')||{}).value)||0,tp=+(($('#te-tp')||{}).value)||0,b=tBad(x,sl,tp);if(b)return toast(b);
+ x.sl=sl;x.tp=tp;TED=null;save();document.querySelectorAll('.sh').forEach(z=>z.remove());render();toast(L('SL y TP actualizados','SL and TP updated'))}
+/* ----- Barra superior ----- */
+function tPick(s){if(!TSY(s))return;document.querySelectorAll('.sh').forEach(z=>z.remove());if(s!=TSEL){TSEL=s;TCAT=TSY(s).cat;TK.px='';TK.sl='';TK.tp='';TK.l='';TK.rk=0;TK.ty='mkt';TKO=0;TED=null}render()}
+function tTf(i){TIL=i;ptS().tf=i;render()}
+function tType(){const pt=ptS();pt.ct=TCT[(TCT.indexOf(pt.ct||'candle')+1)%TCT.length];save();TC.send({cmd:'type',type:pt.ct});tPaint();toast({candle:L('Velas','Candles'),bar:L('Barras','Bars'),line:L('Línea','Line'),area:L('Área','Area')}[pt.ct])}
+function tRot(){TROT=TROT?0:1;if(TROT)TKO=0;tPaint()}
+const tRowsS=q=>{const n=x=>x.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();return TSYM.filter(a=>n(a.lb+' '+[].concat(a.n).join(' ')).includes(n(q.trim()))).map(a=>'<button class="card row" onclick="tPick(\''+a.s+'\')"><span class="row" style="justify-content:flex-start">'+iGl(a.s)+'<span><b>'+a.lb+'</b><br><span class="mu sm">'+TSN(a)+'</span></span></span><b>'+fmtP(a.s,ptPx(a.s))+'</b></button>').join('')};
+function tSyms(){sheetHtml(L('Elegir activo','Choose asset'),'<input type="search" placeholder="'+L('Buscar…','Search…')+'" oninput="document.getElementById(\'tsl\').innerHTML=tRowsS(this.value)"><div id="tsl">'+tRowsS('')+'</div>')}
+function tMenu(){const pt=ptS();sheetHtml(L('Opciones','Options'),'<div class="card"><div class="row"><b>'+L('Modo "Un toque"','"One tap" mode')+'</b><button class="tsw '+(pt.o1?'on':'')+'" role="switch" aria-checked="'+!!pt.o1+'" aria-label="'+L('Modo Un toque','One tap mode')+'" onclick="tOne()"><i></i></button></div><p class="mu sm" style="margin-top:8px">'+L('Al tocar Compra o Venta se abre la operación al instante, sin confirmación ni código y sin Stop Loss, con el último monto que usaste','Tapping Buy or Sell opens the position instantly, without confirmation, code or Stop Loss, using your last amount')+(pt.oa?' ('+m(pt.oa)+')':'')+'.</p></div><button class="btn s" onclick="document.querySelectorAll(\'.sh\').forEach(z=>z.remove());IT=\'cta\';go(\'inv\')">'+L('Ver mis órdenes','See my orders')+'</button>'+(BET.ok?'<button class="btn s" onclick="document.querySelectorAll(\'.sh\').forEach(z=>z.remove());bugSheet()">'+L('Reportar un problema','Report a problem')+'</button>':'')+'<p class="mu sm" style="margin-top:12px">'+L('Práctica con dinero simulado y precios reales (cripto: Binance; lo demás: Twelve Data). Las órdenes se revisan mientras estás en Inversiones y se ponen al día al volver. Comisión simulada 0.1% al abrir y al cerrar. No es asesoría financiera. Gráficas: TradingView Lightweight Charts.','Practice with simulated money and real prices (crypto: Binance; the rest: Twelve Data). Orders are checked while you are in Investments and catch up when you come back. Simulated 0.1% fee on open and close. Not financial advice. Charts: TradingView Lightweight Charts.')+'</p>')}
+function tOne(){const pt=ptS();if(!pt.o1&&!confirm(L('Con "Un toque", un toque accidental abre una operación. ¿Activarlo?','With "One tap", an accidental tap opens a position. Turn it on?')))return;pt.o1=pt.o1?0:1;save();tMenu();tPaint()}
+/* Botón atrás del teléfono: primero cierra el ticket o la vista horizontal */
+function tBack(){if(TED){tEdNo();return true}if(TKO){tOpen(0);return true}if(TROT){tRot();return true}return false}
+/* ----- Dibujo ----- */
+function tradeScr(){const pt=ptS();if(TINT.some(x=>x[0]==pt.tf))TIL=pt.tf;TKO=0;TED=null;TROT=0;setTimeout(tPaint,0);
+ return '<div class="tf" id="tf"><div id="tf-h"></div><div class="tf-c"><iframe id="tcf" src="chart.html?v=2" title="'+L('Gráfica de precios','Price chart')+'"></iframe><div id="tinfo"></div></div><div id="tf-b"></div></div>'}
+/* Redibuja barra y panel sin tocar la gráfica (así no se recarga ni pierde el zoom) */
+function tPaint(){const R=document.getElementById('tf'),H=document.getElementById('tf-h'),B=document.getElementById('tf-b');if(!R||!H||!B)return;const a=TSY(TSEL),pt=ptS();
+ R.className='tf'+(TROT&&innerHeight>innerWidth?' rot':'')+(TKO?' tk':'');
+ H.innerHTML=tr('<div class="tf-1"><button class="tf-i" aria-label="'+L('Volver','Back')+'" onclick="goBack()">{i:back}</button><button class="tf-s" onclick="tSyms()">'+iGl(a.s)+'<span><b>'+a.lb+' ▾</b><span class="mu sm" id="tst"></span></span></button><button class="tf-e" onclick="tMenu()"><span class="mu sm">'+L('Práctica','Practice')+(pt.o1?' ⚡':'')+'</span><b id="teq"></b></button></div>'+
+  '<div class="tf-2"><div class="tf-p">'+TINT.map(x=>'<button class="'+(TIL==x[0]?'on':'')+'" onclick="tTf(\''+x[0]+'\')">'+x[0]+'</button>').join('')+'</div><button class="tf-i" aria-label="'+L('Tipo de gráfica','Chart type')+'" onclick="tType()">{i:'+({line:'trend',area:'trend',bar:'bars'}[pt.ct]||'candle')+'}</button><button class="tf-i" style="font-size:12px" onclick="TC.send({cmd:\'auto\'})">auto</button><button class="tf-i" aria-label="'+L('Girar pantalla','Rotate screen')+'" onclick="tRot()">{i:rot}</button><button class="tf-i" aria-label="'+L('Opciones','Options')+'" onclick="tMenu()">{i:gear}</button></div>');
+ const y=(B.querySelector('.tkt')||{}).scrollTop||0;B.innerHTML=tr(TED?tEdBar():TKO?tTicket(a):tBtns(a));const t=B.querySelector('.tkt');if(t)t.scrollTop=y;tLive();TC.lines()}
+function tBtns(){const it=ptS().o.filter(x=>x.s==TSEL),n=it.filter(x=>x.st=='open').length,p=it.length-n,nk=(MDS.st[TSEL]||{}).k=='nokey';
+ return(nk?'<div class="sm" style="padding:0 0 8px">{i:warn} '+L('Este activo tendrá precio cuando se conecte Twelve Data.','This asset will have a price once Twelve Data is connected.')+'</div>':'')+(it.length?'<div class="row sm" style="padding:0 2px 8px"><span class="mu">'+[n?n+' '+L(n>1?'abiertas':'abierta','open'):'',p?p+' '+L(p>1?'pendientes':'pendiente','pending'):''].filter(Boolean).join(' · ')+'</span>'+(n?'<b id="tflt"></b>':'')+'</div>':'')+
+ '<div class="tf-g"><button class="v" onclick="tOpen(\'sell\')">'+L('Venta','Sell')+'<b id="tps">—</b></button><button class="c" onclick="tOpen(\'buy\')">'+L('Compra','Buy')+'<b id="tpb">—</b></button></div>'}
+function tEdBar(){const x=ptS().o.find(z=>z.id==TED.id)||{},a=TSY(x.s),k=TED.k,e=k=='px'?TED.v:x.st=='open'?x.ep:x.px,q=x.st=='open'?x.q:x.m/ptK()/e;
+ return '<div class="row" style="padding:0 2px 10px"><span><span class="mu sm">'+({sl:'Stop Loss',tp:'Take Profit',px:L('Precio de la orden','Order price')}[k])+' #'+x.id+'</span><br><b style="font-size:18px">'+fmtP(x.s,TED.v)+'</b></span>'+(k=='px'?'':(v=>'<b class="'+(v>=0?'pos':'neg')+'">'+tSg(v)+'</b>')(tNet(x.side,q,e,TED.v)))+'</div><div class="tf-g"><button class="n" onclick="tEdNo()">'+L('Deshacer','Undo')+'</button><button class="c" onclick="tEdOk()">'+L('Confirmar','Confirm')+'</button></div>'}
+function tTicket(a){const num=(k,ph)=>'<div class="tn"><button aria-label="'+L('Menos','Less')+'" onclick="tStep(\''+k+'\',-1)">−</button><input id="tk-'+k+'" type="number" inputmode="decimal" step="any" min="0" value="'+escH(TK[k])+'" placeholder="'+ph+'" oninput="tSet(\''+k+'\',this.value)"><button aria-label="'+L('Más','More')+'" onclick="tStep(\''+k+'\',1)">+</button></div>',
+ sw=(on,f,l)=>'<button class="tsw '+(on?'on':'')+'" role="switch" aria-checked="'+!!on+'" aria-label="'+l+'" onclick="'+f+'"><i></i></button>',buy=TK.side=='buy',pend=TK.ty!='mkt';
+ return '<div class="tkt"><div class="tt"><button class="'+(pend?'':'on')+'" onclick="tTy(\'mkt\')">'+L('De mercado','Market')+'</button><button class="'+(pend?'on':'')+'" onclick="tTy(TK.ty==\'mkt\'?\'lmt\':TK.ty)">'+L('Pendiente','Pending')+'</button></div>'+
+ (pend?'<div class="row" style="margin-top:10px"><b>'+L('Precio de la orden','Order price')+'</b><span class="ts"><button class="'+(TK.ty=='lmt'?'on':'')+'" onclick="tTy(\'lmt\')">'+L('Límite','Limit')+'</button><button class="'+(TK.ty=='stp'?'on':'')+'" onclick="tTy(\'stp\')">Stop</button></span></div>'+num('px','0.00'):'')+
+ '<div class="row" style="margin-top:12px"><b>'+L('Basado en riesgo','Risk based')+'</b>'+sw(TK.rk,'tRisk()',L('Basado en riesgo','Risk based'))+'</div>'+
+ (TK.rk?'<div class="mu sm">'+L('% de tu capital que aceptas perder','% of your capital you accept losing')+'</div>'+num('rp','1')+'<div class="mu sm" id="tk-rk"></div>':
+ '<div class="row" style="margin-top:8px"><span class="mu">'+L('Volumen','Volume')+'</span><span class="ts"><button class="'+(TK.u=='a'?'on':'')+'" onclick="tUn(\'a\')">'+L('Monto','Amount')+' '+S.cur+'</button><button class="'+(TK.u=='l'?'on':'')+'" onclick="tUn(\'l\')">'+L('Lotes','Lots')+'</button></span></div>'+num(TK.u,'0.00')+'<input id="tk-sr" type="range" min="0" max="100" step="1" value="0" aria-label="'+L('Porcentaje de tu saldo disponible','Percentage of your available balance')+'" oninput="tSlide(+this.value)">')+
+ '<div class="sm" id="tk-vol" style="margin:2px 0 4px"></div>'+
+ '<div class="row" style="margin-top:12px"><b>Stop Loss</b>'+sw(TK.sl,"tTog('sl')",'Stop Loss')+'</div>'+(TK.sl?num('sl','0.00')+'<div class="mu sm" id="tk-sli"></div>':'')+
+ '<div class="row" style="margin-top:12px"><b>Take Profit</b>'+sw(TK.tp,"tTog('tp')",'Take Profit')+'</div>'+(TK.tp?num('tp','0.00')+'<div class="mu sm" id="tk-tpi"></div>':'')+
+ (TK.sl?'<div class="row" style="margin-top:12px"><span class="mu sm">'+L('Riesgo / beneficio','Risk / reward')+'</span><span class="ts">'+[1,1.5,2,3].map(n=>'<button onclick="tRR('+n+')">1:'+n+'</button>').join('')+'</span></div>':'')+
+ '<div class="tm3"><span>'+L('Margen','Margin')+'<b id="tk-m"></b></span><span>'+L('Comisiones','Fees')+'<b id="tk-f"></b></span><span>'+L('Pérdida máx.','Max. loss')+'<b id="tk-x"></b></span></div></div>'+
+ '<div class="tf-g" style="grid-template-columns:1fr 2fr;margin-top:10px"><button class="n" onclick="tOpen(0)">'+L('Cancelar','Cancel')+'</button><button class="'+(buy?'c':'v')+'" onclick="tGo()"><span id="tk-go"></span><small id="tk-gp"></small></button></div>'}

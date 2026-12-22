@@ -59,7 +59,7 @@ function invLive(full){if(full===1)ILF=1;if(ILT)return;ILT=setTimeout(()=>{ILT=0
 function invNav(){return[['cta','{i:bank}',L('Cuentas','Accounts')],['op','{i:candle}',L('Operar','Trade')],['ap','{i:book}',L('Aprender','Learn')],['re','{i:bars}',L('Rendimiento','Results')],['pf','{i:usr}',L('Perfil','Profile')]].map(x=>'<button class="'+(IT==x[0]?'on':'')+'" onclick="invGo(\''+x[0]+'\')"><b>'+x[1]+'</b>'+x[2]+'</button>').join('')}
 function invGo(t){IT=t;render();window.scrollTo(0,0)}
 function invBack(){if(IT=='cta')return false;invGo('cta');return true}
-function invOpen(s){if(!TSY(s))return;TSEL=s;TCAT=TSY(s).cat;TK.px='';TK.sl='';TK.tp='';go('trade')}
+function invOpen(s){if(!TSY(s))return;if(s!=TSEL){TSEL=s;TCAT=TSY(s).cat;TK.px='';TK.sl='';TK.tp='';TK.l='';TK.rk=0;TK.ty='mkt'}go('trade')}
 const invHd=(t,r)=>'<div class="row"><button class="back" onclick="go(\'home\')">← Fi.OS</button><span class="row mu sm">'+L('Dinero de práctica','Practice money')+(BET.ok?'<button class="back" style="padding:10px 4px 10px 10px" aria-label="'+L('Reportar un problema','Report a problem')+'" onclick="bugSheet()">{i:bug}</button>':'')+'</span></div><div class="iv-h"><h1>'+t+'</h1>'+(r||'')+'</div>';
 function invScr(){return{cta:invCta,op:invOp,ap:invLearn,re:invRes,pf:invPf}[IT]()}
 
