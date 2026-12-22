@@ -90,13 +90,12 @@ def scalp_front(body):
 def fi_logo(name, m4, size, M):
     """"Fi" blanco con el punto de la i celeste, como en la ilustración."""
     t = F.text(name, 'F\u0131', (0, 0, 0), size, M['white'], rot=(0, 0, 0)); bpy.context.view_layer.update()
-    e = t.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = e.to_mesh(); xs = [v.co.x for v in me.vertices]; mid = (min(xs) + max(xs)) / 2
-    # la i es el grupo de puntos de la derecha: empieza tras el hueco más ancho
-    s_ = sorted(set(round(x, 5) for x in xs)); gap = max((b - a, b) for a, b in zip(s_, s_[1:]) if b > mid)[1]; I = [v.co.copy() for v in me.vertices if v.co.x >= gap - 1e-5]; e.to_mesh_clear()
-    x0, x1, top = min(q.x for q in I), max(q.x for q in I), max(q.y for q in I); r = (x1 - x0) * 0.62
+    e = t.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = e.to_mesh(); xs = [v.co.x for v in me.vertices]
+    # la ı es un rectángulo: las dos últimas x son sus lados; el punto llega justo a la altura de la F
+    x0, x1 = sorted(set(round(x, 6) for x in xs))[-2:]; cap = max(v.co.y for v in me.vertices); e.to_mesh_clear(); r = (x1 - x0) * 0.62
     t.matrix_world = m4
     dot = A.prism(name + 'dot', [(math.cos(2 * math.pi * k / 12) * r, math.sin(2 * math.pi * k / 12) * r) for k in range(12)], 0, 0.0004, M['hpdot'], bev=0)
-    dot.matrix_world = m4 @ Matrix.Translation(((x0 + x1) / 2, top + r * 1.15, 0)); return [t, dot]
+    dot.matrix_world = m4 @ Matrix.Translation(((x0 + x1) / 2, cap - r, 0)); return [t, dot]
 
 def hexpoly(r, rot=0.0, sq=1.0): return [(r * math.cos(math.radians(90 + rot + 60 * k)), r * sq * math.sin(math.radians(90 + rot + 60 * k))) for k in range(6)]
 

@@ -58,6 +58,10 @@ const SHEER = /* glsl */ `
   }
 `;
 
+// Con bordes suaves (MSAA) un píxel del borde puede quedar fuera de su triángulo; así se calcula dentro y no salen puntitos claros.
+const centroid = (src) => src.replace('#include <normal_pars_fragment>', THREE.ShaderChunk.normal_pars_fragment)
+  .replace(/^(\s*)varying (vec2 vUv|vec3 vNormal|vec3 vViewPosition);/gm, '$1centroid varying $2;');
+
 function patchMToon(mat, { hair = false, clean = 0, sheer = false } = {}) {
   if (hair) mat.uniforms.hairSpecStrength = { value: LOOK.hairSpec };
   if (clean) mat.uniforms.lightClean = { value: clean };
@@ -65,7 +69,7 @@ function patchMToon(mat, { hair = false, clean = 0, sheer = false } = {}) {
   mat.onBeforeCompile = (sh, r) => {
     prev && prev.call(mat, sh, r);
     let pre = '', post = LDR_CLAMP;
-    for (const k of ['vertexShader', 'fragmentShader']) sh[k] = sh[k].replace('varying vec2 vUv;', 'centroid varying vec2 vUv;'); // con bordes suaves (MSAA), que el borde no lea el color vecino del atlas
+    sh.vertexShader = centroid(sh.vertexShader); sh.fragmentShader = centroid(sh.fragmentShader);
     if (clean) { sh.uniforms.lightClean = mat.uniforms.lightClean; sh.fragmentShader = 'uniform float lightClean;\n' + sh.fragmentShader; pre = CLEAN_LIGHT; }
     if (sheer) post = SHEER + post;
     if (hair) { sh.uniforms.hairSpecStrength = mat.uniforms.hairSpecStrength; sh.fragmentShader = 'uniform float hairSpecStrength;\n' + sh.fragmentShader; post = HAIR_SPEC + post; }
@@ -93,6 +97,8 @@ export function tuneMaterials(vrm) {
         if (m.emissiveMap) { m.emissiveMap.generateMipmaps = false; m.emissiveMap.minFilter = THREE.LinearFilter; }
         if (m.map) { m.map.generateMipmaps = false; m.map.minFilter = THREE.LinearFilter; }
       }
+      // las caras casi de canto se empujan un poco hacia atrás: así la piel del brazo no asoma en puntitos a través de la manga
+      if (/^(Fia_Outfit|Body_00)/.test(name)) { m.polygonOffset = true; m.polygonOffsetFactor = 1; }
       const sheer = name.startsWith('Fia_Sheer'); if (sheer) { m.forceSinglePass = false; m.depthWrite = false; o.renderOrder = 5; } // primero la cara de atrás, luego la de delante
       const skin = /^(Body_00|Face_00|FaceMouth|FaceBrow|EyeWhite|EyeIris)/.test(name), hair = /^Hair/.test(name);
       e.clean = m.isOutline ? 0 : skin ? 1 : hair ? 0.6 : 0;

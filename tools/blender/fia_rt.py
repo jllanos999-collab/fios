@@ -25,6 +25,7 @@ import fia4 as A
 import fia_hair as H
 import fia_look as L
 import fia_beach as BE
+import fia_boots as BT
 
 # ------------------------------------------------------------------ 1. proporciones
 LEG_SCALE = 0.55          # muslos y caderas: un poco más finos que v7 (como la referencia)
@@ -82,6 +83,7 @@ def rt_twist_map():
 def patch(playa=False):
     A.twist_map = rt_twist_map
     if playa: A.outfit = BE.outfit
+    else: A.stockings, A.boots = BT.stockings, BT.boots
     thick = A.thick_legs
     A.thick_legs = lambda body, gain=None, w_in=0.75: thick(body, [(z, g * LEG_SCALE) for z, g in A.LEG_GAIN], w_in)
     A.bust = bust_firm
@@ -233,13 +235,16 @@ def outfit_atlas(o):
         b, sh, e = cell_colors(n)
         sl = (slice(cy * CELL, (cy + 1) * CELL), slice(cx * CELL, (cx + 1) * CELL))
         base[sl[0], sl[1], :3] = lin2srgb(b); shade[sl[0], sl[1], :3] = lin2srgb(sh); emis[sl[0], sl[1], :3] = lin2srgb(e)
+        if n in BT.GRAD:            # cuadrito en degradado: del color base al del brillo pintado (atributo GL de la pieza)
+            t = np.linspace(0, 1, CELL, dtype=np.float32)[None, :, None]; hi = np.array(F.hexc(BT.GRAD[n])[:3], np.float32)
+            base[sl[0], sl[1], :3] = lin2srgb(b * (1 - t) + hi * t); shade[sl[0], sl[1], :3] = lin2srgb(sh * (1 - t) + hi * 0.72 * t)
         uv_of.append(((cx + 0.5) / GRID, 1 - (cy + 0.5) / GRID))
     me = o.data
     if not me.uv_layers: me.uv_layers.new(name='UVMap')
-    uvl = me.uv_layers.active.data
+    uvl = me.uv_layers.active.data; gl = me.attributes['GL'].data if 'GL' in me.attributes else None
     for p in me.polygons:
-        u = uv_of[p.material_index]
-        for li in p.loop_indices: uvl[li].uv = u
+        u = uv_of[p.material_index]; gr = gl is not None and names[p.material_index] in BT.GRAD
+        for li in p.loop_indices: uvl[li].uv = (u[0] + (min(1.0, gl[me.loops[li].vertex_index].value) - 0.5) * (CELL - 1) / size, u[1]) if gr else u
     mat = export_material('Fia_Outfit', base, emis)
     mat['fia_shade'] = 'Fia_Outfit_shade'; new_image('Fia_Outfit_shade', shade)
     me.materials.clear(); me.materials.append(mat)
@@ -566,6 +571,7 @@ def convert(objs, M):
         m = bpy.data.materials.new('Fia_Sheer'); m.use_nodes = True; sheer.data.materials.clear(); sheer.data.materials.append(m)
         leg_colliders(); sleeve_rig([sheer, outfit]); cape_rig([sheer, outfit])
     else: skirt_rig(outfit); sleeve_rig([outfit]); tie_rig(outfit)
+    if not sheer: BT.hide(body)
     bust_rig(); H.rig(hair, sys.modules[__name__]); final = {'Body': body, 'Face': face, 'Hair': hair, 'Outfit': outfit, **({'Sheer': sheer} if sheer else {})}
     for o in final.values():
         for g in list(o.vertex_groups):

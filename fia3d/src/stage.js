@@ -286,7 +286,10 @@ export class Stage {
     // la cámara se desliza al nuevo encuadre (cambio de plano o de interfaz)
     if (!this.manualCamera) {
       const k = 1 - Math.exp(-dt * 4), kf = 1 - Math.exp(-dt * 12);
-      const o = this.orbit, c = o ? o.center() : { x: 0, z: 0 }; // la cámara acompaña a Fia si se mueve
+      const o = this.orbit, c = o ? { ...o.center() } : { x: 0, z: 0 }, m = (this._lead ||= { x: c.x, z: c.z, vx: 0, vz: 0 }); // la cámara acompaña a Fia si se mueve
+      if (dt > 0) for (const a of ['x', 'z']) { // y se adelanta un poco según su velocidad: al correr no se queda atrás
+        const v = 'v' + a; m[v] += (THREE.MathUtils.clamp((c[a] - m[a]) / dt, -2.5, 2.5) - m[v]) * (1 - Math.exp(-dt * 8)); m[a] = c[a]; c[a] += m[v] / 12;
+      }
       if (o && o.on) {
         const T = o.to; if (this._orbiting()) o.goal = o.to = null;
         if (o.goal != null) { o.yaw += (o.goal - o.yaw) * k; if (Math.abs(o.goal - o.yaw) < 0.003) o.goal = null; }
@@ -298,7 +301,7 @@ export class Stage {
       } else {
         const g = this._camGoal, B = (this._base ||= { pos: g.pos.clone(), tgt: g.tgt.clone(), x: 0, z: 0 }), keep = (v, f, m) => v - Math.min(m, Math.max(-m, v * f)); // se queda un poco atrás, sin perderla de vista
         if (o && o.was) { o.was = false; B.x = this.target.x; B.z = this.target.z; B.pos.copy(this.camera.position); B.pos.x -= B.x; B.pos.z -= B.z; B.tgt.set(0, this.target.y, 0); } // viene de la cámara libre
-        B.pos.lerp(g.pos, k); B.tgt.lerp(g.tgt, k); B.x += (keep(c.x, 0.3, 0.15) - B.x) * kf; B.z += (keep(c.z, 0.5, 0.5) - B.z) * kf;
+        B.pos.lerp(g.pos, k); B.tgt.lerp(g.tgt, k); B.x += (keep(c.x, 0.25, 0.1) - B.x) * kf; B.z += (keep(c.z, 0.4, 0.32) - B.z) * kf;
         this.camera.position.set(B.pos.x + B.x, B.pos.y, B.pos.z + B.z); this.target.set(B.tgt.x + B.x, B.tgt.y, B.tgt.z + B.z);
         this.camera.position.y = Math.max(this.minCamY, this.camera.position.y);
       }
