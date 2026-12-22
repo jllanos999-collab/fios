@@ -58,14 +58,24 @@ const MDS={
  setSt(s,k){if((this.st[s]||{}).k===k)return;this.st[s]={k,t:Date.now()};this.emit({k:'status',s,st:k})},
  /* --- Velas históricas (REST) --- */
  async history(s,lbl,o){o=o||{};const a=TSY(s),iv=TIV(lbl),n=o.n||500;if(!a)throw new Error('symbol');
-  if(a.src=='bn'){let err;for(let k=0;k<this.BN_REST.length;k++){const host=this.BN_REST[(this.bnR+k)%this.BN_REST.length];
-    try{const r=await fetch(host+'/api/v3/klines?symbol='+s+'&interval='+iv[3]+'&limit='+Math.min(1000,n)+(o.start?'&startTime='+o.start*1000:''),{cache:'no-store'});
+  if(a.src=='bn'){/* máximo 1000 velas por consulta: lo demás se pide por tramos a la vez */
+   const pg=Math.ceil(n/1000),end=o.end||(pg>1?Math.floor(Date.now()/1000):0),one=async(e,l)=>{let err;for(let k=0;k<this.BN_REST.length;k++){const host=this.BN_REST[(this.bnR+k)%this.BN_REST.length];
+    try{const r=await fetch(host+'/api/v3/klines?symbol='+s+'&interval='+iv[3]+'&limit='+l+(o.start?'&startTime='+o.start*1000:'')+(e?'&endTime='+e*1000:''),{cache:'no-store'});
      if(!r.ok)throw new Error('http '+r.status);const j=await r.json();this.bnR=(this.bnR+k)%this.BN_REST.length;
-     return j.map(x=>({time:Math.floor(x[0]/1000),open:+x[1],high:+x[2],low:+x[3],close:+x[4]}))}catch(e){err=e}}throw err||new Error('bn')}
+     return j.map(x=>({time:Math.floor(x[0]/1000),open:+x[1],high:+x[2],low:+x[3],close:+x[4]}))}catch(x){err=x}}throw err||new Error('bn')};
+   const P=await Promise.all(Array.from({length:pg},(_,k)=>one(end?end-k*1000*iv[2]:0,Math.min(1000,n-k*1000))));
+   return P.reverse().flat().sort((x,y)=>x.time-y.time).filter((x,k,z)=>!k||x.time>z[k-1].time)}
   if(!AI_PROXY)throw new Error('no_proxy');
-  const r=await fetch(AI_PROXY+'market/candles?s='+encodeURIComponent(s)+'&i='+iv[1]+'&n='+Math.min(1000,n)+(o.start?'&start='+o.start:'')+'&fid='+encodeURIComponent(BET.id||''),{cache:'no-store'});
+  const r=await fetch(AI_PROXY+'market/candles?s='+encodeURIComponent(s)+'&i='+iv[1]+'&n='+Math.min(5000,n)+(o.start?'&start='+o.start:'')+(o.end?'&end='+o.end:'')+'&fid='+encodeURIComponent(BET.id||''),{cache:'no-store'});
   const j=await r.json().catch(()=>({}));if(!r.ok||!Array.isArray(j.bars))throw new Error(j.error||('http '+r.status));return j.bars},
  setQ(s,o){if(!TSY(s)||!Number.isFinite(o.p)||!(o.p>0))return;if(!Number.isFinite(o.chg))delete o.chg;this.q[s]=Object.assign(this.q[s]||{},o);ptMigConv(s,o.p);this.emit({k:'quote',s})},
+ /* --- Historial antiguo: añade velas anteriores a las cargadas (hasta 4 años y MAXB velas). Devuelve las nuevas --- */
+ MAXB:40000,Y4:4*365.25*86400,old:{},
+ hasOld(s,l){const k=s+'|'+l,a=this.bars[k];return !!(a&&a.length&&!(this.old[k]||{}).done&&a.length<this.MAXB&&a[0].time>Date.now()/1000-this.Y4)},
+ async older(s,l){const k=s+'|'+l,o=this.old[k]||(this.old[k]={}),a=this.bars[k];if(o.busy||Date.now()<(o.wait||0)||!this.hasOld(s,l))return[];o.busy=1;
+  try{const t0=a[0].time,lim=Date.now()/1000-this.Y4,b=(await this.history(s,l,{n:TSY(s).src=='bn'?4000:5000,end:t0-1})).filter(x=>x.time<t0&&x.time>=lim);
+   if(this.bars[k]!==a)return[];/* se recargó mientras tanto */if(!b.length){o.done=1;return[]}this.bars[k]=b.concat(a);return b}
+  catch(e){o.wait=Date.now()+15e3;throw e}finally{o.busy=0}},
  /* --- Arranque / parada de las conexiones en vivo --- */
  start(chart,eng,list){this.want={chart,eng:[...new Set(eng||[])],list:list||[]};this.active=true;this.connectBn();this.syncPolls()},
  stop(){this.active=false;clearTimeout(this.rt);if(this.ws){try{this.ws.onclose=null;this.ws.close()}catch(e){}}this.ws=null;this.wsKey='';Object.keys(this.polls).forEach(s=>clearInterval(this.polls[s].id));this.polls={}},
@@ -90,7 +100,7 @@ const MDS={
  /* Vela entrante (WebSocket o sondeo): actualiza la vela en curso y, si es de 1 minuto, genera el tick para el motor
     con el rango de precios que realmente se tocó desde el mensaje anterior. */
  onBar(s,lbl,b,t){const key=s+'|'+lbl,arr=this.bars[key];
-  if(arr){const l=arr[arr.length-1];if(!l||b.time>l.time)arr.push(b);else if(b.time==l.time)arr[arr.length-1]=b;if(arr.length>1500)arr.splice(0,arr.length-1500)}
+  if(arr){const l=arr[arr.length-1];if(!l||b.time>l.time)arr.push(b);else if(b.time==l.time)arr[arr.length-1]=b;if(arr.length>this.MAXB+2000)arr.splice(0,2000)}
   this.emit({k:'bar',s,i:lbl,bar:b});
   if(lbl!='1m')return;
   const pb=this.prev[key],pc=(this.last[s]||{}).price;let lo,hi;
@@ -236,6 +246,7 @@ const TC={f:null,ready:false,t:0,
 function tStatusTxt(k,a){if(k!='nokey'&&a&&!mktOpen(a,Date.now()))return L('mercado cerrado','market closed');return{live:L('en vivo','live'),poll:L('cada 20 s','every 20 s'),wait:L('conectando…','connecting…'),off:L('reconectando…','reconnecting…'),nokey:L('sin conexión a Twelve Data','Twelve Data not connected'),busy:L('límite de consultas, reintentando','rate limit, retrying'),err:L('sin datos, reintentando','no data, retrying')}[k]||L('cargando…','loading…')}
 window.addEventListener('message',e=>{const f=document.getElementById('tcf');if(!f||e.source!==f.contentWindow||e.origin!==location.origin)return;const d=e.data;if(!d||d.fios!=='tc')return;
  if(d.ev=='ready'){TC.f=f;TC.ready=true;TC.full();return}
+ if(d.ev=='more')return tMore();
  const id=String(d.id||'').split(':'),x=id[0]=='d'?null:ptS().o.find(z=>z.id==+id[0]),k=id[1];
  if(d.ev=='drag'&&Number.isFinite(d.price))tDrag(x,k=='e'?'px':k,d.price,d.end);
  else if(d.ev=='dragCancel'){tInfo('');if(x)TED=null;tPaint()}
@@ -258,6 +269,14 @@ function tEdNo(){TED=null;tPaint()}
 function tBad(x,sl,tp){const ref=x.st=='open'?(ptPx(x.s)||x.ep):x.px,lg=ptLong(x);
  if(sl&&(lg?sl>=ref:sl<=ref))return lg?L('El SL debe quedar por debajo de ','SL must be below ')+fmtP(x.s,ref):L('El SL debe quedar por encima de ','SL must be above ')+fmtP(x.s,ref);
  if(tp&&(lg?tp<=ref:tp>=ref))return lg?L('El TP debe quedar por encima de ','TP must be above ')+fmtP(x.s,ref):L('El TP debe quedar por debajo de ','TP must be below ')+fmtP(x.s,ref);return ''}
+/* La gráfica pide más historial cuando el usuario se acerca al borde izquierdo */
+function tMore(){const s=TSEL,i=TIL,a=TSY(s);if(TLOAD!=s+'|'+i||!MDS.hasOld(s,i)||(MDS.old[s+'|'+i]||{}).busy)return;TC.send({cmd:'status',text:L('Cargando historial…','Loading history…')});
+ MDS.older(s,i).then(b=>{if(TSEL==s&&TIL==i&&b.length)TC.send({cmd:'prepend',bars:b})}).catch(()=>{if(a.src=='td')toast(L('Límite de consultas por minuto. Desliza otra vez en unos segundos.','Rate limit reached. Scroll again in a few seconds.'))}).finally(()=>TC.status())}
+/* Rangos rápidos: elige la temporalidad adecuada y encuadra ese periodo */
+let TRG=0;const TRNG=[[1,'5m'],[7,'1h'],[30,'4h'],[90,'4h'],[182,'1D'],[365,'1D'],[730,'1D'],[1461,'1D']];
+function tRange(d,i){document.querySelectorAll('.sh').forEach(z=>z.remove());const from=Math.floor(Date.now()/1000)-d*86400;if(TIL==i&&(MDS.bars[TSEL+'|'+i]||[]).length){TC.send({cmd:'range',from});return}TRG=from;tTf(i);TRG=from}
+function tRngs(){const n=[L('1 día','1 day'),L('1 semana','1 week'),L('1 mes','1 month'),L('3 meses','3 months'),L('6 meses','6 months'),L('1 año','1 year'),L('2 años','2 years'),L('4 años','4 years')];
+ sheetHtml(L('Rango de fechas','Date range'),'<div class="g2" style="margin-top:12px">'+TRNG.map((r,k)=>'<button class="btn s" style="margin:0" onclick="tRange('+r[0]+',\''+r[1]+'\')">'+n[k]+'</button>').join('')+'</div><button class="btn" onclick="document.querySelectorAll(\'.sh\').forEach(z=>z.remove());TC.send({cmd:\'auto\'})">'+L('Vista automática','Automatic view')+'</button><p class="mu sm" style="margin-top:12px">'+L('También puedes deslizar la gráfica hacia la derecha: el historial antiguo se carga solo. Llega a 4 años en 1h, 4h y 1D; en temporalidades más cortas, hasta 40,000 velas.','You can also drag the chart to the right: older history loads by itself. It reaches 4 years on 1h, 4h and 1D; on shorter timeframes, up to 40,000 candles.')+'</p>')}
 let TLOAD='',TUNSUB=null;
 /* Se llama después de cada render(): arranca/para los datos en vivo según la pantalla */
 function tradeAfter(){if((V!='trade'&&V!='inv')||document.hidden){if(MDS.active)MDS.stop();if(V!='trade'){TC.ready=false;TC.f=null}TLOAD='';tradeAfter.ct=0;return}
@@ -265,8 +284,8 @@ function tradeAfter(){if((V!='trade'&&V!='inv')||document.hidden){if(MDS.active)
  const f=document.getElementById('tcf');if(f!==TC.f){TC.f=f;TC.ready=false}/* iframe nuevo: esperará su 'ready' */
  MDS.start({s:TSEL,i:TIL},ptOpenSyms(),TSY(TSEL).src=='bn'?[TSEL]:[]);
  const key=TSEL+'|'+TIL;if(TLOAD!==key){TLOAD=key;const s=TSEL,i=TIL;TC.full();
-  MDS.history(s,i,{n:500}).then(b=>{const arr=MDS.bars[s+'|'+i]=b;const l=b[b.length-1];if(l&&!MDS.last[s])MDS.last[s]={price:l.close,time:Math.min(l.time,Math.floor(Date.now()/1000)-200)};
-   if(V=='trade'&&TSEL==s&&TIL==i){TC.send({cmd:'setData',bars:arr});TC.lines()}tLive()})
+  MDS.history(s,i,{n:i=='1D'?1470:1000}).then(b=>{const arr=MDS.bars[s+'|'+i]=b;MDS.old[key]={};const l=b[b.length-1];if(l&&!MDS.last[s])MDS.last[s]={price:l.close,time:Math.min(l.time,Math.floor(Date.now()/1000)-200)};
+   if(V=='trade'&&TSEL==s&&TIL==i){TC.send({cmd:'setData',bars:arr});TC.lines();if(TRG){TC.send({cmd:'range',from:TRG});TRG=0}}tLive()})
   .catch(e=>{if(TLOAD==key)TLOAD='';const msg=String(e&&e.message||e);MDS.setSt(s,msg=='no_key'?'nokey':'err');TC.status();if(V=='trade'&&TSEL==s&&TIL==i){TC.send({cmd:'setData',bars:[],empty:msg=='no_key'?L('Sin conexión a Twelve Data','Twelve Data not connected'):L('Sin datos por ahora. Reintentando…','No data for now. Retrying…')});if(!TKO)tPaint()}setTimeout(()=>{if(V=='trade'&&TSEL==s&&TIL==i&&!TLOAD)tradeAfter()},msg=='no_key'?6e4:8000)})}
  if(!TUNSUB)TUNSUB=MDS.on(ev=>{if(V!='trade')return;
   if(ev.k=='bar'&&ev.s==TSEL&&ev.i==TIL)TC.send({cmd:'update',bar:ev.bar});
@@ -323,7 +342,7 @@ function tEditSave(id){const x=ptS().o.find(z=>z.id==id);if(!x)return;const sl=+
  x.sl=sl;x.tp=tp;TED=null;save();document.querySelectorAll('.sh').forEach(z=>z.remove());render();toast(L('SL y TP actualizados','SL and TP updated'))}
 /* ----- Barra superior ----- */
 function tPick(s){if(!TSY(s))return;document.querySelectorAll('.sh').forEach(z=>z.remove());if(s!=TSEL){TSEL=s;TCAT=TSY(s).cat;TK.px='';TK.sl='';TK.tp='';TK.l='';TK.rk=0;TK.ty='mkt';TKO=0;TED=null}render()}
-function tTf(i){TIL=i;ptS().tf=i;render()}
+function tTf(i){TRG=0;TIL=i;ptS().tf=i;render()}
 function tType(){const pt=ptS();pt.ct=TCT[(TCT.indexOf(pt.ct||'candle')+1)%TCT.length];save();TC.send({cmd:'type',type:pt.ct});tPaint();toast({candle:L('Velas','Candles'),bar:L('Barras','Bars'),line:L('Línea','Line'),area:L('Área','Area')}[pt.ct])}
 function tRot(){TROT=TROT?0:1;if(TROT)TKO=0;tPaint()}
 const tRowsS=q=>{const n=x=>x.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();return TSYM.filter(a=>n(a.lb+' '+[].concat(a.n).join(' ')).includes(n(q.trim()))).map(a=>'<button class="card row" onclick="tPick(\''+a.s+'\')"><span class="row" style="justify-content:flex-start">'+iGl(a.s)+'<span><b>'+a.lb+'</b><br><span class="mu sm">'+TSN(a)+'</span></span></span><b>'+fmtP(a.s,ptPx(a.s))+'</b></button>').join('')};
@@ -334,12 +353,12 @@ function tOne(){const pt=ptS();if(!pt.o1&&!confirm(L('Con "Un toque", un toque a
 function tBack(){if(TED){tEdNo();return true}if(TKO){tOpen(0);return true}if(TROT){tRot();return true}return false}
 /* ----- Dibujo ----- */
 function tradeScr(){const pt=ptS();if(TINT.some(x=>x[0]==pt.tf))TIL=pt.tf;TKO=0;TED=null;TROT=0;setTimeout(tPaint,0);
- return '<div class="tf" id="tf"><div id="tf-h"></div><div class="tf-c"><iframe id="tcf" src="chart.html?v=2" title="'+L('Gráfica de precios','Price chart')+'"></iframe><div id="tinfo"></div></div><div id="tf-b"></div></div>'}
+ return '<div class="tf" id="tf"><div id="tf-h"></div><div class="tf-c"><iframe id="tcf" src="chart.html?v=3" title="'+L('Gráfica de precios','Price chart')+'"></iframe><div id="tinfo"></div></div><div id="tf-b"></div></div>'}
 /* Redibuja barra y panel sin tocar la gráfica (así no se recarga ni pierde el zoom) */
 function tPaint(){const R=document.getElementById('tf'),H=document.getElementById('tf-h'),B=document.getElementById('tf-b');if(!R||!H||!B)return;const a=TSY(TSEL),pt=ptS();
  R.className='tf'+(TROT&&innerHeight>innerWidth?' rot':'')+(TKO?' tk':'');
  H.innerHTML=tr('<div class="tf-1"><button class="tf-i" aria-label="'+L('Volver','Back')+'" onclick="goBack()">{i:back}</button><button class="tf-s" onclick="tSyms()">'+iGl(a.s)+'<span><b>'+a.lb+' ▾</b><span class="mu sm" id="tst"></span></span></button><button class="tf-e" onclick="tMenu()"><span class="mu sm">'+L('Práctica','Practice')+(pt.o1?' ⚡':'')+'</span><b id="teq"></b></button></div>'+
-  '<div class="tf-2"><div class="tf-p">'+TINT.map(x=>'<button class="'+(TIL==x[0]?'on':'')+'" onclick="tTf(\''+x[0]+'\')">'+x[0]+'</button>').join('')+'</div><button class="tf-i" aria-label="'+L('Tipo de gráfica','Chart type')+'" onclick="tType()">{i:'+({line:'trend',area:'trend',bar:'bars'}[pt.ct]||'candle')+'}</button><button class="tf-i" style="font-size:12px" onclick="TC.send({cmd:\'auto\'})">auto</button><button class="tf-i" aria-label="'+L('Girar pantalla','Rotate screen')+'" onclick="tRot()">{i:rot}</button><button class="tf-i" aria-label="'+L('Opciones','Options')+'" onclick="tMenu()">{i:gear}</button></div>');
+  '<div class="tf-2"><div class="tf-p">'+TINT.map(x=>'<button class="'+(TIL==x[0]?'on':'')+'" onclick="tTf(\''+x[0]+'\')">'+x[0]+'</button>').join('')+'</div><button class="tf-i" aria-label="'+L('Tipo de gráfica','Chart type')+'" onclick="tType()">{i:'+({line:'trend',area:'trend',bar:'bars'}[pt.ct]||'candle')+'}</button><button class="tf-i" style="font-size:12px" onclick="tRngs()">'+L('Rango','Range')+'</button><button class="tf-i" aria-label="'+L('Girar pantalla','Rotate screen')+'" onclick="tRot()">{i:rot}</button><button class="tf-i" aria-label="'+L('Opciones','Options')+'" onclick="tMenu()">{i:gear}</button></div>');
  const y=(B.querySelector('.tkt')||{}).scrollTop||0;B.innerHTML=tr(TED?tEdBar():TKO?tTicket(a):tBtns(a));const t=B.querySelector('.tkt');if(t)t.scrollTop=y;tLive();TC.lines()}
 function tBtns(){const it=ptS().o.filter(x=>x.s==TSEL),n=it.filter(x=>x.st=='open').length,p=it.length-n,nk=(MDS.st[TSEL]||{}).k=='nokey';
  return(nk?'<div class="sm" style="padding:0 0 8px">{i:warn} '+L('Este activo tendrá precio cuando se conecte Twelve Data.','This asset will have a price once Twelve Data is connected.')+'</div>':'')+(it.length?'<div class="row sm" style="padding:0 2px 8px"><span class="mu">'+[n?n+' '+L(n>1?'abiertas':'abierta','open'):'',p?p+' '+L(p>1?'pendientes':'pendiente','pending'):''].filter(Boolean).join(' · ')+'</span>'+(n?'<b id="tflt"></b>':'')+'</div>':'')+

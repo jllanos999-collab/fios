@@ -11,10 +11,13 @@
                       {fios:'tc', cmd:'lines',   lines:[{id,price,title,color,style, tag?,txt?,col?,drag?,ghost?,min?,max?,x?,fit?}]}
                           tag: muestra una etiqueta que se toca o arrastra · ghost: etiqueta sin línea (SL/TP aún sin poner)
                           min/max: límites al arrastrar · x: botón cerrar · col: 0-2, para que no se tapen · fit: incluir en la escala
+                      {fios:'tc', cmd:'prepend', bars}                historial más antiguo (respuesta a ev:'more')
+                      {fios:'tc', cmd:'range',   from}                encuadra desde esa fecha hasta hoy
                       {fios:'tc', cmd:'auto'}                         vuelve a la vista automática
                       {fios:'tc', cmd:'status',  text}
        gráfica → app  {fios:'tc', ev:'ready'}
                       {fios:'tc', ev:'drag', id, price, end}          mientras se arrastra (end:true al soltar)
+                      {fios:'tc', ev:'more'}                          hace falta historial anterior
                       {fios:'tc', ev:'dragCancel', id} · {ev:'tapLine', id} · {ev:'x', id}
                       {fios:'tc', ev:'error', msg} -->
 <style>
@@ -41,7 +44,7 @@ const chart=LC.createChart($('c'),{autoSize:true,
  layout:{background:{type:'solid',color:'#050a1c'},textColor:'#8fa3c7',fontFamily:'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif',fontSize:11},
  grid:{vertLines:{color:'#0d1b3d'},horzLines:{color:'#0d1b3d'}},
  rightPriceScale:{borderColor:'#1f3f9a',scaleMargins:{top:.14,bottom:.1}},
- timeScale:{borderColor:'#1f3f9a',timeVisible:true,secondsVisible:false,rightOffset:6,barSpacing:7},
+ timeScale:{borderColor:'#1f3f9a',timeVisible:true,secondsVisible:false,rightOffset:6,barSpacing:7,minBarSpacing:.08},
  crosshair:{mode:LC.CrosshairMode.Normal,vertLine:{color:'#2f6bff88',labelBackgroundColor:'#2f6bff'},horzLine:{color:'#2f6bff88',labelBackgroundColor:'#2f6bff'}},
  localization:{locale:'es-DO'},handleScale:{axisPressedMouseMove:true}});
 let bars=[],series=null,type='',dc=2,DG=null,frozen=null,stx='';
@@ -88,8 +91,11 @@ function place(){requestAnimationFrame(place);if(!series||!lines.size)return;con
   const y=Math.max(22,Math.min(h-16,y0));l.y=y0;l.out=y0<0||y0>h;const ew=l.el.offsetWidth,x=Math.max(4,Math.min(w-ew-2,X[l.o.col|0]));const tf='translate('+x.toFixed(1)+'px,'+(y-23).toFixed(1)+'px)';
   if(l.tf!=tf){l.tf=tf;l.el.style.transform=tf}l.el.style.visibility='';l.el.style.opacity=l.out?.75:1})}
 /* ----- Datos bajo el dedo (cruz) ----- */
+/* búsqueda binaria: el historial puede tener decenas de miles de velas */
+function at(t){let a=0,b=bars.length-1;while(a<=b){const c=a+b>>1;if(bars[c].time==t)return bars[c];if(bars[c].time<t)a=c+1;else b=c-1}return null}
 const f=v=>v.toLocaleString('en-US',{minimumFractionDigits:dc,maximumFractionDigits:dc});
-chart.subscribeCrosshairMove(p=>{const b=p&&p.time!==undefined&&p.point?bars.find(x=>x.time==p.time):null;$('st').textContent=b?'A '+f(b.open)+'  Mx '+f(b.high)+'  Mn '+f(b.low)+'  C '+f(b.close):stx});
+chart.subscribeCrosshairMove(p=>{const b=p&&p.time!==undefined&&p.point?at(p.time):null;$('st').textContent=b?'A '+f(b.open)+'  Mx '+f(b.high)+'  Mn '+f(b.low)+'  C '+f(b.close):stx});
+let asked=0;chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(!r||!bars.length||r.from>60||Date.now()-asked<4000)return;asked=Date.now();post({ev:'more'})});
 function view(){const n=bars.length;chart.priceScale('right').applyOptions({autoScale:true});if(n>90)chart.timeScale().setVisibleLogicalRange({from:n-90,to:n+6});else chart.timeScale().fitContent()}
 const H={
  init(m){dc=Math.max(0,Math.min(8,m.dc|0));if(m.daily!==undefined)chart.applyOptions({timeScale:{timeVisible:!m.daily}});if(!series)setType(T[m.type]?m.type:'candle');else if(m.type)setType(m.type);series.applyOptions({priceFormat:{type:'price',precision:dc,minMove:step()}})},
@@ -98,6 +104,9 @@ const H={
   series.setData(bars.map(conv));$('ld').style.display=bars.length?'none':'flex';$('ld').textContent=bars.length?'':String(m.empty||'Cargando datos…').slice(0,90);view()},
  update(m){if(!ok(m.bar))return;const b=nb(m.bar),l=bars[bars.length-1];if(l&&b.time<l.time)return;if(l&&b.time==l.time)bars[bars.length-1]=b;else bars.push(b);series.update(conv(b));$('ld').style.display='none'},
  lines(m){const L=Array.isArray(m.lines)?m.lines:[],keep=new Set(L.map(l=>l.id));[...lines.keys()].forEach(id=>{if(!keep.has(id))rmLine(id)});L.forEach(setLine)},
+ /* historial antiguo: se añade a la izquierda sin mover lo que se está viendo */
+ prepend(m){const t0=bars.length?bars[0].time:Infinity,b=(Array.isArray(m.bars)?m.bars:[]).filter(ok).map(nb).filter(x=>x.time<t0);if(!b.length)return;const w=chart.timeScale().getVisibleLogicalRange();bars=b.concat(bars);series.setData(bars.map(conv));if(w)chart.timeScale().setVisibleLogicalRange({from:w.from+b.length,to:w.to+b.length});asked=0},
+ range(m){const n=bars.length;if(!n)return;let i=bars.findIndex(x=>x.time>=+m.from);if(i<0)i=0;chart.priceScale('right').applyOptions({autoScale:true});chart.timeScale().setVisibleLogicalRange({from:Math.min(i,n-5),to:n+Math.max(1,(n-i)*.04)})},
  auto(){view()},
  status(m){stx=String(m.text||'').slice(0,60);$('st').textContent=stx}};
 window.addEventListener('message',e=>{if(e.origin!==ORIGIN||e.source!==parent)return;const m=e.data;if(!m||m.fios!=='tc'||!Object.prototype.hasOwnProperty.call(H,m.cmd))return;if(!series&&m.cmd!='init')H.init({dc:2});try{H[m.cmd](m)}catch(err){post({ev:'error',msg:String(err&&err.message||err).slice(0,80)})}});

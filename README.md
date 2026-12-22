@@ -46,6 +46,7 @@
 
 - `trading.js`: **MarketDataService** (Binance público por REST + WebSocket con reconexión; Twelve Data vía el Worker), motor de **paper trading** (Mercado/Límite/Stop, SL/TP, PnL flotante, puesta al día con velas al volver) y la pantalla `V='trade'` (Inversiones → *Trading en vivo*).
 - Pantalla completa (`tradeScr`/`tPaint` en `trading.js`): barra, gráfica, ticket (mercado/pendiente, monto/lotes, basado en riesgo, riesgo/beneficio) y vista horizontal. SL, TP y órdenes pendientes se arrastran en la gráfica (`drag`); en órdenes existentes el cambio se confirma antes de guardarse.
+- Historial antiguo: `MDS.older()` pide tramos anteriores (Binance 4×1000 velas; Twelve Data hasta 5000 por crédito con `end`) cuando la gráfica avisa con `more`. Tope: 4 años o 40.000 velas.
 - `chart.html`: **TradingChart** en un iframe con TradingView Lightweight Charts (`lib/lightweight-charts/`, Apache-2.0). Se controla con `postMessage`: `init`, `type`, `setData`, `update`, `lines` (entrada, SL, TP), `auto` y `status`; responde `ready`, `drag` (línea arrastrada), `tapLine` y `x`.
 - Velas normalizadas: `{time, open, high, low, close}` (`time` en segundos UTC).
 - Twelve Data: el Worker expone `GET /market/candles` y `GET /market/price` (solo fundadores aprobados), con caché y un freno de ~7 consultas por minuto (plan gratis: 8/min y 800/día). Sin el secreto `TWELVE_DATA_API_KEY` solo funciona cripto.
