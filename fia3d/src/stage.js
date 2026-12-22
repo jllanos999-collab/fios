@@ -48,7 +48,7 @@ export class Stage {
   }
 
   _lights() {
-    const s = this.scene;
+    const s = (this.lights = new THREE.Group()); this.scene.add(s);
     const key = new THREE.DirectionalLight(0xffffff, 1.55); key.position.set(-0.8, 1.6, 2.2); s.add(key);
     const fill = new THREE.DirectionalLight(0x9cc8ff, 0.35); fill.position.set(1.2, 0.8, 1.5); s.add(fill);
     // contraluz azul eléctrico: marca la silueta (junto con el rim de MToon)
@@ -75,6 +75,15 @@ export class Stage {
     }, 1024, 1024);
     const wm = new THREE.Mesh(new THREE.PlaneGeometry(9, 6), new THREE.MeshBasicMaterial({ map: wall }));
     wm.position.set(0, 2.2, -2.6); s.add(wm);
+    // cielo: el mismo azul alrededor, para poder girar la cámara 360°
+    const sky = this._panelTexture((g, w, h) => {
+      const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#040d26'); gr.addColorStop(0.45, '#0a1f4f'); gr.addColorStop(0.75, '#04102c'); gr.addColorStop(1, '#050e26');
+      g.fillStyle = gr; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(80,150,255,0.07)'; g.lineWidth = 1.5;
+      for (let x = 0; x <= w; x += 32) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h * 0.75); g.stroke(); }
+      for (let y = 0; y < h * 0.75; y += 32) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+    }, 1024, 512);
+    this.sky = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 9, 48, 1, true), new THREE.MeshBasicMaterial({ map: sky, side: THREE.BackSide, depthWrite: false })); this.sky.position.y = 2.2; this.sky.renderOrder = -2; this.sky.visible = false; s.add(this.sky);
+    this.wall = wm;
 
     const glowMat = (tex, k = 1.6) => new THREE.MeshBasicMaterial({ map: tex, transparent: true, color: new THREE.Color(k, k, k), depthWrite: false });
     // logo Fi y Fi.OS a la izquierda
@@ -121,7 +130,7 @@ export class Stage {
       m.rotation.x = -Math.PI / 2; m.position.y = 0.002; s.add(m); return m;
     };
     this.rings = [ring(0.42, 0.012, 1.8), ring(0.62, 0.008, 1.3), ring(0.95, 0.014, 1.1)];
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(3.5, 64), new THREE.MeshBasicMaterial({ color: 0x050e26 }));
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(9, 64), new THREE.MeshBasicMaterial({ color: 0x050e26 }));
     floor.rotation.x = -Math.PI / 2; s.add(floor);
     // partículas
     const N = 90, pos = new Float32Array(N * 3);
@@ -129,6 +138,47 @@ export class Stage {
     const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     this.dust = new THREE.Points(pg, new THREE.PointsMaterial({ color: new THREE.Color(0x6cc0ff).multiplyScalar(1.6), size: 0.025, transparent: true, opacity: 0.8, depthWrite: false }));
     s.add(this.dust);
+  }
+
+  /** Asiento de luz: aparece bajo Fia cuando se sienta (k de 0 a 1). */
+  setSeat(k, pos, yaw) {
+    if (k > 0 && !this.seat) {
+      const g = (this.seat = new THREE.Group()), box = new THREE.BoxGeometry(0.46, 0.38, 0.4);
+      const m = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: 0x0a1a3f })); m.position.y = 0.19; g.add(m);
+      const e = new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial({ color: new THREE.Color(BLUE).multiplyScalar(1.7) })); e.position.y = 0.19; g.add(e); this.scene.add(g);
+    }
+    if (!this.seat) return; this.seat.visible = k > 0.01; const c = Math.cos(yaw), n = Math.sin(yaw), z = -0.19;
+    this.seat.position.set(pos.x + z * n, 0, pos.z + z * c); this.seat.rotation.y = yaw; this.seatBox = { x: this.seat.position.x, y: 0.38 * k, z: this.seat.position.z, c, n, w: 0.23, d: 0.2 }; this.seat.scale.set(1, Math.max(0.01, k), 1);
+  }
+
+  /**
+   * Cámara con los dedos: arrastrar gira alrededor de Fia (360°), dos dedos acercan y mueven, la rueda acerca.
+   * Doble toque: vuelve al encuadre automático.
+   */
+  enableOrbit(getCenter) {
+    const c = this.renderer.domElement, o = (this.orbit = { on: false, yaw: 0, pitch: 0, dist: 4, pan: new THREE.Vector3(), vy: 0, vp: 0, center: getCenter }), P = new Map();
+    this.sky && (this.sky.visible = true);
+    const begin = () => { if (o.on) return; const d = this.camera.position.clone().sub(this.target); o.dist = d.length(); o.yaw = Math.atan2(d.x, d.z); o.pitch = Math.asin(d.y / o.dist); o.pan.copy(this.target); const k = getCenter(); o.pan.x -= k.x; o.pan.z -= k.z; o.on = true; };
+    const two = () => { const [a, b] = [...P.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+    const pan = (dx, dy) => { const k = (2 * o.dist * Math.tan((this.camera.fov * Math.PI) / 360)) / c.clientHeight; o.pan.x -= dx * k * Math.cos(o.yaw); o.pan.z += dx * k * Math.sin(o.yaw); o.pan.y = Math.min(2, Math.max(0.6, o.pan.y + dy * k)); const l = Math.hypot(o.pan.x, o.pan.z); if (l > 1.2) { o.pan.x *= 1.2 / l; o.pan.z *= 1.2 / l; } };
+    const zoom = (f) => { o.dist = Math.min(7, Math.max(0.7, o.dist * f)); };
+    c.addEventListener('pointerdown', (e) => { P.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { c.setPointerCapture(e.pointerId); } catch {} o.vy = o.vp = 0; });
+    c.addEventListener('pointermove', (e) => {
+      const p = P.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y;
+      if (P.size === 1) { if (!o.on && Math.hypot(dx, dy) < 4) return; begin(); if (e.shiftKey || e.buttons === 2) pan(dx, dy); else { o.vy = -dx * 0.008; o.vp = dy * 0.006; o.yaw += o.vy; o.pitch = Math.min(1.2, Math.max(0.03, o.pitch + o.vp)); } p.x = e.clientX; p.y = e.clientY; }
+      else if (P.size === 2) { begin(); const a = two(); p.x = e.clientX; p.y = e.clientY; const b = two(); if (a.d > 0) zoom(a.d / b.d); pan(b.x - a.x, b.y - a.y); }
+    });
+    const up = (e) => { P.delete(e.pointerId); }; c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up); c.addEventListener('contextmenu', (e) => e.preventDefault());
+    c.addEventListener('wheel', (e) => { e.preventDefault(); begin(); zoom(Math.exp(e.deltaY * 0.001)); }, { passive: false });
+    this._orbiting = () => P.size > 0;
+  }
+  /** Vuelve al encuadre automático de frente. */
+  resetCamera() { if (this.orbit) this.orbit.on = false; }
+  /** Gira la cámara a un ángulo (grados: 0 = de frente, 180 = por detrás). */
+  viewFrom(deg) {
+    if (!this.orbit) return; const o = this.orbit;
+    if (!o.on) { const d = this.camera.position.clone().sub(this.target); o.dist = d.length(); o.yaw = Math.atan2(d.x, d.z); o.pitch = Math.asin(d.y / o.dist); o.pan.copy(this.target); const k = o.center(); o.pan.x -= k.x; o.pan.z -= k.z; o.on = true; }
+    o.goal = o.yaw + ((((deg * Math.PI) / 180 - o.yaw + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
   }
 
   resize() {
@@ -196,9 +246,21 @@ export class Stage {
     // la cámara se desliza al nuevo encuadre (cambio de plano o de interfaz)
     if (!this.manualCamera) {
       const k = 1 - Math.exp(-dt * 4);
-      this.camera.position.lerp(this._camGoal.pos, k); this.target.lerp(this._camGoal.tgt, k);
+      const o = this.orbit, c = o ? o.center() : { x: 0, z: 0 }; // la cámara acompaña a Fia si se mueve
+      if (o && o.on) {
+        if (o.goal != null) { if (this._orbiting()) o.goal = null; else { o.yaw += (o.goal - o.yaw) * k; if (Math.abs(o.goal - o.yaw) < 0.003) o.goal = null; } }
+        else if (!this._orbiting()) { o.yaw += o.vy; o.pitch = Math.min(1.2, Math.max(0.03, o.pitch + o.vp)); const f = Math.exp(-dt * 6); o.vy *= f; o.vp *= f; }
+        o.cx = (o.cx ?? c.x) + (c.x - (o.cx ?? c.x)) * k; o.cz = (o.cz ?? c.z) + (c.z - (o.cz ?? c.z)) * k;
+        this.target.set(o.pan.x + o.cx, o.pan.y, o.pan.z + o.cz); const q = Math.cos(o.pitch) * o.dist;
+        this.camera.position.set(this.target.x + Math.sin(o.yaw) * q, Math.max(0.06, this.target.y + Math.sin(o.pitch) * o.dist), this.target.z + Math.cos(o.yaw) * q);
+      } else {
+        const g = this._camGoal; this._cg = this._cg || new THREE.Vector3();
+        this.camera.position.lerp(this._cg.copy(g.pos).setX(g.pos.x + c.x * 0.7).setZ(g.pos.z + c.z * 0.5), k); this.target.lerp(this._cg.copy(g.tgt).setX(g.tgt.x + c.x * 0.7).setZ(g.tgt.z + c.z * 0.5), k);
+      }
     }
     this.camera.lookAt(this.target);
+    // las luces acompañan a la cámara: por detrás Fia se ve igual de iluminada que de frente
+    if (this.orbit || this.freeLights) this.lights.rotation.y = Math.atan2(this.camera.position.x - this.target.x, this.camera.position.z - this.target.z);
     // solo avanzar (p. ej. para llegar rápido a un cuadro al renderizar por partes): las matrices se
     // actualizan igual que al dibujar, así la física sigue idéntica
     if (!draw) { this.scene.updateMatrixWorld(); return; }

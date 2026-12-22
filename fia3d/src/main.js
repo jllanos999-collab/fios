@@ -1,5 +1,5 @@
 // Página de demostración: Fia en 3D en tiempo real con botones de gestos, caras y habla.
-import { createFia, GESTURES, EXPRESSIONS } from './avatar.js';
+import { createFia, GESTURES, EXPRESSIONS, STANCES } from './avatar.js';
 
 const $ = (s) => document.querySelector(s);
 const params = new URLSearchParams(location.search);
@@ -7,6 +7,8 @@ const params = new URLSearchParams(location.search);
 const LABELS = {
   wave: 'Saludar', explain: 'Explicar', point: 'Señalar', think: 'Pensar', surprise: 'Sorpresa',
   cheer: 'Celebrar', heart: 'Mano al pecho', peace: 'Paz ✌️', selfie: 'Selfie',
+  base: 'De pie', relax: 'Relajada', relaxR: 'Relajada (otro lado)', crossed: 'Pierna cruzada', tiptoe: 'De puntillas',
+  kickback: 'Pie atrás', lean: 'Inclinada', crouch: 'Agachada', sit: 'Sentada',
   neutral: 'Normal', happy: 'Feliz', wink: 'Guiño', concern: 'Preocupada',
 };
 
@@ -24,12 +26,27 @@ async function boot() {
   const ui = $('#ui');
   const fit = () => fia.stage.setInsets({ top: 36, bottom: ui.offsetHeight * 0.85 });
   new ResizeObserver(fit).observe(ui); fit();
-  // doble toque: cuerpo entero <-> medio cuerpo
-  $('#c').addEventListener('dblclick', () => fia.stage.setShot(fia.stage.shot === 'full' ? 'bust' : 'full'));
+  // un dedo gira la cámara, dos dedos acercan y desplazan
+  fia.stage.enableOrbit(() => fia.vrm.scene.position);
+  // doble toque: vuelve al encuadre de frente; si ya está, cuerpo entero <-> medio cuerpo
+  $('#c').addEventListener('dblclick', () => fia.stage.orbit.on ? fia.stage.resetCamera() : fia.stage.setShot(fia.stage.shot === 'full' ? 'bust' : 'full'));
 
   const g = $('#gestures'), e = $('#faces');
   for (const k of Object.keys(GESTURES)) g.append(btn(LABELS[k] || k, () => fia.play(k)));
   for (const k of Object.keys(EXPRESSIONS)) e.append(btn(LABELS[k] || k, () => fia.setExpression(k)));
+  for (const k of Object.keys(STANCES)) $('#stances').append(btn(LABELS[k] || k, () => fia.stance(k)));
+  const F = { x: 0, z: 1 };
+  for (const [t, f] of [
+    ['Caminar en el sitio', () => fia.move({ ...F, inPlace: true })], ['Correr en el sitio', () => fia.move({ ...F, inPlace: true, run: true })],
+    ['Parar', () => fia.stop()], ['Dar una vuelta', () => fia.spin(1)], ['Media vuelta', () => fia.anim.body.turn(180)],
+    ['Saltar', () => fia.jump()], ['Saltar y celebrar', () => { fia.jump(); fia.play('cheer'); }], ['Pasitos', () => fia.dance(6)], ['Volver al centro', () => fia.home()],
+  ]) $('#moves').append(btn(t, f));
+  for (const [t, d] of [['Frente', 0], ['3/4', 40], ['Lado derecho', 90], ['Espalda', 180], ['Lado izquierdo', -90]]) $('#views').append(btn(t, () => fia.stage.viewFrom(d)));
+  $('#views').append(btn('Centrar cámara', () => fia.stage.resetCamera()));
+  const tabs = [...document.querySelectorAll('#tabs button')];
+  const tab = (id) => { for (const b of tabs) b.classList.toggle('on', b.dataset.t === id); for (const r of document.querySelectorAll('.opts')) r.hidden = r.id !== id; $('#joy').hidden = id !== 'moves'; };
+  for (const b of tabs) b.onclick = () => tab(b.dataset.t);
+  tab('gestures'); joystick($('#joy'), fia);
   $('#say').addEventListener('submit', (ev) => {
     ev.preventDefault(); const t = $('#txt').value.trim(); if (t) { fia.play('explain'); fia.say(t); }
   });
@@ -55,6 +72,21 @@ async function demo(fia) {
   fia.play('heart'); await fia.say('Siempre estoy contigo.'); await sleep(500);
   fia.play('peace'); await sleep(2600);
   window.demoDone = true;
+}
+
+/** Palanca: Fia va hacia donde se empuja, visto desde la cámara; a fondo, corre. */
+function joystick(el, fia) {
+  const k = el.firstElementChild; let id = null;
+  const set = (e) => {
+    const r = el.getBoundingClientRect(), R = r.width / 2; let x = (e.clientX - r.left - R) / R, y = (e.clientY - r.top - R) / R; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
+    k.style.transform = `translate(${x * R * 0.6}px,${y * R * 0.6}px)`;
+    if (l < 0.25) return fia.stop();
+    const o = fia.stage.orbit, a = o && o.on ? o.yaw : 0; fia.move({ x: x * Math.cos(a) + y * Math.sin(a), z: y * Math.cos(a) - x * Math.sin(a), run: l > 0.92 });
+  };
+  const end = (e) => { if (e.pointerId !== id) return; id = null; k.style.transform = ''; fia.stop(); };
+  el.addEventListener('pointerdown', (e) => { id = e.pointerId; try { el.setPointerCapture(id); } catch {} set(e); });
+  el.addEventListener('pointermove', (e) => { if (e.pointerId === id) set(e); });
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
 }
 
 function btn(label, fn) { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; return b; }

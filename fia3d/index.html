@@ -19,7 +19,11 @@
   .row::-webkit-scrollbar{display:none}
   button{flex:none;border:1px solid #2a8cff;background:rgba(14,40,100,.75);color:#eaf6ff;border-radius:18px;padding:7px 13px;font:inherit;cursor:pointer}
   button:active{background:#2a8cff}
-  #faces button{border-color:#5ab4ff80}
+  #tabs button{border-color:transparent;background:none;color:#9cc4ea;padding:4px 10px}
+  #tabs button.on{color:#fff;box-shadow:inset 0 -2px #3aa0ff;border-radius:0}
+  [hidden]{display:none!important}
+  #joy{position:absolute;left:14px;bottom:calc(100% + 6px);width:112px;height:112px;border-radius:50%;border:1px solid #2a8cff80;background:rgba(14,40,100,.35);touch-action:none}
+  #joy i{position:absolute;left:32px;top:32px;width:48px;height:48px;border-radius:50%;background:#2a8cffb0;pointer-events:none}
   form{display:flex;gap:6px}
   input{flex:1;min-width:0;border:1px solid #2a8cff80;background:rgba(4,11,31,.8);color:#eaf6ff;border-radius:18px;padding:8px 13px;font:inherit}
   #stats{position:fixed;top:calc(8px + env(safe-area-inset-top));left:8px;font-size:12px;background:rgba(4,11,31,.7);padding:4px 8px;border-radius:8px;display:none}
@@ -33,8 +37,13 @@
 <div id="stats"></div>
 <button id="perf" title="Ver rendimiento">FPS</button>
 <div id="ui">
-  <div class="row" id="gestures"></div>
-  <div class="row" id="faces"></div>
+  <div id="joy" aria-label="Palanca para mover a Fia"><i></i></div>
+  <div class="row" id="tabs"><button data-t="gestures">Gestos</button><button data-t="faces">Caras</button><button data-t="stances">Poses</button><button data-t="moves">Moverse</button><button data-t="views">Vista</button></div>
+  <div class="row opts" id="gestures"></div>
+  <div class="row opts" id="faces" hidden></div>
+  <div class="row opts" id="stances" hidden></div>
+  <div class="row opts" id="moves" hidden></div>
+  <div class="row opts" id="views" hidden></div>
   <form id="say"><input id="txt" placeholder="Escribe algo para que Fia lo diga" maxlength="200"><button>Decir</button></form>
 </div>
 <script type="module" src="./fia3d.js"></script>

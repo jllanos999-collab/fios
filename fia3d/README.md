@@ -36,8 +36,13 @@ Página de prueba: `fia3d/index.html` (en GitHub Pages: `/fios/fia3d/`).
 - **`lipsync.js` · boca.** Sin audio, la boca sigue las vocales del texto (A, I, U, E, O). Con audio
   (por ejemplo la voz de ElevenLabs), la boca sigue el volumen y el timbre de la voz en vivo. Con los
   tiempos por letra de ElevenLabs (`with-timestamps`), cada vocal cae en su milisegundo (`sayAligned`).
+- **`cloth.js` · tela.** Mangas y falda son tubos de partículas cosidas entre sí que caen por gravedad,
+  se pliegan y chocan con el cuerpo, el asiento y el suelo. Los huesos `J_Sec_*` del VRM siguen a esas
+  partículas. Los ajustes (peso, amortiguación, rigidez) están juntos en `CLOTH`.
+- **`body.js` · piernas y movimiento.** Cinemática inversa: cada pie se queda clavado en el suelo mientras
+  apoya. Posturas (`STANCES`), ciclo de caminar y correr (`GAIT`), girar, saltar, dar una vuelta y pasitos.
 - **`avatar.js` · API pública** (`createFia`, `FiaAvatar`).
-- La física secundaria (falda, mangas, corbata, mechones) y los huesos de giro (antebrazos, brazos,
+- La física secundaria (busto, corbata, mechones) y los huesos de giro (antebrazos, brazos,
   hombros, muslos) vienen dentro del VRM y los mueve three-vrm (`VRMC_springBone`, `VRMC_node_constraint`).
 
 ## Usarlo dentro de la app
@@ -56,6 +61,12 @@ Página de prueba: `fia3d/index.html` (en GitHub Pages: `/fios/fia3d/`).
 |---|---|
 | `fia.react({reply, expression})` | Cara + gesto que combina + boca hablando el texto. |
 | `fia.play(gesto, {hold})` | `wave`, `explain`, `point`, `think`, `surprise`, `cheer`, `heart`, `peace`, `selfie`, `present` (mano abierta hacia la derecha de la pantalla) y `pointSide` (señala de lado). `hold`: segundos que mantiene la pose final. Devuelve una promesa que termina con el gesto. |
+| `fia.stance(postura)` | `base`, `relax`, `relaxR`, `crossed`, `tiptoe`, `kickback`, `lean`, `crouch`, `sit`. |
+| `fia.move({x, z, run, inPlace, strafe})` | Camina hacia esa dirección (`z: 1` = hacia la cámara, `x: 1` = derecha de la pantalla). `run`: corre. `inPlace`: sin avanzar. `strafe`: sin girar el cuerpo. Se para sola en el borde del escenario. |
+| `fia.stop()` · `fia.home()` | Se detiene · vuelve caminando al centro. |
+| `fia.turnTo(grados)` · `fia.spin(vueltas)` | Gira hasta un ángulo (0 = de frente, 180 = de espaldas) · da vueltas. |
+| `fia.jump()` · `fia.dance(tiempos)` | Salta · pasitos de baile. |
+| `fia.stage.enableOrbit(centro)` | Un dedo gira la cámara, dos dedos acercan y desplazan. `viewFrom(grados)` y `resetCamera()` la colocan. |
 | `fia.setExpression(cara)` | `neutral`, `happy`, `wink`, `think`, `concern`, `surprise` (las mismas que manda `worker.js`). |
 | `fia.say(texto)` | Mueve la boca sin audio. |
 | `fia.attachAudio(audio)` | Mueve la boca con un `<audio>` que está sonando. |

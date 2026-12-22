@@ -2,6 +2,7 @@
 // (respiración, balanceo, parpadeo, mirada) + expresiones + lip-sync.
 import * as THREE from 'three';
 import { LipSync } from './lipsync.js';
+import { FiaBody } from './body.js';
 
 // gestos: secuencias de poses [segundos, pose]; terminan volviendo a 'idle'
 export const GESTURES = {
@@ -46,7 +47,7 @@ export class FiaAnimator {
     this.seq = null; this.seqT = 0; this.seqName = null; this.queue = [];
     this.face = { cur: {}, target: {} }; this.exprName = 'neutral'; this._faceLock = 0;
     this.blink = { next: 1.5, t: -1 };
-    this.lip = new LipSync();
+    this.lip = new LipSync(); this.body = new FiaBody(vrm, poses); this.gestW = 0;
     this.t = 0;
     // mirada: sigue a la cámara con pequeños saltos de ojos
     this.lookTarget = new THREE.Object3D(); this.camera = camera; this.sacc = new THREE.Vector3(); this.saccNext = 0;
@@ -127,18 +128,16 @@ export class FiaAnimator {
     add('hips', 0, 0.025 * Math.sin(t * 0.45), 0.012 * Math.sin(t * 0.6 + 1));
     add('neck', 0.015 * Math.sin(t * 0.9 + 2) + talk * 0.03 * Math.sin(t * 7.5), 0.04 * Math.sin(t * 0.37), 0);
     add('head', talk * 0.025 * Math.sin(t * 5.3 + 1), 0.03 * Math.sin(t * 0.53 + 0.5), 0.02 * Math.sin(t * 0.41));
-    if (this.seqName === 'cheer' && this.seq) add('hips', 0, 0, 0);
+
+    // cuerpo entero: piernas con los pies clavados al suelo, caminar, girar, saltar...
+    this.gestW += ((this.seq || this.poseName !== 'idle' ? 1 : 0) - this.gestW) * (1 - Math.exp(-dt / 0.15));
+    const bounce = this.seq && this.seqName === 'cheer' ? Math.abs(Math.sin(this.seqT * Math.PI * 2.4)) * 0.025 - 0.02 : 0;
+    const hipPos = this.body.update(dt, this.cur, this.gestW, bounce + 0.002 * br);
 
     for (const b of this.bones) {
       const n = this.h.getNormalizedBoneNode(b); if (n) n.quaternion.copy(this.cur[b]);
     }
-    // rebote al celebrar
-    const hips = this.h.getNormalizedBoneNode('hips');
-    if (hips) {
-      if (!this._hip0) this._hip0 = hips.position.clone();
-      const bounce = this.seq && this.seqName === 'cheer' ? Math.abs(Math.sin(this.seqT * Math.PI * 2.4)) * 0.025 : 0;
-      hips.position.copy(this._hip0); hips.position.y += bounce + 0.002 * br;
-    }
+    const hips = this.h.getNormalizedBoneNode('hips'); if (hips) hips.position.copy(hipPos);
 
     // mirada
     if (this.camera) {
@@ -146,6 +145,9 @@ export class FiaAnimator {
       this.lookTarget.position.copy(this.camera.position).add(this.sacc);
       const lo = LOOK_OFFSET[this.poseName];
       if (lo) { this.lookTarget.position.x += lo[0]; this.lookTarget.position.y += lo[1]; this.lookTarget.position.z += lo[2]; }
+      // de lado o de espaldas no tuerce los ojos: mira hacia donde camina
+      const sp = this.vrm.scene.position, a = this.body.yaw, dx = this.lookTarget.position.x - sp.x, dz = this.lookTarget.position.z - sp.z;
+      if ((dx * Math.sin(a) + dz * Math.cos(a)) / (Math.hypot(dx, dz) || 1) < 0.45) this.lookTarget.position.set(sp.x + Math.sin(a) * 3 + this.sacc.x, 1.35 + this.sacc.y, sp.z + Math.cos(a) * 3);
       if (this.gaze) this.lookTarget.position.add(this.gaze); // mirada extra pedida desde fuera (p. ej. mirar el teléfono)
     }
 

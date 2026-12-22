@@ -26,7 +26,7 @@ import fia4 as A
 # ------------------------------------------------------------------ 1. proporciones
 LEG_SCALE = 0.55          # muslos y caderas: un poco más finos que v7 (como la referencia)
 A.SLEEVE_XE = (0.565, 0.565)   # las dos mangas pasan la muñeca
-A.SLEEVE_FL = 0.072            # campana grande al final
+A.SLEEVE_FL = 0.052            # campana al final (la tela cae: ver sleeve_rig y fia3d/src/cloth.js)
 A.FIOS_SIZE = 0.026            # Fi.OS del pecho más grande
 A.FIOS_SPACE = 1.12            # y con las letras separadas (no se lee "FLOS")
 
@@ -415,8 +415,10 @@ def leg_radius(body, c):
                 if abs(v.co.z - c.z) < 0.01 and v.co.x * sx > 0.005 and math.hypot(v.co.x - c.x, v.co.y - c.y) < 0.15)
     return ds[int(len(ds) * 0.85)] if ds else 0.07
 
-def sleeve_rig(o, NB=2, NA=4):
-    """Cada manga: 4 cadenas (arriba, delante, abajo, detrás) desde la mitad del antebrazo hasta el puño."""
+def sleeve_rig(o, NB=3, NA=8):
+    """Cada manga: malla de 8 cadenas x 3 huesos alrededor del antebrazo, desde su primer tercio hasta el puño.
+    En el visor de Fi.OS la mueve una tela de verdad (fia3d/src/cloth.js: las 8 cadenas van cosidas entre sí);
+    los resortes con límite de aquí son para otros visores VRM."""
     B = A.ARM.data.bones
     for S_, sx in (('L', 1), ('R', -1)):
         V = [v for v in tagged(o, '_sleeve') if v.co.x * sx > 0.17]
@@ -442,7 +444,7 @@ def sleeve_rig(o, NB=2, NA=4):
                         1 for p in sl if abs(wrap(math.atan2(p.z - cz, p.y - cy) - a)) < math.pi / NA))
                 J.append(Vector((x * sx, cy + r * math.cos(a), cz + r * math.sin(a))))
             d, names = chain(f'J_Sec_{S_}_Sleeve{j}', lo.name, J); defs += d; chains.append((a, names))
-            spring(f'Sleeve{S_}{j}', names, 1.1, 0.35, 0.45, 0.02, [f'{S_}Arm'])
+            spring(f'Sleeve{S_}{j}', names, 1.1, 0.35, 0.55, 0.012, [f'{S_}Arm', 'Spine', 'UpperChest', 'Legs'], limit={'cone': 32.0})
         add_bones(defs)
         for v in V:
             x = v.co.x * sx
