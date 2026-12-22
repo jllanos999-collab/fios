@@ -7,6 +7,7 @@ on:
       - 'index.html'
       - 'privacy.html'
       - 'trading.js'
+      - 'invest.js'
       - 'chart.html'
       - 'lib/**'
       - '.github/workflows/apk.yml'
@@ -48,7 +49,7 @@ jobs:
           grep -q "const APK_BUILD=${{ github.run_number }};" www/index.html || { echo "No se pudo poner el número de versión en la app"; exit 1; }
           cp ../privacy.html www/privacy.html || true
           # Trading en vivo: módulo, gráfica (TradingChart) y librería de TradingView
-          cp ../trading.js ../chart.html www/
+          cp ../trading.js ../invest.js ../chart.html www/
           mkdir -p www/lib && cp -r ../lib/lightweight-charts www/lib/
           cp ../manifest.webmanifest www/ || true
           cp -r ../icons www/ || true
