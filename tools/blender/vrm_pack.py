@@ -196,8 +196,10 @@ def main():
     mesh_idx = {m['name']: i for i, m in enumerate(out['meshes'])}
     for nm in ('Body', 'Face', 'Hair'):
         i = name2node[nm]; nodes[i]['mesh'] = mesh_idx[nm]; nodes[i]['skin'] = 0
-    nodes.append({'name': 'Outfit', 'mesh': mesh_idx['Outfit'], 'skin': 0}); out_node = len(nodes) - 1
-    roots.append(out_node)
+    out_nodes = []
+    for nm in ('Outfit', 'Sheer'):              # Sheer: tela transparente (solo el traje de playa)
+        if nm in mesh_idx: nodes.append({'name': nm, 'mesh': mesh_idx[nm], 'skin': 0}); out_nodes.append(len(nodes) - 1)
+    roots += out_nodes
     out['nodes'] = nodes
     out['scenes'] = [{'nodes': roots}]; out['scene'] = 0
     # rejillas de tela para el visor de Fi.OS (otros visores las ignoran), en coordenadas glTF de reposo
@@ -233,6 +235,13 @@ def main():
                  'emissiveFactor': [1, 1, 1], 'emissiveTexture': {'index': etex, 'texCoord': 0},
                  'extensions': {'KHR_materials_unlit': {}, 'KHR_materials_emissive_strength': {'emissiveStrength': 6.0},
                                 'VRMC_materials_mtoon': outfit_mtoon(btex, stex)}}
+        elif nm == 'Fia_Sheer':
+            m = {'name': nm, 'alphaMode': 'BLEND', 'doubleSided': True,
+                 'pbrMetallicRoughness': {'baseColorFactor': [0.72, 0.88, 1.0, 0.34], 'metallicFactor': 0, 'roughnessFactor': 1}, 'emissiveFactor': [0, 0, 0],
+                 'extensions': {'KHR_materials_unlit': {}, 'VRMC_materials_mtoon': dict(
+                     specVersion='1.0', transparentWithZWrite=False, renderQueueOffsetNumber=0, shadeColorFactor=[0.5, 0.72, 0.98], shadingShiftFactor=-0.05,
+                     shadingToonyFactor=0.6, giEqualizationFactor=0.9, parametricRimColorFactor=[0.35, 0.5, 0.6], parametricRimFresnelPowerFactor=2.6,
+                     parametricRimLiftFactor=0.0, rimLightingMixFactor=0.6, outlineWidthMode='none', outlineWidthFactor=0.0)}}
         else:
             m = em
         mats.append(m)
@@ -254,7 +263,7 @@ def main():
     for nm, (binds, ob) in CUSTOM_EXPR.items():
         custom[nm] = {'isBinary': False, 'overrideBlink': ob, 'overrideLookAt': 'none', 'overrideMouth': 'none',
                       'morphTargetBinds': [{'node': face_node, 'index': short[k], 'weight': w} for k, w in binds]}
-    vrm['firstPerson']['meshAnnotations'].append({'node': out_node, 'type': 'auto'})
+    vrm['firstPerson']['meshAnnotations'] += [{'node': i, 'type': 'auto'} for i in out_nodes]
     meta = vrm['meta']
     meta.update({'name': 'Fia (Fi.OS)', 'version': 'rt1', 'authors': ['Fi.OS'],
                  'copyrightInformation': 'Fia (c) Fi.OS. Base: VRM1_Constraint_Twist_Sample (c) 2022 pixiv Inc.',

@@ -206,7 +206,7 @@ export class FiaCloth {
       _a.setFromMatrixPosition(T.up.matrixWorld).toArray(T.o); _b.setFromMatrixPosition(T.lo.matrixWorld).sub(_a); T.len = _b.length(); _b.normalize().toArray(T.d);
       T.up.getWorldQuaternion(_q); _v.copy(T.lx).applyQuaternion(_q); _v.addScaledVector(_b, -_v.dot(_b)).normalize().toArray(T.x); _v.copy(T.ln).applyQuaternion(_q); _v.addScaledVector(_b, -_v.dot(_b)).normalize().toArray(T.n);
     }
-    sk && sk.begin(); dr.begin();
+    sk && sk.begin(); dr.begin(this.seat);
     for (let i = 1; i <= n; i++) {
       const u = i / n; for (const c of this.allCaps) for (let k = 0; k < 6; k++) c.p[k] = c.q0[k] + (c.q1[k] - c.q0[k]) * u;
       sk && sk.sub(u, h, this.legCaps, this.seat); dr.sub(u, n, h, this.seat);

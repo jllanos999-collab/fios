@@ -15,6 +15,8 @@ export const DRAPE = {
     roll: 0.5,                 // al levantar el brazo puede recogerse hacia el codo hasta esta fracción de su largo
     margin: 0.007, own: 0.004, // separación de la piel (y extra con su propio brazo)
   },
+  // paño de la chaqueta de playa: cosido a las dos mangas, cuelga libre por la espalda
+  cape: { gravity: 9.8, damp: 0.965, carry: 0.55, lift: 0.35, mem: [0], warp: 0.35, weft: 0.12, shear: [0.25, 0.02], bendV: 0.06, bendU: 0.09, margin: 0.012, settle: 1.2, side: [1, 1, 1, 1, 0.6, 0.25] }, // side: cuánto obliga a cada columna la regla _between · lift: no sube más que esto (fracción de su largo) sobre su costura
 };
 const _v = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _inv = new THREE.Matrix4();
 
@@ -49,9 +51,14 @@ class Grid {
   constructor(vrm, def, cfg) {
     Object.assign(this, { def, cfg, NA: def.NA, NR: def.NR, wrap: def.wrap, side: def.side === 'L' ? 'left' : def.side === 'R' ? 'right' : null });
     const { NA, NR } = this, N = (this.N = NA * NR), id = (i, j) => i * NA + (this.wrap ? (j + NA) % NA : j);
-    this.root = vrm.scene.getObjectByName(def.root); this.R = Float64Array.from(def.p);
-    _inv.copy(this.root.matrixWorld).invert(); this.local = Array.from({ length: N }, (_, k) => new THREE.Vector3().fromArray(this.R, k * 3).applyMatrix4(vrm.scene.matrixWorld).applyMatrix4(_inv));
-    this.w = new Float64Array(N).fill(1); for (let j = 0; j < NA; j++) this.w[j] = 0;
+    this.root = vrm.scene.getObjectByName(def.root); this.R = Float64Array.from(def.p); this.w = new Float64Array(N).fill(1); const rest = Array.from({ length: N }, (_, k) => new THREE.Vector3().fromArray(this.R, k * 3).applyMatrix4(vrm.scene.matrixWorld));
+    if (def.pins) { // sujeta por puntos sueltos, cada uno a los huesos de la piel que tiene debajo
+      const nodes = {}, bone = (n) => (nodes[n] ||= vrm.scene.getObjectByName(n)); this.pins = def.pins; for (const k of def.pins) this.w[k] = 0;
+      this.rest = rest; this.restInv = this.root.matrixWorld.clone().invert();
+      this.skin = def.skin.map((ws, k) => { const t = ws.reduce((a, q) => a + q[1], 0); return ws.map(([n, w]) => [bone(n), w / t, rest[k].clone().applyMatrix4(_inv.copy(bone(n).matrixWorld).invert())]); });
+    } else {
+      _inv.copy(this.root.matrixWorld).invert(); this.local = rest.map((p) => p.applyMatrix4(_inv)); this.pins = Array.from({ length: NA }, (_, j) => j); for (const j of this.pins) this.w[j] = 0;
+    }
     this.mem = Float64Array.from({ length: N }, (_, k) => cfg.mem[Math.min(cfg.mem.length - 1, (k / NA) | 0)]);
     for (const n of ['x', 'p', 'g0', 'g1']) this[n] = new Float64Array(N * 3);
     // costuras: a, b, largo, rigidez al estirar y al encoger
@@ -75,19 +82,47 @@ class Grid {
     for (let o = hand.parent; o && o !== this.root; o = o.parent) u.applyMatrix4(o.matrix); u.normalize(); this.ax = this.local.map((p) => p.dot(u));
   }
 
-  _goals(out) { const m = this.root.matrixWorld; for (let k = 0; k < this.N; k++) _v.copy(this.local[k]).applyMatrix4(m).toArray(out, k * 3); }
-  reset() { this._goals(this.g1); this.g0.set(this.g1); this.x.set(this.g1); this.p.set(this.g1); }
+  /** Chaqueta: brazos entre los que cuelga. */
+  setArms(caps, h) {
+    this.arms = [['left', -1], ['right', 1]].map(([s, dir]) => {
+      const up = h.getRawBoneNode(s + 'UpperArm'), m = new Float64Array(this.NA); this.cfg.side.forEach((k, i) => { m[dir > 0 ? i : this.NA - 1 - i] = k; });
+      return { up, m, down: new THREE.Vector3(0, -1, 0).applyQuaternion(up.getWorldQuaternion(new THREE.Quaternion()).invert()), dir: new THREE.Vector3(), seg: caps.filter((c) => c.own === s).map((c) => ({ c, r: c.r })) };
+    });
+  }
+
+  _goals(out) {
+    if (this.local) { const m = this.root.matrixWorld; for (let k = 0; k < this.N; k++) _v.copy(this.local[k]).applyMatrix4(m).toArray(out, k * 3); return; }
+    for (const k of this.pins) { _v.set(0, 0, 0); for (const [b, w, p] of this.skin[k]) _v.addScaledVector(_a.copy(p).applyMatrix4(b.matrixWorld), w); _v.toArray(out, k * 3); } // (el resto no tiene memoria de forma)
+  }
+
+  /** Chaqueta: colgada recta desde los dos brazos, tal como estén ahora. */
+  _hang(out) {
+    const { NA, NR, rest, pins } = this, e = _inv.multiplyMatrices(this.root.matrixWorld, this.restInv).elements, yaw = Math.atan2(e[8], e[10]), up = new THREE.Vector3(0, 1, 0), n = pins.length / 2, a = pins[n - 1], b = pins[n];
+    const off = (i, j) => _b.copy(rest[i]).sub(rest[j]).applyAxisAngle(up, yaw);
+    for (let j = a + 1; j < b; j++) { const t = (j - a) / (b - a); _v.copy(rest[j]).addScaledVector(rest[a], t - 1).addScaledVector(rest[b], -t).applyAxisAngle(up, yaw); for (let c = 0; c < 3; c++) out[j * 3 + c] = out[a * 3 + c] * (1 - t) + out[b * 3 + c] * t + _v.getComponent(c); }
+    for (let k = NA; k < NA * NR; k++) { const j = k % NA; off(k, j); for (let c = 0; c < 3; c++) out[k * 3 + c] = out[j * 3 + c] + _b.getComponent(c); }
+  }
+
+  reset() { this._goals(this.g1); if (!this.local) this._hang(this.g1); this.g0.set(this.g1); this.x.set(this.g1); this.p.set(this.g1); this.fresh = this.cfg.settle || 0; }
 
   begin(caps) {
-    const { g0, g1, x, N, NA } = this; g0.set(g1); this._goals(g1);
+    const { g0, g1, x, N } = this; g0.set(g1); this._goals(g1);
     // salto brusco (carga, cambio de lugar): la tela empieza de nuevo en su forma en vez de dar un latigazo
-    let far = 0; for (let q = 0; q < NA * 3; q += 3) far = Math.max(far, Math.hypot(g1[q] - g0[q], g1[q + 1] - g0[q + 1], g1[q + 2] - g0[q + 2]));
+    let far = 0; for (const k of this.pins) { const q = k * 3; far = Math.max(far, Math.hypot(g1[q] - g0[q], g1[q + 1] - g0[q + 1], g1[q + 2] - g0[q + 2])); }
     if (far > DRAPE.jump) this.reset();
     // solo se prueban los choques con lo que está cerca
     let cx = 0, cy = 0, cz = 0; for (let q = 0; q < N * 3; q += 3) { cx += x[q]; cy += x[q + 1]; cz += x[q + 2]; } cx /= N; cy /= N; cz /= N;
     let r = 0; for (let q = 0; q < N * 3; q += 3) r = Math.max(r, Math.hypot(x[q] - cx, x[q + 1] - cy, x[q + 2] - cz)); r += 0.06 + far;
     this.near.length = 0;
+    if (this.arms) for (const A of this.arms) {
+      A.dir.copy(A.down).transformDirection(A.up.matrixWorld);
+      for (const s of A.seg) { // sitio que hay entre el brazo y el torso
+        let m = 9; const q = s.c.q1; for (const c of caps) if (!c.own) for (const t of [0.25, 0.6, 1]) m = Math.min(m, segDist(c.q1, q[0] + (q[3] - q[0]) * t, q[1] + (q[4] - q[1]) * t, q[2] + (q[5] - q[2]) * t) - c.r);
+        s.r = Math.min(s.c.r + 0.004, Math.max(0.004, m - this.cfg.margin));
+      }
+    }
     for (const c of caps) {
+      if (this.arms && c.own) continue;
       const own = this.side && c.own === this.side; if (segDist(c.q1, cx, cy, cz) > r + c.r && segDist(c.q0, cx, cy, cz) > r + c.r) continue;
       const R = own ? c.r + this.cfg.own : Math.min(c.r, this._room(c)); if (R > 0) this.near.push({ c, r: R + this.cfg.margin });
     }
@@ -116,6 +151,7 @@ class Grid {
         x[A] += dx * e * wa; x[A + 1] += dy * e * wa; x[A + 2] += dz * e * wa; x[B] -= dx * e * wb; x[B + 1] -= dy * e * wb; x[B + 2] -= dz * e * wb;
       }
       if (this.hand) this._roll();
+      if (this.arms) { this._between(); this._lift(); }
       for (const o of this.near) this._collide(o.c.p, o.r);
       this._ground(seat);
     }
@@ -128,6 +164,27 @@ class Grid {
     for (let k = NA; k < N; k++) {
       const q = k * 3, s = (x[q] - e[12]) * ux + (x[q + 1] - e[13]) * uy + (x[q + 2] - e[14]) * uz, a0 = ax[k % NA], lim = a0 + (ax[k] - a0) * cfg.roll;
       if (s < lim) { const d = (lim - s) * 0.5; x[q] += ux * d; x[q + 1] += uy * d; x[q + 2] += uz * d; }
+    }
+  }
+
+  /** Chaqueta: al girar o saltar se abre y ondea, pero no se da la vuelta por encima de su borde. */
+  _lift() {
+    const { x, p, N, NA, NR, cfg } = this, L = this.def.p[1] - this.def.p[(N - NA) * 3 + 1];
+    for (let k = NA; k < N; k++) { const q = k * 3 + 1, i = (k / NA) | 0, top = x[(k % NA) * 3 + 1] - L * cfg.lift * i / (NR - 1); if (x[q] > top) { x[q] += (top - x[q]) * 0.5; p[q] += (x[q] - p[q]) * 0.5; } }
+  }
+
+  /** Chaqueta: la tela de cada lado se queda entre su brazo y el torso (o cuelga debajo si lo levanta); nunca lo cruza por fuera. */
+  _between() {
+    const { x, p, w, N, NA } = this;
+    for (const { m, dir, seg } of this.arms) for (let n = 0; n < seg.length; n++) {
+      const { c, r } = seg[n], a = c.p, bx = a[3] - a[0], by = a[4] - a[1], bz = a[5] - a[2], l2 = bx * bx + by * by + bz * bz || 1e-9, al = (dir.x * bx + dir.y * by + dir.z * bz) / l2;
+      let ix = dir.x - bx * al, iy = dir.y - by * al, iz = dir.z - bz * al; const il = Math.hypot(ix, iy, iz); if (il < 0.35) continue; ix /= il; iy /= il; iz /= il; // hacia el torso
+      const t0 = c.r > 0.039 ? 0.35 : 0; // (del brazo, solo desde donde empieza la manga)
+      for (let k = NA, q = NA * 3; k < N; k++, q += 3) {
+        const mk = m[k % NA]; if (!mk) continue; let px = x[q] - a[0], py = x[q + 1] - a[1], pz = x[q + 2] - a[2]; const t = (px * bx + py * by + pz * bz) / l2; if (t < t0 || t > 1) continue;
+        px -= bx * t; py -= by * t; pz -= bz * t; const u = px * ix + py * iy + pz * iz, f = Math.sqrt(Math.max(0, px * px + py * py + pz * pz - u * u)), g = f < r ? Math.sqrt(r * r - f * f) : r - f;
+        if (u >= g) continue; const e = (g - u) * mk * 0.6; x[q] += ix * e; x[q + 1] += iy * e; x[q + 2] += iz * e; for (let i = 0; i < 3; i++) p[q + i] += (x[q + i] - p[q + i]) * 0.4;
+      }
     }
   }
 
@@ -178,7 +235,7 @@ export class Drapes {
   /** caps: cápsulas del cuerpo (ver cloth.js). */
   constructor(vrm, caps) {
     this.vrm = vrm; this.caps = caps; this.grids = []; const defs = vrm.scene.userData.fiaCloth || [], h = vrm.humanoid; if (!defs.length) return;
-    for (const d of defs) { const g = new Grid(vrm, d, DRAPE[d.name.replace(/[LR]$/, '')]); if (g.side) g.setArm(h.getRawBoneNode(g.side + 'Hand'), h.getRawBoneNode(g.side + 'MiddleProximal')); this.grids.push(g); }
+    for (const d of defs) { const g = new Grid(vrm, d, DRAPE[d.name.replace(/[LR]$/, '')]); if (g.side) g.setArm(h.getRawBoneNode(g.side + 'Hand'), h.getRawBoneNode(g.side + 'MiddleProximal')); else if (g.cfg.side) g.setArms(caps, h); this.grids.push(g); }
     this.width = Math.max(...this.grids.map((g) => g.NA)) + 3; let rows = 0; for (const g of this.grids) { g.row = rows; rows += g.NR + 2; }
     this.data = new Float32Array(this.width * rows * 4); this.tex = new THREE.DataTexture(this.data, this.width, rows, THREE.RGBAFormat, THREE.FloatType);
     for (const g of this.grids) g.write(this.data, this.width, g.R); // en reposo: para saber dónde cae cada vértice
@@ -215,7 +272,12 @@ export class Drapes {
   }
 
   reset() { for (const g of this.grids) g.reset(); }
-  begin() { for (const g of this.grids) g.begin(this.caps); }
+  begin(seat) {
+    for (const g of this.grids) {
+      g.begin(this.caps);
+      if (g.fresh > 0) { const n = Math.round(g.fresh / DRAPE.step); g.fresh = 0; for (const c of this.caps) c.p.set(c.q1); for (let i = 0; i < n; i++) { g.sub(1, 1, DRAPE.step, seat); if (i % 20 === 19) g.begin(this.caps); } } // recién puesta: cae hasta quedar quieta
+    }
+  }
   sub(u, n, h, seat) { for (const g of this.grids) g.sub(u, n, h, seat); }
   apply() {
     if (!this.mesh) return; _inv.copy(this.mesh.matrixWorld).invert();

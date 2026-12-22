@@ -45,7 +45,19 @@ const LDR_CLAMP = /* glsl */ `
   col = min( col, vec3( 1.0 ) );
 `;
 
-function patchMToon(mat, { hair = false, clean = 0 } = {}) {
+// Tela transparente (chaqueta de playa): casi invisible de frente, blanca y más densa en los pliegues, con un brillo suave.
+const SHEER = /* glsl */ `
+  {
+    float fz = pow( 1.0 - abs( dot( normal, viewDir ) ), 1.6 );
+    vec3 L = normalize( ( viewMatrix * vec4( -0.35, 0.75, 0.55, 0.0 ) ).xyz ), H = normalize( L + viewDir );
+    float sp = pow( max( abs( dot( normal, H ) ), 0.0 ), 60.0 );
+    float li = clamp( dot( reflectedLight.directSpecular, vec3( 0.4 ) ), 0.25, 1.0 );
+    col = mix( col, vec3( 0.93, 0.97, 1.0 ) * li, fz * 0.75 + sp * 0.5 );
+    diffuseColor.a = clamp( mix( diffuseColor.a, 0.86, fz ) + sp * 0.3, 0.0, 0.92 );
+  }
+`;
+
+function patchMToon(mat, { hair = false, clean = 0, sheer = false } = {}) {
   if (hair) mat.uniforms.hairSpecStrength = { value: LOOK.hairSpec };
   if (clean) mat.uniforms.lightClean = { value: clean };
   const prev = mat.onBeforeCompile;
@@ -53,12 +65,13 @@ function patchMToon(mat, { hair = false, clean = 0 } = {}) {
     prev && prev.call(mat, sh, r);
     let pre = '', post = LDR_CLAMP;
     if (clean) { sh.uniforms.lightClean = mat.uniforms.lightClean; sh.fragmentShader = 'uniform float lightClean;\n' + sh.fragmentShader; pre = CLEAN_LIGHT; }
+    if (sheer) post = SHEER + post;
     if (hair) { sh.uniforms.hairSpecStrength = mat.uniforms.hairSpecStrength; sh.fragmentShader = 'uniform float hairSpecStrength;\n' + sh.fragmentShader; post = HAIR_SPEC + post; }
     sh.fragmentShader = sh.fragmentShader.replace('col += rimMix * rim;', pre + 'col += rimMix * rim;\n' + post);
   };
   // la clave de MToon ya distingue contorno/texturas: le agregamos la nuestra
   const prevKey = mat.customProgramCacheKey;
-  mat.customProgramCacheKey = () => prevKey.call(mat) + (hair ? ',fia-hair' : ',fia-ldr') + (clean ? '-clean' : '');
+  mat.customProgramCacheKey = () => prevKey.call(mat) + (hair ? ',fia-hair' : sheer ? ',fia-sheer' : ',fia-ldr') + (clean ? '-clean' : '');
   mat.needsUpdate = true;
 }
 
@@ -78,9 +91,10 @@ export function tuneMaterials(vrm) {
         if (m.emissiveMap) { m.emissiveMap.generateMipmaps = false; m.emissiveMap.minFilter = THREE.LinearFilter; }
         if (m.map) { m.map.generateMipmaps = false; m.map.minFilter = THREE.LinearFilter; }
       }
+      const sheer = name.startsWith('Fia_Sheer'); if (sheer) { m.forceSinglePass = false; m.depthWrite = false; o.renderOrder = 5; } // primero la cara de atrás, luego la de delante
       const skin = /^(Body_00|Face_00|FaceMouth|FaceBrow|EyeWhite|EyeIris)/.test(name), hair = /^Hair/.test(name);
       e.clean = m.isOutline ? 0 : skin ? 1 : hair ? 0.6 : 0;
-      patchMToon(m, { hair: name.startsWith('Hair_00') && !m.isOutline, clean: e.clean });
+      patchMToon(m, { hair: name.startsWith('Hair_00') && !m.isOutline, clean: e.clean, sheer });
       list.push(e);
     }
   });

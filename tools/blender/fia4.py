@@ -598,8 +598,10 @@ def ray_front(o, x, z, y0=-1.0):
     if not ok: return None, None
     return o.matrix_world @ loc, (o.matrix_world.to_3x3() @ nor).normalized()
 
-def outfit(objs, M):
-    body = objs['Body']; P = []
+def base_top(body, M, zcut=None):
+    """Top negro ajustado sin mangas (sale de la camiseta de la base), con ribetes azules en los bordes.
+    zcut: altura a la que se corta por abajo (traje de playa); sin ella llega a la cintura, bajo el faldón."""
+    P = []
     # top negro sin mangas: cubre justo donde la base no tiene piel; los hombros quedan descubiertos
     me = body.data; sk = {i for i, m in enumerate(me.materials) if m and m.name.startswith('fia_skin')}
     sbvh = BVHTree.FromPolygons([v.co.copy() for v in me.vertices], [tuple(p.vertices) for p in me.polygons if p.material_index in sk])
@@ -624,8 +626,9 @@ def outfit(objs, M):
         if halter(x, z): return True
         return not covered.get((round(p.x, 5), round(p.y, 5), round(p.z, 5)), False)
     tight = tightener(body)
-    top = region_copy(body, 'fia_top', keep_top, lambda co: 0.0006, M['cloth'], src='Tops_01', xform=tight, grow=True)
+    top = region_copy(body, 'fia_top', keep_top, lambda co: 0.0006, M['cloth'], src='Tops_01', xform=tight, grow=True, weld=bool(zcut))
     delete_material_faces(body, {'Tops_01_CLOTH', 'fia_bottoms', 'fia_shoes'})   # sin short ni zapatos de la base
+    if zcut: cut_plane(top, (0, 0, zcut), (0, 0, -1))
     sol = top.modifiers.new('sol', 'SOLIDIFY'); sol.thickness = 0.002; sol.offset = 1
     top.modifiers.move(1, 0) if len(top.modifiers) > 1 else None
     smooth(top, 1); P.append(top)
@@ -634,7 +637,7 @@ def outfit(objs, M):
     mw = top.matrix_world; inv = mw.inverted(); tv = top.data.vertices; trims = []
     for k, li in enumerate(boundary_loops(top, idx=True)):
         lp = [mw @ tv[i].co for i in li]
-        if len(lp) < 8: continue
+        if len(lp) < 8 or sum((a - b).length for a, b in zip(lp, lp[1:])) < 0.1: continue      # (agujeritos: sin ribete)
         if sum(q.z for q in lp) / len(lp) < 1.05: continue          # borde de abajo: queda bajo el faldón
         S = smooth_pts(resample_loop(lp, 0.004), 40)
         kd = KDTree(len(S))
@@ -645,6 +648,10 @@ def outfit(objs, M):
     top.data.update()
     # el ribete toma los pesos de la propia camiseta: sigue su borde exacto al levantar los brazos (sin ondas)
     for tr in trims: P.append(bind(tr, top, k=3))
+    return top, P
+
+def outfit(objs, M):
+    body = objs['Body']; top, P = base_top(body, M)
     # falda plisada, medias largas y botines (como la referencia de cuerpo entero)
     under = region_copy(body, 'fia_under', lambda p: 0.82 < p.z < 0.99, lambda co: 0.0015, M['cloth2'])
     smooth(under, 0); P.append(under)
@@ -861,6 +868,12 @@ def cut_above(o, z):
     geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
     bmesh.ops.bisect_plane(bm, geom=geom, plane_co=(0, 0, z), plane_no=(0, 0, 1), clear_outer=True)
     bm.to_mesh(me); bm.free(); me.update()
+
+def cut_plane(o, co, no, keep=None):
+    """Corta la malla con un plano y quita lo que queda hacia donde apunta no. keep: qué caras participan en el corte."""
+    me = o.data; bm = bmesh.new(); bm.from_mesh(me); fs = [f for f in bm.faces if keep is None or keep(f.calc_center_median())]
+    geom = list({v for f in fs for v in f.verts}) + list({e for f in fs for e in f.edges}) + fs
+    bmesh.ops.bisect_plane(bm, geom=geom, plane_co=co, plane_no=no, clear_outer=True); bm.to_mesh(me); bm.free(); me.update()
 
 def stockings(body, M, ztop=0.655):
     """Medias negras hasta el muslo: banda azul arriba, línea azul fina y logo Fi en la pierna derecha."""

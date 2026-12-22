@@ -57,6 +57,7 @@ export class FiaBody {
       const la = P(s + 'LowerArm'), ha = P(s + 'Hand');
       this.arm[k] = { s, sx: k === 'L' ? 1 : -1, a: la.length(), b: ha.length(), rest: la.clone().normalize() };
     }
+    this.skirt = !!vrm.scene.getObjectByName('J_Sec_Skirt00_01');
     this.pos = new V3(); this.yaw = 0; this.v = new V3(); this.w = 0;     // lugar real de Fia (la escena la muestra ahí o fija)
     this.goalV = new V3(); this.goalYaw = null; this.gait = 'walk'; this.inPlace = false; this.shift = new V3(); this.limit = 1.25;
     this.phase = 0; this.mix = 0; this.air = 0; this.act = null; this.armW = 0; this.armMode = null; this.seatK = 0;
@@ -241,7 +242,7 @@ export class FiaBody {
     }
     const wantArm = this.goal.arms && this.sT > 0.25 && !mv && !A ? free : 0; this.armW += (wantArm - this.armW) * (1 - Math.exp(-dt / 0.16));
     if (this.armW > 0.01 && this.armMode) this._restArms(hip, cur, this.armW);
-    this._clearSkirt(hip, cur);
+    if (this.skirt) this._clearSkirt(hip, cur);
     if (A && (A.name === 'spin' || (A.name === 'jump' && A.turns))) for (const [s, sg] of [['left', 1], ['right', -1]]) this._world(cur, s + 'UpperArm', eul(0, 0, sg * 38 * D * tuck * free));
 
     // lugar en la escena

@@ -10,7 +10,8 @@ Pasos:
   5. Se exporta un GLB; vrm_pack.py lo convierte en VRM 1.0 con el esqueleto original.
 
 Uso:
-  FIA_BASE=base.glb python3 fia_rt.py --out fia_rt.glb [--blend fia_rt.blend]
+  FIA_BASE=base.glb python3 fia_rt.py --out fia_rt.glb [--blend fia_rt.blend] [--playa]
+  (--playa: el mismo personaje con el traje de playa de fia_beach.py)
 """
 import os, sys, math, json, argparse
 import bpy, bmesh
@@ -23,6 +24,7 @@ import fia_build as F
 import fia4 as A
 import fia_hair as H
 import fia_look as L
+import fia_beach as BE
 
 # ------------------------------------------------------------------ 1. proporciones
 LEG_SCALE = 0.55          # muslos y caderas: un poco más finos que v7 (como la referencia)
@@ -77,8 +79,9 @@ def rt_twist_map():
         })
     return m
 
-def patch():
+def patch(playa=False):
     A.twist_map = rt_twist_map
+    if playa: A.outfit = BE.outfit
     thick = A.thick_legs
     A.thick_legs = lambda body, gain=None, w_in=0.75: thick(body, [(z, g * LEG_SCALE) for z, g in A.LEG_GAIN], w_in)
     A.bust = bust_firm
@@ -398,7 +401,10 @@ def skirt_rig(o, K=12, NB=3):
             ws[chains[k0][1][i]] = ws.get(chains[k0][1][i], 0) + (1 - t) * wv[i] * (1 - h)
             ws[chains[k1][1][i]] = ws.get(chains[k1][1][i], 0) + t * wv[i] * (1 - h)
         set_weights(o, v, ws)
-    # colisionadores: piernas (cápsulas) y cadera
+    leg_colliders(); return ztop
+
+def leg_colliders():
+    """Piernas (cápsulas) y cadera."""
     B = A.ARM.data.bones; body = bpy.data.objects['Body']
     for S_ in 'LR':
         up, lo, ft = B[f'J_Bip_{S_}_UpperLeg'], B[f'J_Bip_{S_}_LowerLeg'], B[f'J_Bip_{S_}_Foot']
@@ -408,7 +414,6 @@ def skirt_rig(o, K=12, NB=3):
         collider('Legs', lo.name, 'capsule', (0, 0, 0), r_lo, tuple((ft.head_local - lo.head_local) * 0.6))
     hp = B['J_Bip_C_Hips']
     collider('Legs', hp.name, 'sphere', (0, 0.01, -0.03), 0.085)
-    return ztop
 
 def leg_radius(body, c):
     """Radio de la pierna del cuerpo a la altura de c (percentil 85 de la distancia al eje)."""
@@ -417,13 +422,14 @@ def leg_radius(body, c):
                 if abs(v.co.z - c.z) < 0.01 and v.co.x * sx > 0.005 and math.hypot(v.co.x - c.x, v.co.y - c.y) < 0.15)
     return ds[int(len(ds) * 0.85)] if ds else 0.07
 
-def sleeve_rig(o, NB=3, NA=8):
+def sleeve_rig(objs, NB=3, NA=8):
     """Cada manga: malla de 8 cadenas x 3 huesos alrededor del antebrazo, desde su primer tercio hasta el puño.
     Esos huesos y sus resortes son para otros visores VRM; en el de Fi.OS la mueve una tela de verdad
-    (fia3d/src/drape.js) con su propia rejilla fina, que se exporta aquí (cloth_grid)."""
+    (fia3d/src/drape.js) con su propia rejilla fina, que se exporta aquí (cloth_grid).
+    objs: mallas con partes de la manga; la forma se mide en la primera."""
     B = A.ARM.data.bones
     for S_, sx in (('L', 1), ('R', -1)):
-        V = [v for v in tagged(o, '_sleeve') if v.co.x * sx > 0.17]
+        VO = [(o, v) for o in objs for v in tagged(o, '_sleeve') if v.co.x * sx > 0.17]; V = [v for o, v in VO if o is objs[0]]
         lo, hd = f'J_Bip_{S_}_LowerArm', f'J_Bip_{S_}_Hand'; xl, xh = B[lo].head_local.x * sx, B[hd].head_local.x * sx
         x0 = xl + 0.3 * (xh - xl)
         x1 = max(v.co.x * sx for v in V)
@@ -448,7 +454,7 @@ def sleeve_rig(o, NB=3, NA=8):
             d, names = chain(f'J_Sec_{S_}_Sleeve{j}', lo, J); defs += d; chains.append((a, names))
             spring(f'Sleeve{S_}{j}', names, 1.1, 0.35, 0.55, 0.012, [f'{S_}Arm', 'Spine', 'UpperChest', 'Legs'], limit={'cone': 32.0})
         add_bones(defs)
-        for v in V:
+        for o, v in VO:
             x = v.co.x * sx
             if x < x0 - 0.01: continue
             s = min(1.0, max(0.0, (x - x0) / (x1 - x0))); g = sstep(-0.04, 0.3, s)
@@ -462,19 +468,31 @@ def sleeve_rig(o, NB=3, NA=8):
                     n = chains[jj][1][i]; ws[n] = ws.get(n, 0) + g * tt * wv[i]
             set_weights(o, v, ws)
         # rejilla fina para la tela del visor: nace justo después del codo y llega al puño
-        CA, CR = 16, 9; c0 = xl + 0.1 * (xh - xl); c1 = x1 - 0.002; G = []
+        CA = 16; c0 = xl + 0.1 * (xh - xl); c1 = x1 - 0.002; CR = max(5, round((c1 - c0) / 0.0266) + 1); G = []
         for i in range(CR):
             x = c0 + (c1 - c0) * i / (CR - 1); cy, cz, sl = ring(x); r = sum(math.hypot(p.y - cy, p.z - cz) for p in sl) / len(sl); row = []
             for j in range(CA):
                 a = 2 * math.pi * j / CA + math.pi / 2; row.append(Vector((x * sx, cy + r * math.cos(a), cz + r * math.sin(a))))
             G.append(row)
         gid = cloth_grid(f'sleeve{S_}', lo, G, True, side=S_)
-        for v in V:
+        for o, v in VO:
             x = v.co.x * sx; w = (x - c0) / (c1 - c0) * (CR - 1); g = sstep(-0.1, 0.9, w)
             if g <= 0: continue
             cy, cz, _ = ring(min(max(x, c0), c1)); a = math.atan2(v.co.z - cz, v.co.y - cy) - math.pi / 2
             cloth_coord(o, v, gid, (a % (2 * math.pi)) / (2 * math.pi / CA) % CA, min(w, CR - 1), g)
     # colisionadores de los brazos: los del VRM original (antebrazo y mano), ver vrm_pack.py
+
+def cape_rig(objs):
+    """Paño de la chaqueta (fia_beach.cape): cuelga de los aros de las dos mangas; el visor lo mueve como tela."""
+    G, pins = BE.CAPE['G'], BE.CAPE['pins']; rim = min(119, int((BE.SLEEVE_X[0] - 0.14) / 0.36 * 120)); skin = []
+    for i, row in enumerate(G):
+        for j, p in enumerate(row):
+            ws = A._ALONG[pins[j]][rim] if i == 0 and j in pins else BE.cape_weights(p); skin.append([[n, round(w, 4)] for n, w in ws.items()])
+    gid = cloth_grid('cape', 'J_Bip_C_UpperChest', G, False, pins=sorted(pins), skin=skin)
+    for o in objs:
+        if 'CU' not in o.data.attributes: continue
+        for v, d in zip(o.data.vertices, [tuple(q.vector) for q in o.data.attributes['CU'].data]):
+            if d[2] > 0.5: cloth_coord(o, v, gid, d[0], d[1], 1.0)
 
 def tie_rig(o, NB=3):
     """Corbata: 3 huesos desde debajo del nudo hasta la punta, colgando del pecho."""
@@ -530,12 +548,12 @@ def convert(objs, M):
             if A.tex_of(m) is None: continue
             o.material_slots[i].material = export_material(EXPORT_NAME[m.name], bake(m))
     # piezas
-    hair_parts, outfit_parts = [], []
+    hair_parts, outfit_parts, sheer_parts = [], [], []
     for o in list(bpy.data.objects):
         if o.type not in ('MESH', 'CURVE', 'FONT') or o in (body, face, hair) or o.name.endswith('_rt'): continue
         if o.hide_render or o.name.startswith(('floor', 'bg', 'haze')): continue
         if o.name.startswith('lockh'): continue
-        outfit_parts.append(to_skinned_mesh(o))
+        (sheer_parts if o.active_material and o.active_material.name == 'fia_sheer' else outfit_parts).append(to_skinned_mesh(o))
     # pelo: cada mechón se mueve entero con sus propias cadenas de física (fia_hair.rig); el de la base se borra
     for i, e in enumerate(H.LOCKS):
         n = e['o']; g = n.vertex_groups.new(name=f'_h{i}'); g.add(range(len(n.data.vertices)), 1.0, 'REPLACE'); n.data.uv_layers[0].name = 'UVMap'
@@ -543,15 +561,20 @@ def convert(objs, M):
     old = hair.data; bpy.data.objects.remove(hair); bpy.data.meshes.remove(old); hair = join(hair_parts, 'Hair')
     outfit = join(outfit_parts, 'Outfit')
     atlas = outfit_atlas(outfit)
-    skirt_rig(outfit); sleeve_rig(outfit); tie_rig(outfit); bust_rig(); H.rig(hair, sys.modules[__name__])
-    for o in (outfit, hair):
+    sheer = join(sheer_parts, 'Sheer') if sheer_parts else None
+    if sheer:                   # traje de playa: tela transparente aparte (se dibuja al final)
+        m = bpy.data.materials.new('Fia_Sheer'); m.use_nodes = True; sheer.data.materials.clear(); sheer.data.materials.append(m)
+        leg_colliders(); sleeve_rig([sheer, outfit]); cape_rig([sheer, outfit])
+    else: skirt_rig(outfit); sleeve_rig([outfit]); tie_rig(outfit)
+    bust_rig(); H.rig(hair, sys.modules[__name__]); final = {'Body': body, 'Face': face, 'Hair': hair, 'Outfit': outfit, **({'Sheer': sheer} if sheer else {})}
+    for o in final.values():
         for g in list(o.vertex_groups):
             if g.name.startswith('_'): o.vertex_groups.remove(g)
     # borrar todo lo demás
-    keep = {body, face, hair, outfit, arm}
+    keep = {*final.values(), arm}
     for o in list(bpy.data.objects):
         if o not in keep: bpy.data.objects.remove(o)
-    for o in (body, face, hair, outfit):
+    for o in final.values():
         o.parent = arm
         if not any(m.type == 'ARMATURE' for m in o.modifiers):
             md = o.modifiers.new('arm', 'ARMATURE'); md.object = arm
@@ -559,7 +582,7 @@ def convert(objs, M):
             if md.type == 'ARMATURE': md.object = arm; md.show_viewport = True
         if o.data.shape_keys:
             for kb in o.data.shape_keys.key_blocks: kb.value = 0.0
-    return {'Body': body, 'Face': face, 'Hair': hair, 'Outfit': outfit}, atlas
+    return final, atlas
 
 def report(final):
     tot = 0
@@ -586,9 +609,9 @@ def export(final, out):
 def main():
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]
     ap = argparse.ArgumentParser(); ap.add_argument('--out', default='/tmp/fia_rt.glb'); ap.add_argument('--blend')
-    ap.add_argument('--inspect', action='store_true')
+    ap.add_argument('--inspect', action='store_true'); ap.add_argument('--playa', action='store_true')
     a = ap.parse_args(argv)
-    F.reset(); F.MATS.clear(); patch()
+    F.reset(); F.MATS.clear(); patch(a.playa)
     objs, M = A.build4('wink', pose=False)
     rest_pose()
     if not a.inspect:

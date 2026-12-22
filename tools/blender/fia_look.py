@@ -110,11 +110,13 @@ def hex_unit(name, c, n, up, r, d, M, logo=0.0, rot=0.0):
     if logo: P += fi_logo(name + 'fi', Rm @ Matrix.Translation((0, 0, d * 0.5 + 0.0009)), logo, M)
     return P
 
+def glows(M):
+    M['hpedge'] = F.glow('fia_hpedge', '#36a3ff', 3.0); M['hpband'] = F.glow('fia_hpband', '#1f86f2', 0.9); M['hpdot'] = F.glow('fia_hpdot', '#38c6ff', 1.6)
+
 def headset(M):
     """Audífonos de la ilustración: almohadilla redonda sobre la oreja, dos bloques hexagonales apilados al costado
     (el de abajo, más grande y con el Fi hacia delante) y el micrófono con dos luces."""
-    M['hpedge'] = F.glow('fia_hpedge', '#36a3ff', 3.0); M['hpband'] = F.glow('fia_hpband', '#1f86f2', 0.9); M['hpdot'] = F.glow('fia_hpdot', '#38c6ff', 1.6)
-    P = []
+    glows(M); P = []
     for sx in (-1, 1):
         c = Vector((0.128 * sx, 0.016, 1.430)); n = Vector((sx, -0.10, 0.02)).normalized(); Rm = Matrix.Translation(c) @ A.frame_m(n, Vector((0, 0, 1)))
         prof = [(0.030, -0.024), (0.0395, -0.021), (0.0425, -0.012), (0.0415, -0.003), (0.037, 0.001), (0.0385, 0.004), (0.0385, 0.013), (0.035, 0.0175), (0.027, 0.019), (0.0, 0.0195)]
