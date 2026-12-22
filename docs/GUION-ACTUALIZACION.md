@@ -1,39 +1,55 @@
-# Guion: cómo actualizar Fi.OS y qué hay de nuevo
+# Video: cómo actualizar Fi.OS y qué hay de nuevo
 
-Video vertical con Fia, para el canal público de WhatsApp. **El enlace de la app no sale en el video.**
+Video vertical (1080×1920, 3:45) con Fia en 3D y la voz de Jessica, para el canal público de WhatsApp.
+**El enlace de la app no sale en el video**, ni el navegador ni la página de descarga.
 
-## Antes de grabar: nada de esto puede verse
-- El enlace de la app, el navegador con la barra de direcciones ni la página de descarga.
-- IDs de fundador reales, nombres, correos o montos reales. Usar solo datos de ejemplo (Ana Pérez, FND-ABC234).
-- El navegador que se abre al tocar "Descargar actualización": mostrar esa parte como un dibujo de pasos.
+## Escenas
 
-## Guion
+| # | Empieza | Título (y aviso en pantalla) | Fia dice |
+|---|---|---|---|
+| 00 | 0:00 | Fi.OS se actualizó | ¡Hola! Soy Fia, tu asistente en Fi.OS. Hay muchas cosas nuevas, y hoy te enseño a actualizar la app y a usarlas. |
+| 01 | 0:09 | Mira tu versión | Primero, mira tu versión. Ve a Más, luego Configuración y busca Acerca de. Si dice simulación, es una versión vieja. Si dice Buscar actualizaciones, es reciente. |
+| 02 | 0:24 | Se desinstala una vez · «Al desinstalarla se borran tus datos» | Si es vieja, hay que desinstalarla una sola vez, y eso borra lo que anotaste. |
+| 03 | 0:31 | Guarda tu ID | Antes, guarda tu ID de fundador: está en Más, Misiones. No lo compartas. |
+| 04 | 0:40 | Exporta tus movimientos · «Opcional · la app no puede volver a cargarlos» | ¿Quieres un registro de tus movimientos? En Configuración, toca Exportar movimientos. Es solo para consultarlo. |
+| 05 | 0:49 | Instala la nueva | Ahora desinstala la app y busca el mensaje que te enviamos por privado. En Android, abre el enlace, toca Descargar y luego Instalar. Si el teléfono te pregunta, permite instalar desde esa fuente. |
+| 06 | 1:04 | Entra con tu ID | Al abrir Fi.OS, escribe tu ID de fundador. Marca las tres casillas y toca Continuar. Toca Registrarme y elige Cuenta Personal. |
+| 07 | 1:17 | Actualiza sin borrar · «Tus datos se quedan» | ¿Tu versión es reciente? No borres nada. Cuando salga el aviso, toca Descargar actualización y luego Actualizar. Tus datos se quedan. |
+| 08 | 1:30 | Se actualiza sola | ¿Tienes iPhone? No borres nada: cierra la app y ábrela otra vez desde su ícono. |
+| 09 | 1:38 | Presupuesto 50/15/25/10 | Ahora, lo nuevo. Tu presupuesto se divide en cuatro: esenciales, fondo de emergencia, crecimiento y gustos. Y puedes cambiar los porcentajes. |
+| 10 | 1:50 | Salario y extras | Tu salario y tus ingresos extra van separados. Y si cobras por quincena, registras solo esa parte. |
+| 11 | 1:59 | Fecha límite | En las deudas a cuotas puedes poner la fecha límite de pago. |
+| 12 | 2:05 | Háblale a Fia | Ahora puedes mandarme notas de voz. Reviso tu saldo antes de proponerte algo. Y no te preocupes: nunca muevo tu dinero sin tu permiso. |
+| 13 | 2:19 | Misiones cortas | Las Misiones son más cortas: una acción cada una, con su botón. |
+| 14 | 2:25 | Tu cuenta en dólares · «Dinero de práctica · tasa de ejemplo» | En Inversiones, tu cuenta ahora está en dólares. Deposita en tu moneda y mira cuántos dólares recibes antes de confirmar. |
+| 15 | 2:36 | Precios reales · «Precios de ejemplo para este video» | En Operar hay precios reales de cripto, divisas, oro y acciones. Recuerda que todo es de práctica: aquí no se mueve dinero real. |
+| 16 | 2:47 | La gráfica nueva · «Precios de ejemplo para este video» | La gráfica tiene pantalla completa, hasta cuatro años de historial, dibujos e indicadores. |
+| 17 | 2:58 | Protege tu orden · «Precios de ejemplo para este video» | Abre órdenes con Stop Loss y Take Profit, y muévelos con el dedo. También puedo prepararte la orden: tú la autorizas. |
+| 18 | 3:10 | Alarmas de precio · «Revisa cada 15 minutos aproximadamente» | Crea una alarma de precio y acepta las notificaciones. En Android te avisa aunque la app esté cerrada. |
+| 19 | 3:20 | Mide y aprende | En Rendimiento ves cómo te fue, y en Aprender hay seis lecciones cortas. |
+| 20 | 3:27 | Reporta un bug | Y si algo falla o no se entiende, toca Reportar un bug, cuéntanos qué pasó y envíalo. ¡Eso nos ayuda muchísimo! |
+| 21 | 3:38 | Nos vemos en la app | ¡Eso es todo! Nos vemos dentro de la app. |
 
-| # | En pantalla | Fia dice |
-|---|---|---|
-| 1 | Título: "Fi.OS se actualizó" | ¡Hola! Soy Fia. Fi.OS tiene muchas cosas nuevas, y hoy te enseño a actualizarla y a usarlas. |
-| 2 | Más, Configuración, Acerca de Fi.OS | Primero mira qué versión tienes. Ve a Más, luego Configuración y Acerca de Fi.OS. Si dice "Versión 2.5.0 simulación" y no puedes buscar actualizaciones, tienes una versión vieja. Si ves un número y "Buscar actualizaciones", salta al paso de las versiones recientes. |
-| 3 | Aviso: "Al borrar la app se borran tus datos" | Si tienes la versión vieja, esta vez sí hay que desinstalarla, y eso borra lo que anotaste dentro. Es una sola vez. |
-| 4 | Misiones, con el ID de ejemplo | Antes de borrar, guarda tu ID de fundador. Lo ves en Más, Misiones. Anótalo y no lo compartas. |
-| 5 | Configuración, Exportar movimientos | Si quieres un registro de tus movimientos, ve a Configuración y toca Exportar movimientos. Es solo para consultarlo: la app no puede volver a cargarlo. |
-| 6 | Pasos dibujados: desinstalar, abrir mensaje, descargar, instalar | Ahora desinstala Fi.OS. Abre el enlace que te enviamos por privado, descarga la app y toca Instalar. Si tu teléfono te lo pide, permite instalar desde esa fuente. |
-| 7 | Pantalla del ID y "Registrarme" | Abre Fi.OS, escribe tu ID, marca las tres casillas y crea tu perfil otra vez. ¡Listo! |
-| 8 | Aviso "Nueva versión disponible" | Si ya tienes una versión reciente, no borres nada. Cuando salga el aviso, o desde Acerca de Fi.OS, toca Descargar actualización y luego Actualizar. Tus datos se quedan. |
-| 9 | Teléfono con Safari (iPhone) | ¿Usas iPhone? No tienes que borrar nada: cierra Fi.OS y ábrela otra vez desde su ícono. |
-| 10 | Planificación, Presupuesto | Ahora, lo nuevo. Tu presupuesto viene en 50, 15, 25, 10: esenciales, fondo de emergencia, crecimiento y gustos. Puedes cambiar esos porcentajes. |
-| 11 | Planificación, Ingresos | Tu salario y los ingresos extra ya van separados. Si cobras por quincena, puedes registrar solo esa parte. |
-| 12 | Añadir deuda a cuotas | En las deudas a cuotas puedes poner la fecha límite de pago, para saber hasta cuándo puedes pagar. |
-| 13 | Chat de Fia con el micrófono | Ahora puedes hablarme con notas de voz. Reviso tu saldo antes de proponerte algo, y nada se mueve sin tu autorización. |
-| 14 | Inicio con la tarjeta de Misiones | Las misiones son más cortas: una sola acción cada una, con un botón para hacerla. |
-| 15 | Inversiones, Depositar | En Inversiones tu cuenta de práctica está en dólares. Deposita en tu moneda y antes de confirmar ves cuántos dólares recibes. |
-| 16 | Operar: lista de activos | En Operar ves precios reales de cripto, divisas, oro y acciones. El dinero sigue siendo de práctica. |
-| 17 | Gráfica: historial, dibujos, indicadores | La gráfica se ve en pantalla completa, con hasta cuatro años de historial, herramientas para dibujar e indicadores. |
-| 18 | Orden con Stop Loss y Take Profit | Puedes abrir órdenes con Stop Loss y Take Profit, y moverlos con el dedo. Si me pides una orden, la preparo con Stop Loss y tú la autorizas. |
-| 19 | Crear alarma y notificación | Crea una alarma de precio y acepta las notificaciones. En Android te avisa aunque la app esté cerrada. Revisa cada quince minutos aproximadamente. |
-| 20 | Rendimiento y Aprender | En Rendimiento ves cómo te fue. En Aprender tienes seis lecciones cortas. |
-| 21 | Botón de reportar y cierre | Si algo falla, repórtalo desde la app. Recuerda: es una demo de práctica, no es asesoría financiera. ¡Nos vemos dentro! |
+## Qué es real y qué es de ejemplo
+- **Pantallas:** son de la app. La "versión vieja" es la de verdad, sacada del historial (antes de la firma fija).
+- **Datos y precios:** inventados (Ana Pérez, FND-ABC234, montos, gráficas y tasa). El video lo avisa en Inversiones.
+- **Respuestas de Fia en el chat:** escritas para el video.
+- **Desinstalar, instalar, "Actualizar", pantalla de inicio y notificación:** dibujos, porque cambian según el teléfono.
 
 ## Texto para acompañar el video en WhatsApp
 > Fi.OS se actualizó. En este video Fia te explica cómo actualizar y qué hay de nuevo.
 > ⚠️ Si tienes la versión vieja, al desinstalarla se borran tus datos: guarda antes tu ID de fundador.
 > Si eres fundador y no tienes el enlace, pídelo por privado.
+
+## Cómo se vuelve a hacer
+Archivos en `tools/video/actualizacion/` (guion, voz, plan y grabador); el resto se comparte con `tools/video/tutorial/`.
+
+```
+export FIOS_VIDEO=actualizacion NODE_PATH=$(npm root -g)
+cd tools/video/actualizacion && python3 voz.py --gasto   # cuántas letras faltan; sin --gasto genera la voz
+node grabar.mjs                                          # graba las pantallas
+cd ../tutorial && node linea.mjs && node render.mjs      # se puede partir en tramos, ver README.md
+python3 montar.py audio && python3 montar.py video
+```
+
+Con el plan gratis de ElevenLabs hay que dar crédito (sale al final) y no se permite uso comercial.
