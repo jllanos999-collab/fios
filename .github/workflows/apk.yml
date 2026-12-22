@@ -12,6 +12,7 @@ on:
       - 'lib/**'
       - '.github/workflows/apk.yml'
       - '.github/scripts/firma-apk.sh'
+      - '.github/scripts/probar-alarma.sh'
 permissions:
   contents: write
 # Una compilación a la vez por rama: la primera en main crea la firma fija y no debe haber dos a la vez.
@@ -93,6 +94,8 @@ jobs:
           open(f,'w',encoding='utf8').write(t)
           print('microfono:', 'RECORD_AUDIO' in t)
           PY
+      - name: Alarmas con la app cerrada
+        run: python3 nativo/instalar.py
       - name: Aplicar icono de Fi.OS
         run: |
           python3 -m pip install pillow --break-system-packages || python3 -m pip install pillow
@@ -147,3 +150,27 @@ jobs:
           name: Fi.OS demo (APK de prueba) ${{ github.run_number }}
           body_path: app/novedades.md
           files: FiOS-demo.apk
+  # Prueba en un Android emulado: la alarma debe avisar con la app cerrada. No corre en main para no frenar la publicación.
+  alarmas:
+    needs: apk
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: FiOS-demo-apk
+      - name: Alarma con la app cerrada
+        run: bash .github/scripts/probar-alarma.sh FiOS-demo.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prueba-alarma
+          path: prueba-alarma

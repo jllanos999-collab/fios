@@ -127,8 +127,8 @@ const MDS={
 
 /* ======================= Motor de paper trading ======================= */
 const PT_FEE=.001;/* comisión simulada 0.1 % al abrir y al cerrar */
-function ptS(){if(!S.pt||typeof S.pt!='object')S.pt={o:[],h:[],ev:{},n:0};['o','h','mig','nt','al'].forEach(k=>{if(!Array.isArray(S.pt[k]))S.pt[k]=[]});if(!S.pt.ev)S.pt.ev={};return S.pt}
-const ptK=()=>usdTo(S.cur);
+function ptS(){if(!S.pt||typeof S.pt!='object')S.pt={o:[],h:[],ev:{},n:0,usd:1};['o','h','mig','nt','al'].forEach(k=>{if(!Array.isArray(S.pt[k]))S.pt[k]=[]});if(!S.pt.ev)S.pt.ev={};return S.pt}
+const ptK=()=>1;/* la cuenta de inversiones está siempre en dólares */
 const ptLong=x=>x.side=='buy';
 const ptPnlUSD=(x,p)=>x.st=='open'&&Number.isFinite(p)?(ptLong(x)?p-x.ep:x.ep-p)*x.q:0;
 const ptPrice=s=>{const l=MDS.last[s];return l&&Date.now()/1000-l.time<180?l.price:NaN};
@@ -140,13 +140,20 @@ function ptFloating(){return ptS().o.reduce((t,x)=>t+ptPnlUSD(x,ptPx(x.s))*ptK()
 function ptValue(){const pt=ptS(),k=ptK();return pt.o.reduce((t,x)=>t+(x.st=='open'?Math.max(0,x.m+ptPnlUSD(x,ptPx(x.s))*k):x.m+x.f),0)+pt.mig.reduce((t,x)=>t+x.v,0)}
 const ptBalance=()=>+(S.inv+ptS().o.reduce((t,x)=>t+x.m+(x.st=='open'?0:x.f),0)+ptS().mig.reduce((t,x)=>t+x.cc,0)).toFixed(2);
 function ptNote(x){const pt=ptS();pt.nt.unshift({t:Date.now(),x});pt.nt.length=Math.min(pt.nt.length,50)}
+/* La cuenta de inversiones pasa a dólares una sola vez. Lo operado ya tenía cantidad y precio en USD: su costo se toma de ahí;
+   el resto se convierte con la tasa del momento. Si aún no hay tasa real, fxFix() corrige el saldo cuando llegue. */
+function invUsd(){if(S.pt&&S.pt.usd)return;const had=S.inv>0||(S.pt&&((S.pt.o||[]).length||(S.pt.h||[]).length))||Object.keys(S.pos||{}).length,pt=ptS();pt.usd=1;if(S.cur=='USD'||!had)return;
+ const k=usdTo(S.cur),c=x=>+((+x||0)/k).toFixed(2),a=S.inv;pt.o.forEach(x=>{const v=x.q*(x.st=='open'?x.ep:x.px);x.m=v>0?+v.toFixed(2):c(x.m);x.f=c(x.f)});pt.mig.forEach(x=>{x.v=c(x.v);x.cc=c(x.cc)});
+ pt.h.forEach(x=>x.pnl=c(x.pnl));pt.hd=c(pt.hd);pt.oa=c(pt.oa);Object.keys(S.pos||{}).forEach(s=>{if(S.pos[s].cc)S.pos[s].cc=c(S.pos[s].cc)});S.inv=c(a);if(!fxR(S.cur)&&a>0)pt.u0={a,k};
+ ptNote(L('Tu cuenta de inversiones ahora está en dólares. Convertimos tu saldo de '+S.cur+' a USD.','Your investment account is now in dollars. We converted your balance from '+S.cur+' to USD.'))}
+function fxFix(){const pt=S.pt,k=fxR(S.cur);if(!pt||!pt.u0||!k)return;S.inv=Math.max(0,+(S.inv+pt.u0.a/k-pt.u0.a/pt.u0.k).toFixed(2));delete pt.u0}
 /* Migración de los mercados simulados anteriores (S.pos). Se conserva el valor que mostraba cada posición y su costo:
    cuando llega el primer precio REAL del activo se convierte en una posición con la misma ganancia o pérdida. */
 const PT_MAP={EUR:'EUR/USD',XAU:'XAU/USD',BTC:'BTCUSDT'};
 function invMigrate(){const ks=Object.keys(S.pos||{});if(!ks.length)return;const pt=ptS(),k=ptK();S.posOld=Object.assign({},S.posOld,JSON.parse(JSON.stringify(S.pos)));
  ks.forEach(sy=>{const p=S.pos[sy],a=MK(sy),v=a?+(p.q*pxUSD(sy)*k).toFixed(2):+p.cc||0,s=PT_MAP[sy]||sy;
   if(v>0&&TSY(s))pt.mig.push({s,v,cc:p.cc>0?+p.cc.toFixed(2):v,q:p.q,ld:p.ld||'',since:p.since||''});
-  else if(v>0){S.inv=+(S.inv+v).toFixed(2);add('Transferencia',v,1,L('Inversiones 2.0: ','Investments 2.0: ')+sy+L(' pasó a saldo disponible',' moved to available balance'))}
+  else if(v>0){S.inv=+(S.inv+v).toFixed(2);addU('Transferencia',v,1,L('Inversiones 2.0: ','Investments 2.0: ')+sy+L(' pasó a saldo disponible',' moved to available balance'))}
   delete S.pos[sy]});
  pt.migd=1;ptNote(L('Pasamos tus posiciones anteriores a la cuenta nueva con el mismo valor.','We moved your previous positions to the new account at the same value.'));save()}
 function ptMigConv(s,p){const pt=ptS();if(!pt.mig.length||DRY||!(p>0))return;const it=pt.mig.filter(x=>x.s==s);if(!it.length)return;const k=ptK(),now=Date.now();
@@ -158,7 +165,7 @@ const ptSideN=x=>ptLong(x)?L('Compra','Buy'):L('Venta','Sell');
 function ptPlace(p){const a=TSY(p.s),E=x=>({ok:0,msg:x});if(!a)return E(L('Activo no disponible.','Asset not available.'));
  const side=p.side=='sell'?'sell':'buy',ty=['mkt','lmt','stp'].includes(p.ty)?p.ty:'mkt',amt=+p.a,cur=ptPrice(a.s),k=ptK(),pt=ptS();
  if(!(amt>0))return E(L('Escribe un monto mayor que 0.','Enter an amount greater than 0.'));
- const fee=+(amt*PT_FEE).toFixed(2);if(amt+fee>S.inv+1e-9)return E(L('No tienes suficiente efectivo para invertir (incluye la comisión de ','Not enough cash to invest (including the fee of ')+m(fee)+').');
+ const fee=+(amt*PT_FEE).toFixed(2);if(amt+fee>S.inv+1e-9)return E(L('No tienes suficiente efectivo para invertir (incluye la comisión de ','Not enough cash to invest (including the fee of ')+um(fee)+').');
  if(pt.o.length>=20)return E(L('Máximo 20 órdenes y posiciones activas.','Maximum 20 active orders and positions.'));
  let ref;if(ty=='mkt'){if(!Number.isFinite(cur))return E(L('Aún no hay precio en vivo para ','No live price yet for ')+a.lb+'.');if(!mktOpen(a,Date.now()))return E(L('El mercado de ','The market for ')+a.lb+L(' está cerrado: usa una orden Límite o Stop.',' is closed: use a Limit or Stop order.'));ref=cur}
  else{ref=+p.px;if(!(ref>0))return E(L('Escribe el precio de la orden.','Enter the order price.'));
@@ -170,13 +177,13 @@ function ptPlace(p){const a=TSY(p.s),E=x=>({ok:0,msg:x});if(!a)return E(L('Activ
  const q=amt/k/ref,id=++pt.n,now=Date.now();
  const x={id,s:a.s,side,ty,st:ty=='mkt'?'open':'pend',q,px:ty=='mkt'?0:ref,ep:ty=='mkt'?ref:0,sl,tp,m:amt,f:fee,t:now,ot:ty=='mkt'?now:0};
  S.inv=+(S.inv-amt-fee).toFixed(2);pt.o.push(x);
- add('Transferencia',amt+fee,-1,L('Trading práctica: ','Practice trading: ')+ptSideN(x)+' '+a.lb+' · '+ptTyN(x)+(ty=='mkt'?' @ '+fmtP(a.s,ref):' '+fmtP(a.s,ref)));
+ addU('Transferencia',amt+fee,-1,L('Trading práctica: ','Practice trading: ')+ptSideN(x)+' '+a.lb+' · '+ptTyN(x)+(ty=='mkt'?' @ '+fmtP(a.s,ref):' '+fmtP(a.s,ref)));
  save();return{ok:1,msg:ty=='mkt'?L('Operación abierta','Position opened'):L('Orden pendiente creada','Pending order created')}}
 function ptClose(x,price,why){const pt=ptS(),i=pt.o.indexOf(x);if(i<0)return;const k=ptK(),a=TSY(x.s)||{lb:x.s};
- if(x.st!='open'){pt.o.splice(i,1);S.inv=+(S.inv+x.m+x.f).toFixed(2);add('Transferencia',x.m+x.f,1,L('Trading práctica: orden cancelada ','Practice trading: order cancelled ')+a.lb);pt.h.unshift({id:x.id,s:x.s,side:x.side,ty:x.ty,px:x.px,why:'cancel',ct:Date.now(),pnl:0});pt.h.slice(500).forEach(z=>pt.hd=+((pt.hd||0)+z.pnl).toFixed(2));pt.h.length=Math.min(pt.h.length,500);return}
+ if(x.st!='open'){pt.o.splice(i,1);S.inv=+(S.inv+x.m+x.f).toFixed(2);addU('Transferencia',x.m+x.f,1,L('Trading práctica: orden cancelada ','Practice trading: order cancelled ')+a.lb);pt.h.unshift({id:x.id,s:x.s,side:x.side,ty:x.ty,px:x.px,why:'cancel',ct:Date.now(),pnl:0});pt.h.slice(500).forEach(z=>pt.hd=+((pt.hd||0)+z.pnl).toFixed(2));pt.h.length=Math.min(pt.h.length,500);return}
  const pnl=ptPnlUSD(x,price)*k,cf=Math.abs(x.q*price*k*PT_FEE),back=Math.max(0,x.m+pnl-cf);
  pt.o.splice(i,1);S.inv=+(S.inv+back).toFixed(2);
- add('Transferencia',back,1,L('Trading práctica: cierre ','Practice trading: close ')+a.lb+' @ '+fmtP(x.s,price)+' ('+({tp:'TP',sl:'SL',so:L('sin margen','stop-out'),man:L('manual','manual')}[why]||why)+')');
+ addU('Transferencia',back,1,L('Trading práctica: cierre ','Practice trading: close ')+a.lb+' @ '+fmtP(x.s,price)+' ('+({tp:'TP',sl:'SL',so:L('sin margen','stop-out'),man:L('manual','manual')}[why]||why)+')');
  pt.h.unshift({id:x.id,s:x.s,side:x.side,ty:x.ty,ep:x.ep,cp:price,q:x.q,why,ot:x.ot,ct:Date.now(),pnl:+(back-x.m-x.f).toFixed(2)});pt.h.slice(500).forEach(z=>pt.hd=+((pt.hd||0)+(z.why=='cancel'?0:z.pnl)).toFixed(2));pt.h.length=Math.min(pt.h.length,500)}
 /* Un tick: precio actual y rango [lo, hi] tocado desde el tick anterior. Devuelve los eventos ocurridos. */
 function ptTick(s,price,lo,hi,t){const pt=ptS(),evs=[];if(!Number.isFinite(lo)||!Number.isFinite(hi))return evs;
@@ -193,7 +200,7 @@ function ptTick(s,price,lo,hi,t){const pt=ptS(),evs=[];if(!Number.isFinite(lo)||
 function ptNotify(evs){if(!evs.length)return;save();
  evs.forEach(e=>{const a=TSY(e.x.s)||{lb:e.x.s},h=ptS().h.find(z=>z.id==e.x.id),say=t=>{ptNote(t);toast(t)};
   if(e.k=='fill')say(L('Orden ejecutada: ','Order filled: ')+ptSideN(e.x)+' '+a.lb+' @ '+fmtP(e.x.s,e.x.ep));
-  else say((e.k=='tp'?L('Take Profit alcanzado: ','Take Profit hit: '):e.k=='sl'?L('Stop Loss alcanzado: ','Stop Loss hit: '):L('Cierre por falta de margen: ','Margin stop-out: '))+a.lb+(h?' · '+(h.pnl>=0?'+':'')+m(h.pnl):''));
+  else say((e.k=='tp'?L('Take Profit alcanzado: ','Take Profit hit: '):e.k=='sl'?L('Stop Loss alcanzado: ','Stop Loss hit: '):L('Cierre por falta de margen: ','Margin stop-out: '))+a.lb+(h?' · '+(h.pnl>=0?'+':'')+um(h.pnl):''));
   try{chime(e.k!='sl'&&e.k!='so')}catch(x){}try{track('pt_'+e.k,{s:e.x.s})}catch(x){}});save();
  if((V=='trade'||V=='inv')&&!document.querySelector('.sh'))render()}
 /* Puesta al día: al volver a la pantalla, revisa con velas lo que pasó mientras la app estaba cerrada */
@@ -221,10 +228,10 @@ function ptRisk(){const o=ptS().o.filter(x=>x.st=='open'),E=invTotal()||1,by={};
 function ptAdvice(){const z=ptStats(ptS().h.filter(x=>x.why!='cancel')),r=ptRisk(),T=[];
  if(r.sin)T.push(L(r.sin+(r.sin>1?' operaciones abiertas no tienen':' operación abierta no tiene')+' Stop Loss: ponle uno para limitar la pérdida.',r.sin+' open position(s) have no Stop Loss: add one to limit the loss.'));
  if(r.tp>40)T.push(L('Tienes '+Math.round(r.tp)+'% de tu capital en '+TSY(r.top).lb+': repártelo o baja el monto.','You have '+Math.round(r.tp)+'% of your capital in '+TSY(r.top).lb+': spread it out or lower the amount.'));
- if(z.l&&z.w&&-z.al>z.aw)T.push(L('Tu pérdida promedio ('+m(-z.al)+') supera tu ganancia promedio ('+m(z.aw)+'): busca al menos 1:1.5 de riesgo/beneficio.','Your average loss ('+m(-z.al)+') is larger than your average profit ('+m(z.aw)+'): aim for at least 1:1.5 risk/reward.'));
+ if(z.l&&z.w&&-z.al>z.aw)T.push(L('Tu pérdida promedio ('+um(-z.al)+') supera tu ganancia promedio ('+um(z.aw)+'): busca al menos 1:1.5 de riesgo/beneficio.','Your average loss ('+um(-z.al)+') is larger than your average profit ('+um(z.aw)+'): aim for at least 1:1.5 risk/reward.'));
  if(z.sn>=3)T.push(L('Tu peor racha fue de '+z.sn+' pérdidas seguidas: arriesga 1% por operación para aguantar rachas así.','Your worst streak was '+z.sn+' losses in a row: risk 1% per trade to survive streaks like that.'));
  if(z.n<20)T.push(L('Con '+z.n+' operaciones cerradas aún es pronto para sacar conclusiones.','With '+z.n+' closed trades it is still too early to draw conclusions.'));
- return(z.n?L('Resultado: '+(z.t>=0?'+':'')+m(z.t)+' en '+z.n+' operaciones, '+Math.round(z.wr)+'% ganadas.','Result: '+(z.t>=0?'+':'')+m(z.t)+' in '+z.n+' trades, '+Math.round(z.wr)+'% won.'):L('Aún no has cerrado operaciones.','You have not closed any trades yet.'))+'\n'+T.map(x=>'• '+x).join('\n')}
+ return(z.n?L('Resultado: '+(z.t>=0?'+':'')+um(z.t)+' en '+z.n+' operaciones, '+Math.round(z.wr)+'% ganadas.','Result: '+(z.t>=0?'+':'')+um(z.t)+' in '+z.n+' trades, '+Math.round(z.wr)+'% won.'):L('Aún no has cerrado operaciones.','You have not closed any trades yet.'))+'\n'+T.map(x=>'• '+x).join('\n')}
 
 /* ======================= Órdenes propuestas por Fia ======================= */
 /* Consulta un precio real puntual (en el chat no hay conexión en vivo) */
@@ -245,7 +252,7 @@ async function ptPrep(A){const out=[],nt=[];for(const x of A){if(x.t!='pt'||!('s
   if(x.ty=='mkt'&&!mktOpen(a,Date.now())){nt.push(L('El mercado de ','The market for ')+a.lb+L(' está cerrado ahora.',' is closed now.'));continue}
   let p;try{p=await ptFresh(x.s)}catch(e){nt.push(L('No pude obtener el precio real de ','I could not get the real price of ')+a.lb+L(', así que no preparé la orden.',', so I did not prepare the order.'));continue}
   const r=x.ty=='mkt'?p:+tFix(a,x.px),b=x.side=='buy',sl=+tFix(a,r*(1-(b?1:-1)*x.slp/100)),tp=x.tpp?+tFix(a,r*(1+(b?1:-1)*x.tpp/100)):0,mx=invTotal()*.02,u=ptLoss(1,r,sl);let am=+x.a.toFixed(2);
-  if(am*u>mx+.005){am=Math.floor(mx/u*100)/100;nt.push(L('Bajé el monto de '+m(x.a)+' a '+m(am)+' para no arriesgar más del 2% de tu capital.','I lowered the amount from '+m(x.a)+' to '+m(am)+' so you risk no more than 2% of your capital.'))}
+  if(am*u>mx+.005){am=Math.floor(mx/u*100)/100;nt.push(L('Bajé el monto de '+um(x.a)+' a '+um(am)+' para no arriesgar más del 2% de tu capital.','I lowered the amount from '+um(x.a)+' to '+um(am)+' so you risk no more than 2% of your capital.'))}
   if(!(am>0)){nt.push(L('Primero deposita en Inversiones para poder operar.','First deposit into Investments to be able to trade.'));continue}
   out.push({t:'pt',s:x.s,side:x.side,ty:x.ty,a:am,px:x.ty=='mkt'?0:r,sl,tp:tp>0?tp:0})}
  return{ac:out,nt}}
@@ -253,15 +260,22 @@ async function ptPrep(A){const out=[],nt=[];for(const x of A){if(x.t!='pt'||!('s
 /* ======================= Alarmas de precio ======================= */
 /* Los precios en vivo las disparan al momento; alCatch revisa con velas reales lo que pasó mientras no había conexión. */
 function alFire(L0){if(!L0.length)return;const pt=ptS();L0.forEach(({x,t})=>{if(!pt.al.includes(x))return;pt.al=pt.al.filter(z=>z!==x);const late=t&&Date.now()/1000-t>300,s=L('Alarma: ','Alert: ')+TSY(x.s).lb+(x.d=='up'?L(' subió a ',' rose to '):L(' bajó a ',' fell to '))+fmtP(x.s,x.p)+(late?' · '+fd(t*1000)+' '+ft(t*1000):'');ptNote(s);toast(s);try{track('pt_alarm',{s:x.s})}catch(e){}});
- try{chime(1);if(navigator.vibrate)navigator.vibrate([200,100,200])}catch(e){}save();if(V=='trade')TC.lines();else if(V=='inv'&&!document.querySelector('.sh'))setTimeout(render,0)}
+ try{chime(1);if(navigator.vibrate)navigator.vibrate([200,100,200])}catch(e){}save();alSync();if(V=='trade')TC.lines();else if(V=='inv'&&!document.querySelector('.sh'))setTimeout(render,0)}
 MDS.on(ev=>{if(ev.k!='tick'&&ev.k!='quote')return;const al=ptS().al;if(!al.length||DRY)return;const q=MDS.q[ev.s],p=ev.k=='tick'?ev.price:q&&q.p,t=ev.k=='tick'?ev.t:q&&q.t,now=Date.now()/1000,bn=(TSY(ev.s)||{}).src=='bn';
  alFire(al.filter(x=>{if(x.s!=ev.s||!(p>0)||t<x.t/1000-1)return false;const w=ev.k=='tick'&&now-x.t/1000>60,hit=x.d=='up'?(w?ev.hi:p)>=x.p:(w?ev.lo:p)<=x.p;/* el primer minuto solo cuenta el precio exacto, no el rango de la vela */if(bn&&now-x.ck<90)x.ck=Math.floor(now);return hit}).map(x=>({x,t:0})))});
 const ALT={};
 async function alCatch(){const pt=ptS(),now=Math.floor(Date.now()/1000);for(const s of new Set(pt.al.map(x=>x.s))){const a=TSY(s);if(!a)continue;const l=pt.al.filter(x=>x.s==s),gap=now-Math.min(...l.map(x=>x.ck)),bn=a.src=='bn';
   if(gap<(bn?90:600)||now-(ALT[s]||0)<(bn?55:600))continue;ALT[s]=now;const i=gap<3.4*86400?'1m':'15m',sec=TIV(i)[2];
   try{const b=await MDS.history(s,i,{n:Math.min(5000,Math.ceil(gap/sec)+3)});if(!b.length)continue;const F=[];l.forEach(x=>{const h=b.find(z=>z.time>=x.ck&&(x.d=='up'?z.high>=x.p:z.low<=x.p));if(h)F.push({x,t:h.time});else x.ck=Math.max(x.ck,b[b.length-1].time)});save();alFire(F)}catch(e){}}}
-const alTick=()=>{try{if(!document.hidden&&S.ob==9&&S.sess!==0&&ptS().al.length)alCatch()}catch(e){}};
-setInterval(alTick,6e4);setTimeout(alTick,5000);document.addEventListener('visibilitychange',()=>setTimeout(alTick,1200));
+/* APK: copia las alarmas al teléfono para que Android las revise con la app cerrada (app/nativo). En la web no existe. */
+const alNat=()=>{const C=window.Capacitor;return C&&C.isNativePlatform&&C.isNativePlatform()&&C.Plugins&&C.Plugins.FiosAlarm||null};
+const alTxt=x=>TSY(x.s).lb+(x.d=='up'?L(' subió a ',' rose to '):L(' bajó a ',' fell to '))+fmtP(x.s,x.p);
+let ALS='',ALD=0;
+function alSync(){const N=alNat();if(!N||!ALD||S.ob!=9)return;const al=ptS().al.filter(x=>TSY(x.s)).map(x=>({id:x.id,s:x.s,p:x.p,d:x.d,ck:x.ck,src:TSY(x.s).src,tx:alTxt(x)})),o={al,url:AI_PROXY||'',fid:BET.id||'',title:L('Alarma de precio','Price alert')},k=JSON.stringify(o);if(k==ALS)return;ALS=k;N.sync(o).catch(()=>{ALS=''})}
+/* Las que ya sonaron con la app cerrada se quitan aquí; siempre antes de volver a copiar la lista */
+async function alDrain(){const N=alNat();if(!N)return;try{const l=((await N.fired())||{}).l||[],pt=ptS();ALD=1;if(!l.length)return;l.forEach(f=>{const x=pt.al.find(z=>z.id==f.id);if(!x)return;pt.al=pt.al.filter(z=>z!==x);ptNote(L('Alarma: ','Alert: ')+alTxt(x)+' · '+fd(f.t*1000)+' '+ft(f.t*1000));try{track('pt_alarm',{s:x.s,bg:1})}catch(e){}});save();if(V=='inv'&&!document.querySelector('.sh'))render()}catch(e){}}
+const alTick=async()=>{try{if(document.hidden||S.ob!=9||S.sess===0)return;await alDrain();if(ptS().al.length)await alCatch();alSync()}catch(e){}};
+setInterval(alTick,6e4);setTimeout(alTick,5000);document.addEventListener('visibilitychange',()=>{if(document.hidden)alSync();else setTimeout(alTick,1200)});
 
 
 
@@ -276,7 +290,7 @@ const tMin=a=>Math.pow(10,-a.dc);
 const tFix=(a,v)=>String(+(+v).toFixed(a.dc));
 /* Distancia entre dos precios: pips en divisas (0.0001) y oro (0.1); puntos de precio en lo demás */
 function tDist(a,d){d=Math.abs(d);return a.cat=='fx'?(d/1e-4).toFixed(1)+' pips':a.cat=='cm'?(d/.1).toFixed(0)+' pips':fmtP(a.s,d)+' '+L('puntos','points')}
-const tSg=v=>(v>=0?'+':'')+m(v);
+const tSg=v=>(v>=0?'+':'')+um(v);
 const tRef=()=>TK.ty=='mkt'?ptPx(TSEL):+TK.px;
 const tMaxA=()=>Math.max(0,Math.floor(S.inv/(1+PT_FEE)*100-1)/100);
 /* Resultado neto (con comisiones) si una cantidad q entra en ref y sale en p */
@@ -292,11 +306,11 @@ const TC={f:null,ready:false,t:0,
   ptS().al.forEach(x=>{if(x.s==TSEL)O.push({id:'al:'+x.id,price:x.p,color:'#c9d6f2',style:'dotted',title:L('Alarma','Alert')})});
   its.forEach(x=>{const op=x.st=='open',lg=ptLong(x),foc=x.id==TFO&&!TKO,ed=TED&&TED.id==x.id?TED:{},v=k=>ed.k==k?ed.v:k=='px'?(op?x.ep:x.px):x[k],e=v('px'),ref=op?(cur||x.ep):e,q=op?x.q:x.m/ptK()/e,nt=p=>tSg(tNet(x.side,q,e,p));
    const o={id:x.id+':e',price:e,color:op?B:Y,style:op?'solid':'dashed',fit:foc,title:(op?'#':ptTyN(x)+' #')+x.id};
-   if(!TKO){o.col=0;o.x=1;o.tag=(lg?L('C','B'):L('V','S'))+(op?'':' '+ptTyN(x));o.txt=op?tSg(ptPnlUSD(x,cur)*ptK()):m(x.m)}
+   if(!TKO){o.col=0;o.x=1;o.tag=(lg?L('C','B'):L('V','S'))+(op?'':' '+ptTyN(x));o.txt=op?tSg(ptPnlUSD(x,cur)*ptK()):um(x.m)}
    if(!op&&!TKO){o.drag=1;const buyLow=(x.ty=='lmt')==lg;let mn=mm,mx=Infinity;if(cur){if(buyLow)mx=cur-mm;else mn=cur+mm}const s1=v('sl'),t1=v('tp'),lo=lg?s1:t1,hi=lg?t1:s1;if(lo)mn=Math.max(mn,lo+mm);if(hi)mx=Math.min(mx,hi-mm);o.min=mn;if(mx<Infinity)o.max=mx}
    O.push(o);
    ['sl','tp'].forEach((k,n)=>{const p=v(k),dn=(k=='sl')==lg;if(!p&&!foc)return;const l={id:x.id+':'+k,price:p||e,color:k=='sl'?R:G,style:'dashed',title:k.toUpperCase()+' #'+x.id,fit:foc};if(foc){l.tag=k.toUpperCase();l.txt=p?nt(p):'';l.col=n+1;l.drag=1;l.ghost=!p;if(dn)l.max=ref-mm;else l.min=ref+mm}O.push(l)})});
-  if(TKO){const z=tSize(),lg=TK.side=='buy',ref=z.ref;if(ref>0){const o={id:'d:e',price:ref,color:TK.ty=='mkt'?B:Y,style:'solid',tag:lg?L('Compra','Buy'):L('Venta','Sell'),txt:z.a?m(z.a):'',col:0,fit:1};
+  if(TKO){const z=tSize(),lg=TK.side=='buy',ref=z.ref;if(ref>0){const o={id:'d:e',price:ref,color:TK.ty=='mkt'?B:Y,style:'solid',tag:lg?L('Compra','Buy'):L('Venta','Sell'),txt:z.a?um(z.a):'',col:0,fit:1};
     if(TK.ty!='mkt'){o.drag=1;const low=(TK.ty=='lmt')==lg;if(cur){if(low)o.max=cur-mm;else o.min=cur+mm}}O.push(o);
     ['sl','tp'].forEach((k,n)=>{const p=+TK[k],dn=(k=='sl')==lg,l={id:'d:'+k,price:p||ref,color:k=='sl'?R:G,style:'dashed',tag:k.toUpperCase(),txt:p&&z.q?tSg(tNet(TK.side,z.q,ref,p)):'',col:n+1,drag:1,ghost:!p,fit:1};if(dn)l.max=ref-mm;else l.min=ref+mm;O.push(l)})}}
   this.send({cmd:'lines',lines:O})},
@@ -357,22 +371,22 @@ function tCatch(){if(tradeAfter.cu||Date.now()-(tradeAfter.ct||0)<18e4)return;tr
 document.addEventListener('visibilitychange',()=>{if(typeof V!='undefined'&&(V=='trade'||V=='inv')){if(document.hidden)MDS.stop();else{TLOAD='';tradeAfter.ct=0;tradeAfter()}}});
 /* Actualiza solo los números en pantalla (sin volver a dibujar) */
 const tTxt=(id,t,c)=>{const e=document.getElementById(id);if(e){if(e.textContent!=t)e.textContent=t;if(c!==undefined)e.className=c}};
-function tLive(){if(V!='trade')return;const a=TSY(TSEL),p=ptPx(TSEL);tTxt('tpb',fmtP(TSEL,p));tTxt('tps',fmtP(TSEL,p));tTxt('tst',tStatusTxt((MDS.st[TSEL]||{}).k,a));tTxt('teq',M(invTotal()));
+function tLive(){if(V!='trade')return;const a=TSY(TSEL),p=ptPx(TSEL);tTxt('tpb',fmtP(TSEL,p));tTxt('tps',fmtP(TSEL,p));tTxt('tst',tStatusTxt((MDS.st[TSEL]||{}).k,a));tTxt('teq',uM(invTotal()));
  const it=ptS().o.filter(x=>x.s==TSEL&&x.st=='open'),f=it.reduce((t,x)=>t+ptPnlUSD(x,p)*ptK(),0);tTxt('tflt',tSg(f),f>=0?'pos':'neg');tCalc()}
 function tCalc(){if(!TKO)return;const a=TSY(TSEL),z=tSize(),lg=TK.side=='buy',sl=+TK.sl,tp=+TK.tp,ref=z.ref,has=z.a>0;
- tTxt('tk-vol',has?m(z.a)+' ≈ '+z.q.toLocaleString('en-US',{maximumFractionDigits:z.q<1?6:z.q<100?4:2})+' '+tUnit(a)+' · '+(z.q/tLot(a)).toLocaleString('en-US',{maximumFractionDigits:5})+' '+L('lotes','lots'):L('Elige cuánto invertir','Choose how much to invest'));
- const R=invTotal()*(+TK.rp||0)/100;tTxt('tk-rk',!sl?L('Pon un Stop Loss para calcular el volumen.','Set a Stop Loss to calculate the volume.'):z.cap?L('Tu saldo no alcanza para arriesgar ','Your balance is not enough to risk ')+m(R)+L('; usamos todo lo disponible.','; using everything available.'):L('Pérdida máxima: ','Maximum loss: ')+m(R));
+ tTxt('tk-vol',has?um(z.a)+' ≈ '+z.q.toLocaleString('en-US',{maximumFractionDigits:z.q<1?6:z.q<100?4:2})+' '+tUnit(a)+' · '+(z.q/tLot(a)).toLocaleString('en-US',{maximumFractionDigits:5})+' '+L('lotes','lots'):L('Elige cuánto invertir','Choose how much to invest'));
+ const R=invTotal()*(+TK.rp||0)/100;tTxt('tk-rk',!sl?L('Pon un Stop Loss para calcular el volumen.','Set a Stop Loss to calculate the volume.'):z.cap?L('Tu saldo no alcanza para arriesgar ','Your balance is not enough to risk ')+um(R)+L('; usamos todo lo disponible.','; using everything available.'):L('Pérdida máxima: ','Maximum loss: ')+um(R));
  const inf=(v,good)=>{if(!v||!(ref>0))return'';const w=(good==lg)?v>ref:v<ref;return !w?L('Está del lado equivocado del precio','It is on the wrong side of the price'):tDist(a,v-ref)+(has?' · '+tSg(tNet(TK.side,z.q,ref,v)):'')};
  tTxt('tk-sli',inf(sl,false));tTxt('tk-tpi',inf(tp,true));
- const fee=z.a*PT_FEE,okSl=sl&&(lg?sl<ref:sl>ref);tTxt('tk-m',has?m(z.a):'—');tTxt('tk-f',has?'≈ '+m(fee*2):'—');tTxt('tk-x',!has?'—':okSl?m(Math.abs(tNet(TK.side,z.q,ref,sl))):L('hasta ','up to ')+m(z.a+fee));
+ const fee=z.a*PT_FEE,okSl=sl&&(lg?sl<ref:sl>ref);tTxt('tk-m',has?um(z.a):'—');tTxt('tk-f',has?'≈ '+um(fee*2):'—');tTxt('tk-x',!has?'—':okSl?um(Math.abs(tNet(TK.side,z.q,ref,sl))):L('hasta ','up to ')+um(z.a+fee));
  const r=document.getElementById('tk-sr'),mx=tMaxA();if(r&&document.activeElement!==r)r.value=mx?Math.min(100,z.a/mx*100):0;
- tTxt('tk-go',(lg?L('Confirmar compra','Confirm buy'):L('Confirmar venta','Confirm sell'))+(has?' · '+m(z.a):''));
+ tTxt('tk-go',(lg?L('Confirmar compra','Confirm buy'):L('Confirmar venta','Confirm sell'))+(has?' · '+um(z.a):''));
  tTxt('tk-gp',a.lb+' @ '+fmtP(TSEL,ref))}
 /* ----- Acciones del ticket ----- */
 function tSet(k,v){TK[k]=v;tCalc();TC.soon()}
 function tOpen(side){if(!side){TKO=0;tPaint();return}
  const p=ptPx(TSEL);if(!Number.isFinite(p))return toast(L('Aún no hay precio para este activo.','No price for this asset yet.'));
- const pt=ptS();if(pt.o1&&pt.oa>0&&!TKO){const amt=Math.min(pt.oa,tMaxA()),r=run('pt',{s:TSEL,side,ty:'mkt',a:amt});toast(r.ok?ptSideN({side})+' '+TSY(TSEL).lb+' · '+m(amt):r.msg);if(r.ok)TFO=pt.n;render();return}
+ const pt=ptS();if(pt.o1&&pt.oa>0&&!TKO){const amt=Math.min(pt.oa,tMaxA()),r=run('pt',{s:TSEL,side,ty:'mkt',a:amt});toast(r.ok?ptSideN({side})+' '+TSY(TSEL).lb+' · '+um(amt):r.msg);if(r.ok)TFO=pt.n;render();return}
  if(TROT){TROT=0}TKO=1;TED=null;if(TTL)tTool('');TC.send({cmd:'desel'});if(TK.side!=side){TK.side=side;TK.sl='';TK.tp=''}if(TK.ty!='mkt')tDefPx();tPaint();TC.lines()}
 /* Precio inicial de una orden pendiente: a 0.5% del precio, del lado correcto */
 function tDefPx(){const a=TSY(TSEL),p=ptPx(TSEL),low=(TK.ty=='lmt')==(TK.side=='buy');TK.px=Number.isFinite(p)?tFix(a,p*(low?.995:1.005)):''}
@@ -435,7 +449,7 @@ function tType(){const pt=ptS();pt.ct=TCT[(TCT.indexOf(pt.ct||'candle')+1)%TCT.l
 function tRot(){TROT=TROT?0:1;if(TROT)TKO=0;tPaint()}
 const tRowsS=q=>{const n=x=>x.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();return TSYM.filter(a=>n(a.lb+' '+[].concat(a.n).join(' ')).includes(n(q.trim()))).map(a=>'<button class="card row" onclick="tPick(\''+a.s+'\')"><span class="row" style="justify-content:flex-start">'+iGl(a.s)+'<span><b>'+a.lb+'</b><br><span class="mu sm">'+TSN(a)+'</span></span></span><b>'+fmtP(a.s,ptPx(a.s))+'</b></button>').join('')};
 function tSyms(){sheetHtml(L('Elegir activo','Choose asset'),'<input type="search" placeholder="'+L('Buscar…','Search…')+'" oninput="document.getElementById(\'tsl\').innerHTML=tRowsS(this.value)"><div id="tsl">'+tRowsS('')+'</div>')}
-function tMenu(){const pt=ptS();sheetHtml(L('Opciones','Options'),'<div class="card"><div class="row"><b>'+L('Modo "Un toque"','"One tap" mode')+'</b><button class="tsw '+(pt.o1?'on':'')+'" role="switch" aria-checked="'+!!pt.o1+'" aria-label="'+L('Modo Un toque','One tap mode')+'" onclick="tOne()"><i></i></button></div><p class="mu sm" style="margin-top:8px">'+L('Al tocar Compra o Venta se abre la operación al instante, sin confirmación ni código y sin Stop Loss, con el último monto que usaste','Tapping Buy or Sell opens the position instantly, without confirmation, code or Stop Loss, using your last amount')+(pt.oa?' ('+m(pt.oa)+')':'')+'.</p></div><button class="btn s" onclick="document.querySelectorAll(\'.sh\').forEach(z=>z.remove());IT=\'cta\';go(\'inv\')">'+L('Ver mis órdenes','See my orders')+'</button>'+(BET.ok?'<button class="btn s" onclick="document.querySelectorAll(\'.sh\').forEach(z=>z.remove());bugSheet()">'+L('Reportar un problema','Report a problem')+'</button>':'')+'<p class="mu sm" style="margin-top:12px">'+L('Práctica con dinero simulado y precios reales (cripto: Binance; lo demás: Twelve Data). Las órdenes se revisan mientras estás en Inversiones y se ponen al día al volver. Comisión simulada 0.1% al abrir y al cerrar. No es asesoría financiera. Gráficas: TradingView Lightweight Charts.','Practice with simulated money and real prices (crypto: Binance; the rest: Twelve Data). Orders are checked while you are in Investments and catch up when you come back. Simulated 0.1% fee on open and close. Not financial advice. Charts: TradingView Lightweight Charts.')+'</p>')}
+function tMenu(){const pt=ptS();sheetHtml(L('Opciones','Options'),'<div class="card"><div class="row"><b>'+L('Modo "Un toque"','"One tap" mode')+'</b><button class="tsw '+(pt.o1?'on':'')+'" role="switch" aria-checked="'+!!pt.o1+'" aria-label="'+L('Modo Un toque','One tap mode')+'" onclick="tOne()"><i></i></button></div><p class="mu sm" style="margin-top:8px">'+L('Al tocar Compra o Venta se abre la operación al instante, sin confirmación ni código y sin Stop Loss, con el último monto que usaste','Tapping Buy or Sell opens the position instantly, without confirmation, code or Stop Loss, using your last amount')+(pt.oa?' ('+um(pt.oa)+')':'')+'.</p></div><button class="btn s" onclick="document.querySelectorAll(\'.sh\').forEach(z=>z.remove());IT=\'cta\';go(\'inv\')">'+L('Ver mis órdenes','See my orders')+'</button>'+(BET.ok?'<button class="btn s" onclick="document.querySelectorAll(\'.sh\').forEach(z=>z.remove());bugSheet()">'+L('Reportar un problema','Report a problem')+'</button>':'')+'<p class="mu sm" style="margin-top:12px">'+L('Práctica con dinero simulado y precios reales (cripto: Binance; lo demás: Twelve Data). Las órdenes se revisan mientras estás en Inversiones y se ponen al día al volver. Comisión simulada 0.1% al abrir y al cerrar. No es asesoría financiera. Gráficas: TradingView Lightweight Charts.','Practice with simulated money and real prices (crypto: Binance; the rest: Twelve Data). Orders are checked while you are in Investments and catch up when you come back. Simulated 0.1% fee on open and close. Not financial advice. Charts: TradingView Lightweight Charts.')+'</p>')}
 function tOne(pf){const pt=ptS();if(!pt.o1&&!confirm(L('Con "Un toque", un toque accidental abre una operación. ¿Activarlo?','With "One tap", an accidental tap opens a position. Turn it on?')))return;pt.o1=pt.o1?0:1;save();if(pf)render();else{tMenu();tPaint()}}
 /* Botón atrás del teléfono: primero cierra el ticket o la vista horizontal */
 function tBack(){if(TTL){tTool('');return true}if(TDS){TC.send({cmd:'desel'});return true}if(TED){tEdNo();return true}if(TKO){tOpen(0);return true}if(TROT){tRot();return true}return false}
@@ -459,7 +473,7 @@ function tTicket(a){const num=(k,ph)=>'<div class="tn"><button aria-label="'+L('
  (pend?'<div class="row" style="margin-top:10px"><b>'+L('Precio de la orden','Order price')+'</b><span class="ts"><button class="'+(TK.ty=='lmt'?'on':'')+'" onclick="tTy(\'lmt\')">'+L('Límite','Limit')+'</button><button class="'+(TK.ty=='stp'?'on':'')+'" onclick="tTy(\'stp\')">Stop</button></span></div>'+num('px','0.00'):'')+
  '<div class="row" style="margin-top:12px"><b>'+L('Basado en riesgo','Risk based')+'</b>'+sw(TK.rk,'tRisk()',L('Basado en riesgo','Risk based'))+'</div>'+
  (TK.rk?'<div class="mu sm">'+L('% de tu capital que aceptas perder','% of your capital you accept losing')+'</div>'+num('rp','1')+'<div class="mu sm" id="tk-rk"></div>':
- '<div class="row" style="margin-top:8px"><span class="mu">'+L('Volumen','Volume')+'</span><span class="ts"><button class="'+(TK.u=='a'?'on':'')+'" onclick="tUn(\'a\')">'+L('Monto','Amount')+' '+S.cur+'</button><button class="'+(TK.u=='l'?'on':'')+'" onclick="tUn(\'l\')">'+L('Lotes','Lots')+'</button></span></div>'+num(TK.u,'0.00')+'<input id="tk-sr" type="range" min="0" max="100" step="1" value="0" aria-label="'+L('Porcentaje de tu saldo disponible','Percentage of your available balance')+'" oninput="tSlide(+this.value)">')+
+ '<div class="row" style="margin-top:8px"><span class="mu">'+L('Volumen','Volume')+'</span><span class="ts"><button class="'+(TK.u=='a'?'on':'')+'" onclick="tUn(\'a\')">'+L('Monto','Amount')+' USD</button><button class="'+(TK.u=='l'?'on':'')+'" onclick="tUn(\'l\')">'+L('Lotes','Lots')+'</button></span></div>'+num(TK.u,'0.00')+'<input id="tk-sr" type="range" min="0" max="100" step="1" value="0" aria-label="'+L('Porcentaje de tu saldo disponible','Percentage of your available balance')+'" oninput="tSlide(+this.value)">')+
  '<div class="sm" id="tk-vol" style="margin:2px 0 4px"></div>'+
  '<div class="row" style="margin-top:12px"><b>Stop Loss</b>'+sw(TK.sl,"tTog('sl')",'Stop Loss')+'</div>'+(TK.sl?num('sl','0.00')+'<div class="mu sm" id="tk-sli"></div>':'')+
  '<div class="row" style="margin-top:12px"><b>Take Profit</b>'+sw(TK.tp,"tTog('tp')",'Take Profit')+'</div>'+(TK.tp?num('tp','0.00')+'<div class="mu sm" id="tk-tpi"></div>':'')+
