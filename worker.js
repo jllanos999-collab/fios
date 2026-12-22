@@ -150,24 +150,42 @@ async function analyze(req,env,cors){
    La llave TWELVE_DATA_API_KEY vive SOLO aquí (Cloudflare → Settings → Variables and Secrets): nunca llega al teléfono.
    GET /market/candles?s=EUR/USD&i=1min|5min|15min|1h|1day[&n=300][&start=unix]&fid=FND-XXXXXX → {bars:[{time,open,high,low,close}]}
    GET /market/price?s=EUR/USD&fid=FND-XXXXXX → {price,time}
+   GET /market/quotes?s=KO,AAPL,EUR/USD&fid=FND-XXXXXX → {q:{KO:{price,pc,chg,t,sp:[…],vol,src}},pend:[…],bad:[…]}
+     Lista de "Operar": 1 crédito por activo da precio, % del día y minigráfica. Máximo 5 créditos por minuto (deja 2 libres
+     para la gráfica); los que no alcancen vuelven en "pend" y la app los pide al minuto siguiente.
    Plan gratis de Twelve Data: ~8 consultas por minuto y 800 al día. Por eso todo pasa por una caché en memoria
    y un freno de consultas por minuto: si se llega al límite, se devuelve el último dato guardado (stale:true). */
-const TD='https://api.twelvedata.com/',TD_SYMS={'EUR/USD':['EUR/USD'],'GBP/USD':['GBP/USD'],'AUD/USD':['AUD/USD'],'XAU/USD':['XAU/USD'],AAPL:['AAPL'],TSLA:['TSLA'],NVDA:['NVDA'],MSFT:['MSFT'],US500:['SPX','SPY']};
+const TD='https://api.twelvedata.com/',TD_SYMS={'EUR/USD':['EUR/USD'],'GBP/USD':['GBP/USD'],'AUD/USD':['AUD/USD'],'XAU/USD':['XAU/USD'],AAPL:['AAPL'],TSLA:['TSLA'],NVDA:['NVDA'],MSFT:['MSFT'],US500:['SPX','SPY'],US100:['QQQ'],'NZD/USD':['NZD/USD'],KO:['KO'],PEP:['PEP'],JNJ:['JNJ'],ABBV:['ABBV'],ABT:['ABT'],MO:['MO'],ADP:['ADP'],PG:['PG'],CL:['CL'],WMT:['WMT'],MCD:['MCD']};
 const TD_INT={'1min':30,'5min':60,'15min':120,'1h':300,'1day':1800},mcacheTD=new Map(),tdUse={m:0,n:0},tdAlias={},mhits=new Map();
 function tdTime(s){s=String(s||'');const t=Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(s)?s+'T00:00:00Z':s.replace(' ','T')+'Z');return Number.isFinite(t)?Math.floor(t/1000):NaN}
-async function tdGet(env,path,params){const m=Math.floor(Date.now()/6e4);if(tdUse.m!=m){tdUse.m=m;tdUse.n=0}if(tdUse.n>=7)return{busy:1};tdUse.n++;
+async function tdGet(env,path,params,cost){cost=cost||1;const m=Math.floor(Date.now()/6e4);if(tdUse.m!=m){tdUse.m=m;tdUse.n=0}if(tdUse.n+cost>7)return{busy:1};tdUse.n+=cost;
  const q=new URLSearchParams(Object.assign({},params,{apikey:String(env.TWELVE_DATA_API_KEY).trim()}));
  try{const r=await fetch(TD+path+'?'+q,{signal:AbortSignal.timeout(12000)});const j=await r.json().catch(()=>({}));
   if(j&&j.status=='error'){const c=+j.code||r.status;return{err:c==429?'busy':c==401||c==403&&/key/i.test(j.message||'')?'bad_key':c==400||c==404||c==403?'symbol':'upstream',code:c}}
   if(!r.ok)return{err:r.status==429?'busy':'upstream',code:r.status};return{j}}catch(e){return{err:'timeout'}}}
 async function tdTry(env,sym,path,params){const al=TD_SYMS[sym];let last={err:'symbol'};const order=tdAlias[sym]?[tdAlias[sym]].concat(al.filter(x=>x!=tdAlias[sym])):al;
  for(const s of order){const r=await tdGet(env,path,Object.assign({symbol:s},params));if(r.j){tdAlias[sym]=s;r.used=s;return r}last=r;if(r.err!='symbol')break}return last}
+/* Resumen de un activo a partir de velas de 30 min: precio, cierre del día anterior, % del día, minigráfica y volumen en USD */
+function tdQuote(vals,src){const b=(vals||[]).map(x=>({d:String(x.datetime).slice(0,10),t:tdTime(x.datetime),c:+x.close,v:+x.volume||0})).filter(x=>Number.isFinite(x.t)&&Number.isFinite(x.c)&&x.c>0).sort((a,c)=>a.t-c.t);
+ if(!b.length)return null;const l=b[b.length-1],day=b.filter(x=>x.d==l.d),pv=b.filter(x=>x.d<l.d).pop(),pc=pv?pv.c:day[0].c,sp=(day.length>=4?day:b.slice(-12)).map(x=>x.c);
+ return{price:l.c,pc,chg:+((l.c/pc-1)*100).toFixed(3),t:Math.min(Math.floor(Date.now()/1000),l.t+1800),sp,vol:Math.round(day.reduce((t,x)=>t+x.v*x.c,0)),src}}
+async function tdQuotes(env,syms){const now=Date.now(),out={},pend=[],bad=[],need=[];
+ for(const s of syms){const c=mcacheTD.get('q|'+s);if(c)out[s]=c.v;if(c&&now-c.t<c.ttl)continue;need.push(s)}
+ const m=Math.floor(now/6e4),room=Math.max(0,5-(tdUse.m==m?tdUse.n:0)),go=need.slice(0,room);pend.push(...need.slice(room));let err='';
+ if(go.length){const al=go.map(s=>tdAlias[s]||TD_SYMS[s][0]),r=await tdGet(env,'time_series',{symbol:al.join(','),interval:'30min',outputsize:60,timezone:'UTC',order:'asc'},go.length);
+  if(!r.j){err=r.busy?'busy':r.err||'upstream';if(err=='symbol'&&go.length==1&&TD_SYMS[go[0]].length==1)bad.push(go[0]);else pend.push(...go);if(err=='symbol'&&go.length==1){const k=TD_SYMS[go[0]],i=k.indexOf(al[0]);if(k[i+1])tdAlias[go[0]]=k[i+1]}}
+  else go.forEach((s,n)=>{const x=go.length==1?r.j:r.j[al[n]],q=x&&x.status!='error'?tdQuote(x.values,al[n]):null;
+   if(q){tdAlias[s]=al[n];mcacheTD.set('q|'+s,{t:now,v:q,ttl:now/1000-q.t>7200?36e5:6e5});out[s]=q;return}
+   const c=x&&+x.code,k=TD_SYMS[s],i=k.indexOf(al[n]);if(c==429||!x)pend.push(s);else if(k[i+1]){tdAlias[s]=k[i+1];pend.push(s)}else bad.push(s)})}
+ return{q:out,pend,bad,err}}
 async function market(req,env,u,cors){
  if(!(env.SUPABASE_URL&&env.SUPABASE_SECRET_KEY))return json({error:'not_configured'},503,cors);
  const fid=String(u.searchParams.get('fid')||'').trim().toUpperCase();let okF=false;try{okF=await founderOk(env,fid)}catch(e){}
  if(!okF)return json({error:'not_member'},403,cors);
  const ip=req.headers.get('CF-Connecting-IP')||'x',now=Date.now(),h=(mhits.get(ip)||[]).filter(t=>now-t<6e4);if(h.length>=40)return json({error:'rate'},429,cors);h.push(now);mhits.set(ip,h);
  if(!env.TWELVE_DATA_API_KEY)return json({error:'no_key'},503,cors);
+ if(u.pathname=='/market/quotes'){const l=[...new Set(String(u.searchParams.get('s')||'').toUpperCase().split(','))].filter(x=>TD_SYMS[x]).slice(0,40);if(!l.length)return json({error:'symbol'},400,cors);
+  const r=await tdQuotes(env,l);if(r.err=='bad_key'&&!Object.keys(r.q).length)return json({error:'bad_key'},502,cors);return json(r,200,cors)}
  const sym=String(u.searchParams.get('s')||'').toUpperCase();if(!TD_SYMS[sym])return json({error:'symbol'},400,cors);
  const kind=u.pathname.slice(8);let key,ttl,run;
  if(kind=='price'){key='p|'+sym;ttl=15;run=async()=>{const r=await tdTry(env,sym,'price',{});if(!r.j)return r;const p=+r.j.price;return Number.isFinite(p)?{v:{price:p,time:Math.floor(Date.now()/1000),src:r.used}}:{err:'upstream'}}}

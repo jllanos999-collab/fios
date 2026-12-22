@@ -35,6 +35,13 @@
 - Solo las compilaciones de `main` se publican en Releases; las de otras ramas quedan como *artifact*.
 - Los datos viven en el teléfono (`localStorage`): se conservan al actualizar encima y se **borran si se desinstala** la app.
 
+## Inversiones 2.0
+
+- `invest.js`: pantallas de Inversiones (`V='inv'`) con barra propia: Cuentas, Operar, Aprender, Rendimiento y Perfil. Pestaña activa en `IT`.
+- Precios de las listas en `MDS.q` (guardados en `localStorage.fios_q`): cripto desde Binance; el resto desde `GET /market/quotes` del Worker (1 crédito de Twelve Data por activo, máximo 5 por minuto; los que faltan vuelven en `pend`).
+- `invMigrate()` pasa las posiciones simuladas antiguas (`S.pos`) a `S.pt` con el mismo valor y costo; la copia original queda en `S.posOld`.
+- Los precios simulados solo se siguen usando por dentro para las conversiones de moneda.
+
 ## Trading en vivo (práctica)
 
 - `trading.js`: **MarketDataService** (Binance público por REST + WebSocket con reconexión; Twelve Data vía el Worker), motor de **paper trading** (Mercado/Límite/Stop, SL/TP, PnL flotante, puesta al día con velas al volver) y la pantalla `V='trade'` (Inversiones → *Trading en vivo*).
