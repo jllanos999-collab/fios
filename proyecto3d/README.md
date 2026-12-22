@@ -13,6 +13,26 @@ Videos verticales (9:16) en 3D low-poly con tu personaje y escenarios propios, h
 | `escenario_depa.py` / `.blend` | El depa: ventana con ciudad, sofá, escritorio con laptop, planta, lámpara, librero |
 | `escena_cafe_animacion.py` | Escena de prueba: el personaje gira la cabeza, toma café y baja la taza (5 s) |
 
+## Escenarios (`escenarios/`)
+
+| Lugar | Ambiente | Ideal para |
+|---|---|---|
+| `colmado` | Barrio, día soleado | Gastos hormiga, compras diarias, negocio propio |
+| `azotea` | Noche con luces y ciudad | Metas, reflexión, mentalidad |
+| `banco` | Bóveda y mostrador | Ahorro, deudas, tarjetas, inversiones |
+| `supermercado` | Pasillo con carteles NECESIDADES y DESEOS | Presupuesto, compras por impulso |
+| `guagua` | Ventanas con la ciudad en movimiento (bucle de 6 s) | Paciencia, el camino, compararse con otros |
+| `playa` | Atardecer | Libertad financiera, retiro, cierre del video |
+
+Cada `.blend` trae a Luo, tres cámaras (`CAM_luo`, `CAM_mesa`, `CAM_general`) y un punto `MESA`, donde van los objetos.
+
+- `kit.py`: herramientas comunes (materiales, luces, poses de Luo, cámaras).
+- `escenarios.py`: construye los lugares. `python escenarios.py playa` regenera `playa.blend`.
+- `utileria.py`: mini Luo, fichas, monedas, casa, flecha y etiquetas para las tomas de mesa.
+- `vista.py`: imágenes de prueba.
+
+Regla para los videos: cambiar de lugar cada 8–15 s y abrir siempre con Luo en primer plano, nunca con una pared vacía.
+
 ## Esqueleto del personaje (huesos)
 
 `hips` → `spine` → `chest` → `neck` → `head`
@@ -34,5 +54,4 @@ Videos verticales (9:16) en 3D low-poly con tu personaje y escenarios propios, h
 ## Pendiente
 
 - Boca que se mueva con tu voz (lip sync).
-- Segundo escenario: la alcancía en corte con monedas que se escapan por "fugas".
 - Más animaciones: sentado en el sofá, escribiendo en la laptop, gestos al explicar.
