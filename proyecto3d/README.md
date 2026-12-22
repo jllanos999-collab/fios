@@ -23,6 +23,8 @@ Videos verticales (9:16) en 3D low-poly con tu personaje y escenarios propios, h
 | `supermercado` | Pasillo con carteles NECESIDADES y DESEOS | Presupuesto, compras por impulso |
 | `guagua` | Ventanas con la ciudad en movimiento (bucle de 6 s) | Paciencia, el camino, compararse con otros |
 | `playa` | Atardecer | Libertad financiera, retiro, cierre del video |
+| `barberia` | Espejos con luces y poste giratorio (bucle de 6 s) | Negocio propio, precios, ingresos extra |
+| `oficina` | De día, con calendario de quincena y pizarra | Sueldo, día de pago, metas del mes, inflación del estilo de vida |
 
 Cada `.blend` trae a Luo, tres cámaras (`CAM_luo`, `CAM_mesa`, `CAM_general`) y un punto `MESA`, donde van los objetos.
 

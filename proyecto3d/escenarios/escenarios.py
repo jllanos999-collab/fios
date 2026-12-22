@@ -304,7 +304,131 @@ def playa(k, luo):
     luo.mano("R", (-.13, -.32, 1.18)); luo.relajar("L"); luo.cabeza(-10, -3); luo.poner((0, 0, 0), 6); luo.agarra = ("R", "coco_mano")
     return (MX, MY, .58)
 
-LUGARES = dict(colmado=colmado, azotea=azotea, banco=banco, supermercado=supermercado, guagua=guagua, playa=playa)
+# ------------------------------------------------------------------ 7. BARBERÍA
+def barberia(k, luo):
+    rnd = random.Random(3); r90 = (R(90), 0, 0)
+    cielo([(0, "#FFE9C8"), (1, "#FFF3E0")], .5); area((-1.7, -2.9, 2.7), (0, 0, 1.2), 2.2, 95, "#FFF0DC"); area((.6, 1.0, 3.3), (.6, 1.3, 0), 2.6, 110, "#FFE2B4"); area((2.2, -1.3, 2.7), (1.75, .2, .9), 1.4, 35, "#FFF6EA")
+    for i in range(16):
+        for j in range(13): k.caja((-3.95+i*.6, -3.9+j*.6, -.02), (.6, .6, .04), mat("#F6EEDD" if (i+j) % 2 else "#2B2D36", .3))
+    Y = 2.7; ch, wd, wd2 = mat("#C9CFD8", .25, metal=.8), mat("#9A6238", .6), mat("#7C4B2A", .65)
+    k.caja((.5, Y+.1, 1.8), (9.5, .2, 3.6), mat("#EFAF3E", .85)); k.caja((.5, Y-.01, .5), (9.5, .06, 1.0), mat("#24303F", .8)); k.caja((.5, Y-.05, 3.4), (9.5, .3, .14), mat("#F6EEDD", .7)); k.caja((.5, -.6, 3.52), (9.5, 7, .1), mat("#F6EEDD", .9))
+    # tocador corrido con frascos
+    k.caja((.7, Y-.24, .86), (6.4, .5, .07), wd); k.caja((.7, Y-.2, .62), (6.3, .4, .4), wd2)
+    for i in range(9): k.caja((-2.1+i*.7, Y-.41, .62), (.62, .02, .32), wd); k.ico((-2.1+i*.7, Y-.43, .62), .022, ch)
+    fr = ["#3E8EE8", "#3DBE5C", "#FFFFFF", "#E8483F", "#F07C2A", "#26C6C6"]; x = -2.2
+    while x < 3.6:
+        if rnd.random() < .72:
+            c = mat(rnd.choice(fr), .4); h = rnd.uniform(.12, .22); k.cil((x, Y-.2, .895+h/2), .038, h, c, 9); k.cil((x, Y-.2, .895+h+.025), .016, .05, mat("#2B2D36", .5), 7)
+        x += rnd.uniform(.12, .2)
+    # espejos con bombillas
+    bo = mat("#FFE3A6", .4, 8)
+    for x in (-1.3, .7, 2.7):
+        k.caja((x, Y-.03, 1.78), (1.02, .07, 1.36), wd2); k.caja((x, Y-.075, 1.78), (.78, .02, 1.12), mat("#A9D3E2", .12, .12))
+        for a, b in ((-.3, .16), (-.06, .06)): k.cara([(x+a, Y-.09, 1.26), (x+a+b, Y-.09, 1.26), (x+a+b+.32, Y-.09, 2.3), (x+a+.32, Y-.09, 2.3)], mat("#DDF2F8", .2, .3))
+        for i in range(6): [k.ico((x+sg*.45, Y-.1, 1.23+i*.22), .042, bo) for sg in (-1, 1)]
+        for i in range(3): k.ico((x-.22+i*.22, Y-.1, 2.4), .042, bo)
+        punto((x, Y-.45, 1.9), 9, "#FFD08A", .25)
+    # letrero y lista de precios
+    k.caja((-.35, Y-.06, 2.93), (2.25, .07, .52), mat("#24303F", .6)); k.caja((-.35, Y-.04, 2.93), (2.35, .05, .62), mat("#F6EEDD", .6)); k.texto("BARBERÍA", .33, (-.35, Y-.12, 2.92), mat("#FFD36B", .4, 2.0))
+    k.caja((2.0, Y-.06, 2.93), (1.45, .05, .72), wd2); k.caja((2.0, Y-.08, 2.93), (1.35, .04, .62), mat("#24303F", .8))
+    for i, (t, p) in enumerate((("CORTE", "$300"), ("BARBA", "$200"), ("CEJAS", "$100"))): z = 3.12-i*.19; k.texto(t, .13, (1.4, Y-.11, z), mat("#F6EEDD", .6, .4), al='LEFT'); k.texto(p, .13, (2.6, Y-.11, z), mat("#FFD36B", .6, .6), al='RIGHT')
+    # poste de barbero (gira en bucle)
+    px, py = 1.7, Y-.2
+    for z in (1.18, 2.12): k.cil((px, py, z), .12, .07, ch, 16)
+    k.ico((px, py, 2.22), .09, ch, sub=2); k.caja((px, py+.1, 1.65), (.06, .16, .06), ch)
+    k.grupo("poste"); k.cil((0, 0, 0), .085, .88, mat("#FFFFFF", .4, .25), 20)
+    for h, c in enumerate(("#E0322E", "#2C63C9")):
+        for i in range(44):
+            t0, t1 = i/44, (i+1)/44; a0, a1 = 2*math.pi*(2*t0+h/2), 2*math.pi*(2*t1+h/2); an = .11
+            q = lambda a, t, d: (math.cos(a)*.089, math.sin(a)*.089, max(-.44, min(.44, -.44+.88*t+d)))
+            k.cara([q(a0, t0, -an/2), q(a1, t1, -an/2), q(a1, t1, an/2), q(a0, t0, an/2)], mat(c, .4, .3))
+    k.grupo("fijo"); g = k.padre("poste"); g.location = (px, py, 1.65); ed = bpy.context.preferences.edit; ed.keyframe_new_interpolation_type = 'LINEAR'
+    g.rotation_euler.z = 0; g.keyframe_insert("rotation_euler", index=2, frame=1); g.rotation_euler.z = 2*math.pi; g.keyframe_insert("rotation_euler", index=2, frame=73); ed.keyframe_new_interpolation_type = 'BEZIER'
+    # sillones
+    def sillon(x, y, rz):
+        m, m2 = mat("#1C7F86", .45), mat("#156168", .5); B = Matrix.Translation((x, y, 0)) @ Matrix.Rotation(R(rz), 4, 'Z')
+        def c_(l, t, mm, inc=0): k.caja(B @ Vector(l), t, mm, (R(inc), 0, R(rz)))
+        k.cil((x, y, .03), .32, .06, ch, 18); k.cil((x, y, .25), .06, .42, ch, 12); c_((0, 0, .48), (.5, .5, .06), ch); c_((0, -.02, .57), (.52, .52, .13), m)
+        c_((0, .28, .95), (.5, .11, .66), m, -10); [c_((0, .215-(.015 if j else 0)+j*.02, .8+j*.2), (.42, .03, .02), m2, -10) for j in range(3)]; c_((0, .37, 1.38), (.28, .1, .17), m, -10); c_((0, .34, 1.27), (.05, .03, .12), ch)
+        for sg in (-1, 1): c_((sg*.31, .0, .84), (.09, .44, .06), m2); c_((sg*.31, -.14, .7), (.035, .035, .24), ch); c_((sg*.31, .14, .7), (.035, .035, .24), ch); c_((sg*.17, -.36, .32), (.03, .03, .4), ch, 25)
+        c_((0, -.46, .16), (.42, .16, .035), ch)
+    sillon(-1.12, 1.35, 18); sillon(.98, 1.5, -14)
+    # carrito de herramientas = mesa
+    MX, MY = 1.75, .1; k.caja((MX, MY, .88), (.92, .66, .05), wd); [k.caja((MX, MY, z), (.84, .58, .035), wd2) for z in (.5, .16)]
+    for a in (-1, 1):
+        for b in (-1, 1): k.caja((MX+a*.41, MY+b*.28, .48), (.04, .04, .78), mat("#2B2D36", .5)); k.ico((MX+a*.41, MY+b*.28, .05), .05, mat("#2B2D36", .6))
+    for i in range(4): k.cil((MX-.27+i*.18, MY-.12, .575), .058, .3, mat("#FFFFFF" if i % 2 else "#BFE3EE", .9), 18, (R(90), 0, 0)); k.cil((MX-.27+i*.18, MY-.272, .575), .03, .006, mat("#D5DEE4", .9), 14, (R(90), 0, 0))
+    for i in range(3): k.cil((MX-.25+i*.24, MY-.1, .27), .045, .19, mat(fr[i], .4), 9)
+    T = .905; k.grupo("herramientas"); k.cil((MX-.34, MY+.22, T+.075), .04, .15, mat("#BFE8F2", .2, .1), 10); k.cil((MX-.34, MY+.22, T+.165), .014, .04, ch, 8); k.caja((MX-.355, MY+.22, T+.195), (.07, .025, .025), mat("#E8483F", .5))
+    k.cil((MX+.35, MY+.22, T+.06), .05, .12, mat("#3E8EE8", .2, .15), 12)
+    for i, c in enumerate(("#2B2D36", "#F6EEDD", "#E8483F")): k.caja((MX+.33+i*.02, MY+.215+(i % 2)*.015, T+.13), (.012, .03, .17), mat(c, .5), (0, R(-8+i*8), 0))
+    k.cil((MX-.22, MY+.24, T+.03), .03, .06, wd2, 10); k.cil((MX-.22, MY+.24, T+.085), .022, .06, mat("#F6EEDD", .9), 10, r2=.036)
+    k.grupo("fijo")
+    k.grupo("maquinilla"); k.caja((0, 0, .01), (.05, .042, .15), mat("#22242B", .4)); k.caja((0, -.022, .02), (.03, .004, .07), mat("#F4B92E", .3, metal=.6)); k.caja((0, 0, .098), (.056, .034, .03), ch); [k.caja((-.024+i*.008, 0, .12), (.004, .03, .018), ch) for i in range(7)]; k.grupo("fijo")
+    luo.mano("R", (-.17, -.31, 1.20)); luo.relajar("L"); luo.cabeza(8, -2); luo.poner((0, 0, 0), 4); luo.agarra = ("R", "maquinilla")
+    return (MX, MY, T)
+
+# ------------------------------------------------------------------ 8. OFICINA
+def oficina(k, luo):
+    rnd = random.Random(7); r90 = (R(90), 0, 0)
+    cielo([(0, "#FFE7C9"), (.12, "#CFE8F7"), (.6, "#86C2EE")], .9); sol((50, 0, 158), "#FFE3B8", 3.6); area((-1.7, -2.9, 2.6), (0, 0, 1.2), 2.2, 100, "#FFF4E6"); area((1.9, -1.3, 2.7), (1.75, .2, .8), 1.4, 40, "#FFFFFF"); area((.8, .8, 3.1), (.8, 1.2, 0), 2.4, 55, "#FFFFFF")
+    for i in range(16):
+        for j in range(13): k.caja((-3.95+i*.6, -4.2+j*.6, -.02), (.6, .6, .04), mat("#5F789C" if (i+j) % 2 else "#566E92", .95))
+    Y = 3.0; W, bl, wd, os_ = mat("#B9D3B0", .85), mat("#FBFAF5", .6), mat("#D9A873", .6), mat("#2F3542", .5)
+    X0, X1, Z0, Z1 = -2.6, 1.0, .85, 2.75
+    k.caja((-3.45, Y+.1, 1.7), (1.7, .2, 3.4), W); k.caja((3.1, Y+.1, 1.7), (4.2, .2, 3.4), W); k.caja(((X0+X1)/2, Y+.1, Z0/2), (X1-X0, .2, Z0), W); k.caja(((X0+X1)/2, Y+.1, (Z1+3.4)/2), (X1-X0, .2, 3.4-Z1), W)
+    k.caja((.5, Y-.02, .07), (9.5, .05, .14), bl); k.caja(((X0+X1)/2, Y-.03, Z0), (X1-X0+.14, .3, .06), bl); k.caja(((X0+X1)/2, Y+.02, Z1), (X1-X0+.14, .14, .08), bl)
+    for i in range(5): k.caja((X0+(X1-X0)*i/4, Y+.05, (Z0+Z1)/2), (.07, .1, Z1-Z0), bl)
+    for i in range(7): k.caja(((X0+X1)/2, Y-.02, Z1-.07-i*.065), (X1-X0-.05, .07, .012), bl, (R(28), 0, 0))
+    k.caja((.5, -.7, 3.42), (9.5, 7.8, .1), mat("#F4F3EC", .9, .15))
+    for x in (-1.3, .5, 2.3):
+        for y in (-.6, 1.4): k.caja((x, y, 3.36), (1.15, .38, .04), mat("#FFFFFF", .5, 4))
+    # ciudad de oficinas
+    V = [mat("#5E8FB8", .3), mat("#DDF1FB", .3, .3), mat("#4A7AA3", .3)]
+    for y, n, h0, h1, cs, e in ((10, 9, 2.6, 5.0, ("#E8D9C4", "#C9DCE8", "#F0B98A", "#B7CBB8"), 1.0), (18, 12, 4.2, 8.6, ("#A9C9DF", "#BFD6E4", "#D4DFE6"), 1.5)):
+        for i in range(n): w = rnd.uniform(1.3, 2.0)*e; k.edificio((i-(n-1)/2)*2.0*e+rnd.uniform(-.2, .2), y+rnd.uniform(-.5, .5), -8, w, 1.4, 5.5+rnd.uniform(h0, h1), mat(rnd.choice(cs), .8), V, .8, (.62*e, .85*e), (.34*e, .46*e), rnd)
+    for c, r in (((-7, 34, 7.5), 1.5), ((2.2, 36, 9.5), 1.7), ((-3, 38, 12), 1.5)): k.nube(c, r, mat("#FFFFFF", 1, .35), rnd)
+    # puestos de trabajo
+    def monitor(x, y, z, rz, tipo):
+        B = Matrix.Translation((x, y, z)) @ Matrix.Rotation(R(rz), 4, 'Z')
+        def c_(l, t, m): k.caja(B @ Vector(l), t, m, (0, 0, R(rz)))
+        c_((0, .03, .012), (.24, .16, .02), os_); c_((0, .05, .1), (.05, .03, .18), os_); c_((0, .02, .36), (.62, .035, .38), os_); c_((0, .0, .36), (.57, .01, .33), mat("#12324A", .4, .5))
+        if tipo: [c_((-.2+i*.08, -.008, .235+h/2), (.05, .006, h), mat("#3DDC84" if i != 2 else "#FF6B5E", .5, 1.6)) for i, h in enumerate((.06, .1, .07, .15, .19, .25))]
+        else: [c_((-.13+(j % 2)*.03, -.008, .47-j*.045), (.24-(j % 3)*.05, .006, .016), mat(("#7FD8FF", "#FFD36B", "#FFFFFF")[j % 3], .5, 1.4)) for j in range(6)]; c_((.17, -.008, .4), (.13, .006, .13), mat("#FF9E6B", .5, 1.2))
+    def puesto(x, y, tipo):
+        k.caja((x, y, .74), (1.35, .68, .045), wd); [k.caja((x+a*.64, y, .37), (.045, .6, .72), bl) for a in (-1, 1)]; k.caja((x, y+.36, .92), (1.42, .05, .62), mat("#F0A15A" if tipo else "#4FA3A0", .95))
+        monitor(x-.12*(1 if tipo else -1), y+.1, .765, 0, tipo); k.caja((x-.1, y-.2, .772), (.42, .14, .018), bl); k.caja((x+.25, y-.2, .775), (.06, .09, .022), bl); k.cil((x+(.5 if tipo else -.5), y-.02, .82), .038, .1, mat("#F5C431" if tipo else "#EC4F93", .5), 10)
+        [k.caja((x+(.46 if tipo else -.46)+i*.012, y+.2, .85+i*.004), (.05, .2, .17), mat(c, .7)) for i, c in enumerate(("#E8483F",))]; k.caja((x-(.5 if tipo else -.5), y+.33, 1.08), (.1, .006, .1), mat("#FFF07A", .8)); k.caja((x-(.36 if tipo else -.36), y+.33, 1.03), (.1, .006, .1), mat("#FF9EC4", .8))
+    puesto(-1.15, 2.0, 1); puesto(.72, 2.15, 0)
+    def silla(x, y, rz, c):
+        m = mat(c, .8); B = Matrix.Translation((x, y, 0)) @ Matrix.Rotation(R(rz), 4, 'Z')
+        def c_(l, t, mm=m, inc=0): k.caja(B @ Vector(l), t, mm, (R(inc), 0, R(rz)))
+        for i in range(5): a = 2*math.pi*i/5+.3; q = Vector((x+math.cos(a)*.27, y+math.sin(a)*.27, .06)); k.tubo((x, y, .13), q, .022, os_); k.ico(q-Vector((0, 0, .02)), .038, os_)
+        k.cil((x, y, .28), .03, .32, os_, 8); c_((0, 0, .47), (.48, .46, .08)); c_((0, -.25, .86), (.44, .06, .5), m, 6); c_((0, -.27, .58), (.06, .03, .26), os_); [c_((sg*.27, 0, .66), (.05, .28, .03), os_) for sg in (-1, 1)]; [c_((sg*.27, 0, .56), (.03, .04, .2), os_) for sg in (-1, 1)]
+    silla(-.98, 1.22, 28, "#3B5B8C"); silla(.98, 1.35, -32, "#3B5B8C")
+    # pizarra, calendario de quincena, reloj, bebedero y planta
+    k.caja((1.74, Y-.03, 1.72), (1.32, .05, .98), mat("#C9CFD8", .4, metal=.4)); k.caja((1.74, Y-.06, 1.72), (1.24, .02, .9), bl); k.caja((1.74, Y-.1, 1.22), (.9, .1, .03), mat("#C9CFD8", .4)); [k.caja((1.51+i*.14, Y-.1, 1.245), (.1, .02, .02), mat(c, .5)) for i, c in enumerate(("#E8483F", "#2F7FD6", "#1FA64A"))]
+    k.texto("META DEL MES", .1, (1.74, Y-.08, 2.07), mat("#2F3542", .6)); P = [(1.23, 1.42), (1.43, 1.55), (1.61, 1.5), (1.83, 1.72), (2.01, 1.68), (2.23, 1.93)]
+    for (a, b), (c, d) in zip(P, P[1:]): k.tubo((a, Y-.08, b), (c, Y-.08, d), .014, mat("#1FA64A", .5, .3))
+    for a, b in P: k.ico((a, Y-.08, b), .026, mat("#1FA64A", .5, .3))
+    k.tubo((1.19, Y-.08, 1.36), (2.29, Y-.08, 1.36), .008, os_); k.tubo((1.19, Y-.08, 1.36), (1.19, Y-.08, 1.98), .008, os_)
+    k.caja((2.74, Y-.03, 1.98), (.56, .03, .62), bl); k.caja((2.74, Y-.045, 2.22), (.56, .02, .14), mat("#E8483F", .6)); k.texto("QUINCENA", .072, (2.74, Y-.065, 2.218), mat("#FFFFFF", .5, .5))
+    for i in range(30):
+        pago = i in (14, 29); x, z = 2.535+(i % 6)*.082, 2.08-(i//6)*.085; k.caja((x, Y-.05, z), (.066, .008, .066), mat("#1FA64A" if pago else "#DDE3E8", .6, .4 if pago else 0))
+    k.cil((1.74, Y-.04, 2.62), .22, .06, os_, 24, r90); k.cil((1.74, Y-.06, 2.62), .19, .06, bl, 24, r90); k.caja((1.74, Y-.1, 2.68), (.022, .01, .13), os_); k.caja((1.79, Y-.1, 2.62), (.11, .01, .02), os_)
+    k.caja((2.74, 2.72, .5), (.34, .34, 1.0), bl); k.caja((2.74, 2.54, .78), (.24, .02, .2), mat("#C9CFD8", .5)); k.caja((2.69, 2.52, .82), (.04, .04, .04), mat("#2F7FD6", .5)); k.caja((2.79, 2.52, .82), (.04, .04, .04), mat("#E8483F", .5)); k.cil((2.74, 2.72, 1.22), .15, .36, mat("#7CC4EE", .15, .2), 16); k.cil((2.74, 2.72, 1.03), .07, .07, mat("#7CC4EE", .15, .2), 12)
+    k.maceta((1.33, 2.6, 0), 1.2, "#3E9E54", "#FBFAF5", rnd)
+    # escritorio de Luo = mesa
+    MX, MY = 1.75, .1; T = .765; k.caja((MX, MY, .74), (.95, .72, .05), wd); [k.caja((MX+a*.44, MY, .36), (.045, .62, .72), bl) for a in (-1, 1)]; k.caja((MX, MY+.3, .5), (.86, .03, .4), bl)
+    k.grupo("laptop"); B = Matrix.Translation((MX-.29, MY+.17, T)) @ Matrix.Rotation(R(14), 4, 'Z'); g_ = mat("#C9CFD8", .35, metal=.5)
+    def l_(l, t, m, inc=0): k.caja(B @ Vector(l), t, m, (R(inc), 0, R(14)))
+    l_((0, -.03, .008), (.3, .2, .014), g_); l_((0, -.01, .0165), (.26, .09, .003), os_); l_((0, .095, .105), (.3, .012, .2), g_, -14); l_((0, .087, .105), (.275, .004, .175), mat("#12324A", .4, .6), -14); [l_((-.09+i*.045, .0835+(.045+h/2-.105)*.25, .045+h/2), (.028, .003, h), mat("#3DDC84", .5, 1.6), -14) for i, h in enumerate((.025, .045, .04, .07, .095))]
+    k.grupo("utiles"); k.cil((MX+.37, MY+.24, T+.05), .036, .1, mat("#F0A15A", .6), 10); [k.tubo((MX+.36+i*.012, MY+.24, T+.05), (MX+.345+i*.025, MY+.25, T+.17), .006, mat(c, .5)) for i, c in enumerate(("#E8483F", "#2F7FD6", "#F5C431"))]
+    [k.caja((MX+.34, MY-.14, T+.004+i*.005), (.15, .2, .004), bl, (0, 0, R(-8+i*5))) for i in range(3)]; k.grupo("fijo")
+    taza(k); luo.mano("L", (.2, -.31, 1.16)); luo.relajar("R"); luo.cabeza(-10, 0); luo.poner((0, 0, 0), -4); luo.agarra = ("L", "taza")
+    return (MX, MY, T)
+
+LUGARES = dict(colmado=colmado, azotea=azotea, banco=banco, supermercado=supermercado, guagua=guagua, playa=playa, barberia=barberia, oficina=oficina)
 def cargar(nombre):
     inicio(); luo = Luo(); luo.agarra = None; k = Kit(); mesa = LUGARES[nombre](k, luo); k.cerrar()
     if luo.agarra: luo.en_mano(luo.agarra[0], k.padre(luo.agarra[1]))
