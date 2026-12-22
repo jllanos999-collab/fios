@@ -167,7 +167,7 @@ def banco(k, luo):
     for i in range(8): t = (i+1)/8; q = Vector((-1.55+.8*t, .95, .9-.22*math.sin(math.pi*t))); k.tubo(p, q, .028, mat("#B3201F", .8)); p = q
     k.maceta((-2.1, 2.3, 0), 1.25, "#3E9E54", "#F3ECDC", rnd); k.maceta((3.9, 2.95, 0), 1.2, "#3E9E54", "#F3ECDC", rnd)
     k.grupo("lampara"); k.cil((3.05, MY+.15, 1.08), .08, .03, or_, 12); k.tubo((3.05, MY+.15, 1.08), (3.05, MY+.15, 1.34), .012, or_); k.cil((3.05, MY+.15, 1.38), .13, .1, mat("#2FA37C", .4, .8), 12, r2=.07); k.grupo("fijo")
-    luo.mano("R", (.02, -.25, 1.19), (-.33, -.03, 1.12)); luo.mano("L", (.0, -.21, 1.07), (.33, -.02, 1.10)); luo.cabeza(-6, 2); luo.poner((0, 0, 0), 4)
+    luo.mano("R", (-.03, -.29, 1.20), (-.33, -.05, 1.12)); luo.mano("L", (.03, -.24, 1.07), (.33, -.04, 1.10)); luo.cabeza(-6, 2); luo.poner((0, 0, 0), 4)
     return (MX, MY-.02, 1.06)
 
 # ------------------------------------------------------------------ 4. SUPERMERCADO
@@ -259,6 +259,7 @@ def guagua(k, luo):
     k.grupo("ciudad"); col = ["#F2799A", "#F6C84C", "#19A79B", "#F0702E", "#6FA8E8", "#FFF1D6", "#B58CE0"]; vn = [mat("#35506B", .4), mat("#F9F3E3", .6)]
     r2 = random.Random(5); mod = [(i*2.0+r2.uniform(-.2, .2), r2.uniform(1.6, 1.95), r2.uniform(2.0, 4.4), col[i % 7], r2.random()) for i in range(8)]
     for vuelta in (-1, 0, 1):
+        r2 = random.Random(5)   # misma ciudad en cada vuelta: el bucle no salta
         for x, w, h, c, q in mod:
             X = x+vuelta*16-8; k.edificio(X, 7.5, -.8, w, 1, h, mat(c, .85), vn, .95, (.6, .8), (.28, .4), r2)
             if q < .45: k.palma((X+1.0, 5.2, -.8), 2.9+q, (.3, 0), rnd=r2)
@@ -307,6 +308,7 @@ LUGARES = dict(colmado=colmado, azotea=azotea, banco=banco, supermercado=superme
 def cargar(nombre):
     inicio(); luo = Luo(); luo.agarra = None; k = Kit(); mesa = LUGARES[nombre](k, luo); k.cerrar()
     if luo.agarra: luo.en_mano(luo.agarra[0], k.padre(luo.agarra[1]))
+    for f in list(bpy.data.fonts): bpy.data.fonts.remove(f)
     camaras(mesa); return luo, k, Vector(mesa)
 if __name__ == "__main__":
     n = sys.argv[1]; cargar(n); d = sys.argv[2] if len(sys.argv) > 2 else os.path.dirname(os.path.abspath(__file__))

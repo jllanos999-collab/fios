@@ -58,8 +58,11 @@ class Kit:
     def texto(s, t, tam, loc, m, rot=(math.pi/2, 0, 0), al='CENTER'):
         cu = bpy.data.curves.new("t", 'FONT'); cu.body = t; cu.size = tam; cu.align_x = al; cu.align_y = 'CENTER'; cu.extrude = tam*.04
         if os.path.exists(FUENTE): cu.font = bpy.data.fonts.load(FUENTE, check_existing=True)
-        o = bpy.data.objects.new("txt_"+t[:10], cu); bpy.context.scene.collection.objects.link(o)
-        o.location = loc; o.rotation_euler = rot; cu.materials.append(m)
+        # se convierte en malla: el .blend no depende de tener la fuente instalada
+        tmp = bpy.data.objects.new("tmp", cu); bpy.context.scene.collection.objects.link(tmp); bpy.context.view_layer.update()
+        me = bpy.data.meshes.new_from_object(tmp.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(tmp); bpy.data.curves.remove(cu)
+        me.materials.clear(); me.materials.append(m)
+        o = bpy.data.objects.new("txt_"+t[:10], me); bpy.context.scene.collection.objects.link(o); o.location = loc; o.rotation_euler = rot
         if s.g != "fijo": o.parent = s.padre(s.g)
         return o
     # ---- piezas reutilizables ----
