@@ -195,7 +195,7 @@ async function market(req,env,u,cors){
   if(en&&!(en>9e8&&en<4e9))return json({error:'range'},400,cors);
   key='c|'+sym+'|'+i+'|'+n+'|'+(st?Math.floor(st/60):0)+'|'+en;ttl=en?86400:st?60:TD_INT[i];/* lo antiguo ya no cambia */
   run=async()=>{const pr={interval:i,outputsize:n,timezone:'UTC',order:'asc'};if(st)pr.start_date=new Date(st*1000).toISOString().slice(0,19).replace('T',' ');if(en)pr.end_date=new Date(en*1000).toISOString().slice(0,19).replace('T',' ');
-   const r=await tdTry(env,sym,'time_series',pr);if(!r.j)return r;const bars=(r.j.values||[]).map(x=>({time:tdTime(x.datetime),open:+x.open,high:+x.high,low:+x.low,close:+x.close})).filter(b=>Number.isFinite(b.time)&&[b.open,b.high,b.low,b.close].every(Number.isFinite)).sort((a,b)=>a.time-b.time);
+   const r=await tdTry(env,sym,'time_series',pr);if(!r.j)return r;const bars=(r.j.values||[]).map(x=>({time:tdTime(x.datetime),open:+x.open,high:+x.high,low:+x.low,close:+x.close,...(+x.volume?{volume:+x.volume}:{})})).filter(b=>Number.isFinite(b.time)&&[b.open,b.high,b.low,b.close].every(Number.isFinite)).sort((a,b)=>a.time-b.time);
    return{v:{bars,src:r.used}}}}
  else return json({error:'not_found'},404,cors);
  const c=mcacheTD.get(key);if(c&&now-c.t<ttl*1000)return json(Object.assign({},c.v,{cached:true}),200,cors);
