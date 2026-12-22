@@ -34,7 +34,7 @@ def nueva(t):
 def recorte(p):
     d = json.load(open(os.path.join(TV, p['de'] + '.json'))); a = d['alignment']; t = limpio(p['t']); i = ''.join(a['characters']).index(t); j = i + len(t)
     S, E = a[KS[1]], a[KS[2]]; x = dec(os.path.join(TV, p['de'] + '.mp3'))
-    t0 = max(0, S[i] - .05, (E[i - 2] + .02) if i > 1 else 0); t1 = min(len(x) / SR, E[j - 1] + .12, S[j + 1] - .04 if j + 1 < len(S) else 1e9)
+    t0 = max(0, S[i] - .05 - p.get('antes', 0), (E[i - 2] + .02) if i > 1 else 0); t1 = min(len(x) / SR, E[j - 1] + .12, S[j + 1] - .04 if j + 1 < len(S) else 1e9)
     y = x[int(t0 * SR):int(t1 * SR)].copy(); n = int(.012 * SR); y[:n] *= np.linspace(0, 1, n); y[-n:] *= np.linspace(1, 0, n)
     return y, {KS[0]: a['characters'][i:j], KS[1]: [max(0, s - t0) for s in S[i:j]], KS[2]: [e - t0 for e in E[i:j]]}
 
@@ -52,7 +52,8 @@ def main():
         for k, p in enumerate(s['partes']):
             x, a = nueva(limpio(p)) if isinstance(p, str) else recorte(p); x = x * (.09 / nivel(x))
             if k:
-                g = .32; buf.append(np.zeros(int(g * SR))); al[KS[0]].append(' '); al[KS[1]].append(T); al[KS[2]].append(T + g); T += g
+                g = .32 - (0 if isinstance(p, str) else p.get('antes', 0));  # 'antes' recorta la frase un poco antes sin mover los tiempos
+                buf.append(np.zeros(int(g * SR))); al[KS[0]].append(' '); al[KS[1]].append(T); al[KS[2]].append(T + g); T += g
             buf.append(x); al[KS[0]] += a[KS[0]]; al[KS[1]] += [T + v for v in a[KS[1]]]; al[KS[2]] += [T + v for v in a[KS[2]]]; T += len(x) / SR
         y = np.concatenate(buf); y = np.clip(y, -.98, .98)
         subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ac', '1', '-ar', str(SR), '-i', '-', '-b:a', '160k', os.path.join(OUT, s['id'] + '.mp3')], input=y.astype(np.float32).tobytes(), check=True)

@@ -33,7 +33,7 @@
     {"id": "14-dolares", "chip": "INVERSIONES", "titulo": "Tu cuenta en <b>dólares</b>", "nota": "Dinero de práctica · tasa de ejemplo",
      "partes": ["En *Inversiones*, tu cuenta ahora está en dólares. Deposita en tu moneda y mira cuántos dólares recibes antes de confirmar."]},
     {"id": "15-operar", "chip": "INVERSIONES", "titulo": "Precios <b>reales</b>", "nota": "Precios de ejemplo para este video",
-     "partes": ["En *Operar* hay precios reales de cripto, divisas, oro y acciones.", {"de": "07-inicio", "t": "Recuerda que todo es de práctica: aquí no se mueve dinero real."}]},
+     "partes": ["En *Operar* hay precios reales de cripto, divisas, oro y acciones.", {"de": "07-inicio", "antes": 0.06, "t": "Recuerda que todo es de práctica: aquí no se mueve dinero real."}]},
     {"id": "16-grafica", "chip": "INVERSIONES", "titulo": "La gráfica <b>nueva</b>", "nota": "Precios de ejemplo para este video",
      "partes": ["La gráfica tiene pantalla completa, hasta cuatro años de historial, dibujos e indicadores."]},
     {"id": "17-orden", "chip": "INVERSIONES", "titulo": "Protege tu <b>orden</b>", "nota": "Precios de ejemplo para este video",
