@@ -7,8 +7,9 @@ Uso:  python3 montar.py audio     -> out/tutorial/audio.wav
 import json, os, subprocess, sys
 import numpy as np
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, '..', 'out', 'tutorial')
+VIDEO = os.environ.get('FIOS_VIDEO', 'tutorial')  # 'tutorial' o 'actualizacion'
+HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', VIDEO)
+OUT = os.path.join(HERE, '..', 'out', VIDEO)
 SR = 44100
 TL = json.load(open(os.path.join(OUT, 'timeline.json')))
 TOTAL = TL['total']; N = int(round(TOTAL * SR))
@@ -160,7 +161,7 @@ def audio():
     print('AUDIO', os.path.join(OUT, 'audio.wav'), f'{TOTAL:.2f} s')
 
 def video():
-    fr = os.path.join(OUT, 'frames'); final = os.path.join(OUT, 'FiOS-tutorial-Fia3D.mp4')
+    fr = os.path.join(OUT, 'frames'); final = os.path.join(OUT, f'FiOS-{VIDEO}-Fia3D.mp4')
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-framerate', str(TL['fps']), '-i', os.path.join(fr, '%05d.jpg'), '-i', os.path.join(OUT, 'audio.wav'),
                     '-c:v', 'libx264', '-preset', 'slow', '-crf', '19', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-shortest', '-movflags', '+faststart', final], check=True)
     print('VIDEO', final)
