@@ -1,6 +1,7 @@
 // Menús en foto: varias imágenes por comercio. La IA lee cada una antes de poder enviarla; los precios quedan en la foto
 // (lo que se pide de ahí se cobra por el ticket de caja, nunca por un número leído por la IA).
 import { validar } from '../../ia/lib/esquema.js';
+import { normalizarMenu } from '../../ia/lib/menu.js';
 import { esquemaDe } from './llm.js';
 import { aBase64, leerImagen, tipoReal } from './fotos.js';
 import { ahoraIso, enviar, enviarImagenes, registrarIA } from './base.js';
@@ -48,8 +49,7 @@ export async function leerMenu(ctx, menu, bytes) {
   const [c] = await ctx.db.select('merchants', { where: { id: menu.merchant_id }, limit: 1 });
   const r = await ctx.llm.json({ agente: 'menu', user: JSON.stringify({ comercio: c?.name ?? '' }),
     adjuntos: [{ mime: tipoReal(bytes) ?? 'image/jpeg', base64: aBase64(bytes) }] });
-  const s = r.salida;
-  if (Array.isArray(s?.items)) s.items = s.items.filter((i) => i?.name?.trim()).slice(0, 150);
+  const s = normalizarMenu(r.salida);
   const valida = !r.error && !validar(esquemaDe('menu'), s).length;
   await registrarIA(ctx, { agente: 'menu', r, valida, motivos: valida ? [] : [r.error ?? 'esquema'] });
   const cambios = { image_checked_at: ahoraIso(ctx) };

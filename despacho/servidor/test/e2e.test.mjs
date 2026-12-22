@@ -812,7 +812,7 @@ t('32. menús en foto: varios por comercio, el bot los envía y toma el pedido s
   const C = '18297770032', JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9]).toString('base64');
   ctx.fotos = crearFotosMemoria('https://fotos.test/');
   const menu = (o) => ({ is_menu: true, title: 'Pizzas', summary: 'Pizzas en varios tamaños', quality: 'good', other_business: false, inappropriate: false,
-    items: [{ section: 'Pizzas', name: 'Hawaiana', detail: 'mediana, familiar' }, { section: 'Pizzas', name: 'Cuatro quesos' }], ...o });
+    items: [{ section: 'Pizzas', name: 'Hawaiana', detail: 'mediana, familiar' }, { section: 'Pizzas', name: 'Cuatro quesos', detail: null }], ...o });
   guion('menu', menu(), menu({ title: 'Bebidas', items: [{ section: 'Bebidas', name: 'Batida de lechosa' }] }), menu({ is_menu: false, items: [] }));
   assert.equal((await agregarMenu(ctx, DON_BETO, JPG)).image_status, 'lista');
   const m2 = await agregarMenu(ctx, DON_BETO, JPG);

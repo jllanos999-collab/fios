@@ -1,6 +1,7 @@
 // Evalúa los prompts contra Gemini REAL (con cascada de modelos) y pasa cada salida por las guardas.
 // Uso:  GEMINI_API_KEY=... node eval/correr.mjs [id_caso]
 // Opcional: GEMINI_MODEL=id  → se prueba primero ese modelo y luego la cascada normal.
+import { normalizarMenu } from '../lib/menu.js';
 import { readFileSync, appendFileSync } from 'node:fs';
 import { paraModelo, validar } from '../lib/esquema.js';
 import { buscarEnWeb, generarJSON, resolverModelos, MODELOS_GRATIS } from '../lib/gemini.js';
@@ -98,6 +99,7 @@ for (const c of (D.menus ?? []).filter((c) => !filtro || c.id === filtro)) {
   const sch = esquema('menu_foto.schema.json');
   const r = await generarJSON({ key: KEY, sys: prompt('menu.md'), schema: paraModelo(sch), modelos, user: JSON.stringify({ comercio: c.comercio }),
     adjuntos: [{ mime: 'image/jpeg', base64: readFileSync(aqui('eval/fotos/' + c.archivo)).toString('base64') }] });
+  normalizarMenu(r.salida);
   const leido = JSON.stringify(r.salida?.items ?? []);
   const fallas = r.error ? [r.error] : [...validar(sch, r.salida), ...c.incluye.filter((x) => !leido.toLowerCase().includes(x.toLowerCase())).map((x) => 'no leyó ' + x)];
   if (!r.error) {
