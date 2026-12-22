@@ -74,7 +74,7 @@ export function build() {
     const at = (ref, off = 0) => { const i = findWord(ws, ref); return (ref.endsWith('>') ? ws[i].v1 : ws[i].v0) + off; };
     const fia = (P.fia || []).map(([ref, what, opt = {}]) => ({ t: typeof ref === 'number' ? ref : at(ref, opt.off || 0), what, opt }));
     scenes.push({ id: sc.id, chip: sc.chip, titulo: sc.titulo, sub: sc.sub, nota: sc.nota, credito: sc.credito, mode: P.mode || 'demo', app: P.app !== false && P.mode !== 'host',
-      start: T, dur, lead, holds: holds.map(([k, s]) => ({ afterAudio: ws[k].t1, sec: s })), words: ws, cues: cues(ws), lip, fia, speechEnd });
+      start: T, dur, lead, holds: holds.map(([k, s]) => ({ afterAudio: ws[k].t1, next: ws[k + 1] ? ws[k + 1].t0 : null, sec: s })), words: ws, cues: cues(ws), lip, fia, speechEnd });
     T += dur;
   }
   return { fps: FPS, video: VIDEO, total: T, scenes };

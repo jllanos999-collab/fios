@@ -24,15 +24,26 @@ def put(buf, x, t):
     if j > i: buf[i:j] += x[: j - i]
 
 # ------------------------------------------------------------------ voz
+def corte(a, fin, sig):
+    """Punto más silencioso entre el final de una palabra y el inicio de la siguiente (para que la pausa no se oiga)."""
+    i, j = int((fin - 0.03) * SR), int(((sig if sig else fin + 0.1) + 0.02) * SR); w = int(0.012 * SR); j = min(len(a), max(j, i + 3 * w))
+    e = np.convolve(a[i:j] ** 2, np.ones(w) / w, 'same')[w:-w]
+    return i + w + int(np.flatnonzero(e <= max(e.min() * 2, 1e-9))[0])
+
+def borde(x, ms=8):
+    x = x.copy(); n = min(len(x) // 2, int(ms / 1000 * SR))
+    if n: x[:n] *= np.linspace(0, 1, n); x[-n:] *= np.linspace(1, 0, n)
+    return x
+
 def voice():
     v = np.zeros(N)
     for s in TL['scenes']:
         a = decode(os.path.join(HERE, 'voz', s['id'] + '.mp3'))
         parts, last = [], 0
         for h in s['holds']:  # silencios extra en mitad de la frase (para que la app alcance)
-            k = int(round(h['afterAudio'] * SR)) + int(0.04 * SR)
-            parts += [a[last:k], np.zeros(int(round(h['sec'] * SR)))]; last = k
-        parts.append(a[last:])
+            k = corte(a, h['afterAudio'], h.get('next'))
+            parts += [borde(a[last:k]), np.zeros(int(round(h['sec'] * SR)))]; last = k
+        parts.append(borde(a[last:]))
         put(v, np.concatenate(parts), s['start'] + s['lead'])
     return v
 
