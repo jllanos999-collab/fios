@@ -2,6 +2,7 @@
 # Instala la APK en un emulador, crea dos alarmas por el puente real de la app, la cierra y fuerza la revisión de Android.
 set -euo pipefail
 APK="$1"; PKG=app.fios.demo; JOB=7101; mkdir -p prueba-alarma
+trap 'c=$?; if [ $c != 0 ]; then echo "FALLÓ (línea $LINENO)"; adb exec-out screencap -p >prueba-alarma/fallo.png || true; adb logcat -d -t 4000 >prueba-alarma/logcat.txt || true; grep -E "FATAL|AndroidRuntime|FiosAlarm|Capacitor|lowmemory|am_crash|ANR in" prueba-alarma/logcat.txt | tail -40; fi; exit $c' EXIT
 echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
 sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
 SM="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)"; BIN="$(dirname "$SM")"
@@ -15,8 +16,8 @@ timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" !
 adb install -r "$APK" >/dev/null
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
 js(){ # abre la app y ejecuta JavaScript dentro de su WebView
-  adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 12
-  local s; s="$(adb shell cat /proc/net/unix | grep -o 'webview_devtools_remote_[0-9]*' | tail -1)"
+  adb shell am start -W -n $PKG/.MainActivity >/dev/null
+  local s=""; for _ in $(seq 1 30); do s="webview_devtools_remote_$(adb shell pidof $PKG | tr -d '\r')"; adb shell cat /proc/net/unix | grep -q "$s" && break; sleep 2; done
   adb forward tcp:9222 localabstract:"$s" >/dev/null
   node .github/scripts/webview-js.mjs "$1"; }
 NOW=$(date +%s)
