@@ -40,13 +40,15 @@
 - `invest.js`: pantallas de Inversiones (`V='inv'`) con barra propia: Cuentas, Operar, Aprender, Rendimiento y Perfil. Pestaña activa en `IT`.
 - Precios de las listas en `MDS.q` (guardados en `localStorage.fios_q`): cripto desde Binance; el resto desde `GET /market/quotes` del Worker (1 crédito de Twelve Data por activo, máximo 5 por minuto; los que faltan vuelven en `pend`).
 - `invMigrate()` pasa las posiciones simuladas antiguas (`S.pos`) a `S.pt` con el mismo valor y costo; la copia original queda en `S.posOld`.
-- Los precios simulados solo se siguen usando por dentro para las conversiones de moneda.
+- La cuenta de inversiones (`S.inv`, `S.pt`) está siempre en USD (`um()`/`uM()`); el resto de Fi.OS, en `S.cur` (`m()`/`M()`). `invUsd()` convierte una sola vez las cuentas antiguas (`S.pt.usd`).
+- Tasas de cambio: Worker `GET /market/fx` (currency-api, gratis, sin llave) → `S.tasa`. Si nunca se ha recibido una tasa real se usa una fija de referencia y la pantalla lo dice; `fxFix()` corrige el saldo al llegar la real.
+- Ingresos: solo cuenta como salario lo marcado con `tx.inc=1` (o una nota que lo diga en registros antiguos). Ver `isSal`, `incGot`, `incLeft`.
 
 ## Trading en vivo (práctica)
 
 - `trading.js`: **MarketDataService** (Binance público por REST + WebSocket con reconexión; Twelve Data vía el Worker), motor de **paper trading** (Mercado/Límite/Stop, SL/TP, PnL flotante, puesta al día con velas al volver) y la pantalla `V='trade'` (Inversiones → *Trading en vivo*).
 - Pantalla completa (`tradeScr`/`tPaint` en `trading.js`): barra, gráfica, ticket (mercado/pendiente, monto/lotes, basado en riesgo, riesgo/beneficio) y vista horizontal. SL, TP y órdenes pendientes se arrastran en la gráfica (`drag`); en órdenes existentes el cambio se confirma antes de guardarse.
-- Alarmas (`S.pt.al`): suenan con el precio en vivo y `alCatch()` revisa con velas reales lo ocurrido sin conexión. No hay avisos con la app cerrada (haría falta un servidor de notificaciones).
+- Alarmas (`S.pt.al`): suenan con el precio en vivo y `alCatch()` revisa con velas reales lo ocurrido sin conexión. En la APK también suenan con la app cerrada: `app/nativo/` (JobScheduler de Android, cada 15 min aprox.; lo que no es cripto, cada 25-30) y el puente `alSync()`/`alDrain()`. En la web solo suenan con la app abierta. El trabajo `alarmas` de `apk.yml` lo prueba en un emulador (no corre en main).
 - Rendimiento: `ptStats()`. Fia recibe `ptCtx()` y puede proponer la acción `pt` con SL y TP en %; `ptPrep()` pide el precio real, exige Stop Loss y limita el riesgo al 2% del capital. El usuario siempre autoriza con el código.
 - Dibujos e indicadores: se pintan dentro de `chart.html` (canvas `#dr` y series). La app guarda los dibujos por activo en `S.pt.dr` (hora y precio, máximo 40) y los indicadores en `S.pt.ind`. La regla es temporal y no se guarda.
 - Historial antiguo: `MDS.older()` pide tramos anteriores (Binance 4×1000 velas; Twelve Data hasta 5000 por crédito con `end`) cuando la gráfica avisa con `more`. Tope: 4 años o 40.000 velas.
