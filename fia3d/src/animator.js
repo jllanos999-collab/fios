@@ -23,7 +23,7 @@ export const GESTURES = {
 // expresiones de la app (worker.js -> expression) -> expresiones del VRM con su peso
 export const EXPRESSIONS = {
   neutral: { smileSoft: 0.35 },
-  happy: { happy: 0.85 },
+  happy: { fiaHappy: 1.0 },
   wink: { fiaWink: 1.0 },
   think: { think: 0.9 },
   concern: { concern: 0.85 },
@@ -160,7 +160,7 @@ export class FiaAnimator {
     if (em) {
       for (const [k, v] of Object.entries(this.face.cur)) if (em.getExpression(k)) em.setValue(k, v);
       // parpadeo
-      const eyesBusy = (this.face.cur.fiaWink || 0) > 0.3 || (this.face.cur.happy || 0) > 0.5;
+      const eyesBusy = (this.face.cur.fiaWink || 0) > 0.3 || (this.face.cur.fiaHappy || 0) > 0.3 || (this.face.cur.happy || 0) > 0.5;
       let bl = 0;
       if (this.blink.t >= 0) {
         this.blink.t += dt; const d = 0.16; bl = this.blink.t < d / 2 ? this.blink.t / (d / 2) : Math.max(0, 1 - (this.blink.t - d / 2) / (d / 2));

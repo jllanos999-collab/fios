@@ -1,21 +1,20 @@
-// Tela de verdad para las mangas y la falda: tubos de partículas cosidas entre sí (Verlet + restricciones
-// de distancia). La primera fila va sujeta al antebrazo o a la cadera; el resto cae por gravedad y choca con
-// el cuerpo y el asiento. Los huesos J_Sec_*_Sleeve* y J_Sec_Skirt* del VRM siguen a las partículas, así
-// la malla no cuesta nada extra.
+// Telas de Fia. La falda (aquí) es un tubo de partículas cosidas entre sí (Verlet + restricciones de distancia): la
+// primera fila va sujeta a la cadera; el resto cae por gravedad y choca con las piernas y el asiento, y los huesos
+// J_Sec_Skirt* del VRM siguen a las partículas. Las mangas y la chaqueta van aparte, con más detalle, en drape.js.
 import * as THREE from 'three';
+import { Drapes, DRAPE } from './drape.js';
 
 export const CLOTH = {
   // damp: velocidad que queda en cada subpaso (tela ligera: se asienta sin rebotar) · shape: memoria de la forma por
   // fila (menos = cae más) · squash, bend: cuánto resiste a encogerse y doblarse (al estirarse resiste del todo) ·
-  // open: la boca no se cierra más que esta fracción de su ancho · roll: cuánto puede recogerse hacia el codo
-  sleeve: { gravity: 9.8, damp: 0.965, shape: [1, 0.028, 0.0095, 0.005], squash: 0.05, bend: 0.009, open: 0.55, roll: 0.55 },
-  skirt: { gravity: 9.8, damp: 0.95, shape: [1, 0.08, 0.035, 0.02], squash: 0.12, bend: 0.02, open: 0, roll: 0, droop: 0.1 },
-  jump: 0.15, margin: 0.006, iters: 4, step: 1 / 120,
+  // droop: cuánto más recta cae que como se modeló
+  skirt: { gravity: 9.8, damp: 0.95, shape: [1, 0.08, 0.035, 0.02], squash: 0.12, bend: 0.02, droop: 0.1 },
+  jump: 0.15, margin: 0.006, iters: 4, step: DRAPE.step,
 };
 const _v = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3(), _t = new THREE.Vector3(), _n = new THREE.Vector3();
 const _m3 = new THREE.Matrix3(), _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _q = new THREE.Quaternion();
 
-/** Marco (cuaternión) de una pieza de tela: d = hacia el puño, t = alrededor de la manga. */
+/** Marco (cuaternión) de una pieza de tela: d = hacia el borde, t = alrededor. */
 function frame(d, t, out) {
   d.normalize(); t.addScaledVector(d, -t.dot(d)).normalize(); _n.crossVectors(d, t);
   return out.setFromRotationMatrix(_m.makeBasis(d, t, _n));
@@ -23,8 +22,8 @@ function frame(d, t, out) {
 
 class Tube {
   /** root: hueso del que cuelga · name(columna, fila): nombre de cada hueso · NA columnas × NR filas */
-  constructor(vrm, { root, hand, tip, side, name, NA, NR, cfg }) {
-    Object.assign(this, { root, hand, tip, side, NA, NR, cfg, bones: [] });
+  constructor(vrm, { root, name, NA, NR, cfg }) {
+    Object.assign(this, { root, NA, NR, cfg, bones: [] });
     const rest = []; // posición en reposo de cada partícula, en el espacio del hueso raíz
     for (let i = 0; i < NR; i++) for (let j = 0; j < NA; j++) {
       const b = vrm.scene.getObjectByName(name(j, i === NR - 1 ? 'end' : '0' + (i + 1))); if (!b) throw new Error('faltan huesos de tela');
@@ -32,7 +31,7 @@ class Tube {
       rest.push(p); this.bones.push(b);
     }
     this.rest = rest; const N = rest.length;
-    // todos los huesos cuelgan directo del antebrazo: así cada uno se coloca justo en su partícula
+    // todos los huesos cuelgan directo de la cadera: así cada uno se coloca justo en su partícula
     this.bones.forEach((b, k) => { this.root.add(b); b.position.copy(rest[k]); b.quaternion.identity(); b.matrixAutoUpdate = true; });
     this.f0 = []; for (let i = 0; i < NR - 1; i++) for (let j = 0; j < NA; j++) this.f0.push(this._frameOf((k, o) => o.copy(rest[k]), i, j, new THREE.Quaternion()).invert());
     if (cfg.droop) { // peso: la forma de reposo cae más recta que la modelada, sin cambiar su largo
@@ -51,9 +50,6 @@ class Tube {
       if (i < NR - 2) link(id(i, j), id(i + 2, j), 0, 0.03);           // no se dobla en pico
       if (i > 0) { link(id(i, j), id(i, j + 1), 1, cfg.squash); link(id(i, j), id(i, j + 2), 0, cfg.bend); }
     }
-    this.edges = []; for (let i = 0; i < NR; i++) for (let j = 0; j < NA; j++) { if (i > 0) this.edges.push([id(i, j), id(i, j + 1)]); if (i < NR - 1) this.edges.push([id(i, j), id(i + 1, j)]); }
-    this.opp = []; if (cfg.open) for (let i = 1; i < NR; i++) for (let j = 0; j < NA / 2; j++) this.opp.push([id(i, j), id(i, j + NA / 2), rest[id(i, j)].distanceTo(rest[id(i, j + NA / 2)])]);
-    if (hand) { const u = hand.position.clone().normalize(); this.ax = rest.map((p) => p.dot(u)); }
   }
 
   _frameOf(get, i, j, out) {
@@ -82,17 +78,6 @@ class Tube {
     if (far > CLOTH.jump) this.reset();
   }
 
-  /** La manga puede recogerse hacia el codo, pero no darse la vuelta. */
-  _roll() {
-    if (!this.hand) return; const { NA } = this;
-    const x = this.x, e = this.root.matrixWorld.elements, w = this.hand.matrixWorld.elements;
-    let ux = w[12] - e[12], uy = w[13] - e[13], uz = w[14] - e[14]; const l = Math.hypot(ux, uy, uz); ux /= l; uy /= l; uz /= l;
-    for (let k = NA; k < this.rest.length; k++) {
-      const q = k * 3, s = (x[q] - e[12]) * ux + (x[q + 1] - e[13]) * uy + (x[q + 2] - e[14]) * uz, lim = this.ax[k % NA] + (this.ax[k] - this.ax[k % NA]) * this.cfg.roll;
-      if (s < lim) { const d = (lim - s) * 0.5; x[q] += ux * d; x[q + 1] += uy * d; x[q + 2] += uz * d; }
-    }
-  }
-
   sub(u, h, caps, seat) {
     const { x, p, g0, g1, NA, cfg: C } = this, N = this.rest.length, gy = C.gravity * h * h;
     for (let k = 0; k < N; k++) {
@@ -106,8 +91,7 @@ class Tube {
     }
     for (let it = 0; it < CLOTH.iters; it++) {
       for (const [a, b, L, s, c] of this.con) this._dist(a, b, L, s, c);
-      for (const [a, b, L] of this.opp) this._dist(a, b, L * C.open, 0, 0.1);
-      this._roll(); this._collide(caps); if (this.sin) this._outside(this.thighs); this._ground(seat);
+      this._collide(caps); if (this.sin) this._outside(this.thighs); this._ground(seat);
     }
   }
 
@@ -116,19 +100,6 @@ class Tube {
     const dx = x[B] - x[A], dy = x[B + 1] - x[A + 1], dz = x[B + 2] - x[A + 2], d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-9;
     const e = (d - L) / d * (d > L ? s : c) / (wa + wb); if (!e) return;
     x[A] += dx * e * wa; x[A + 1] += dy * e * wa; x[A + 2] += dz * e * wa; x[B] -= dx * e * wb; x[B + 1] -= dy * e * wb; x[B + 2] -= dz * e * wb;
-  }
-
-  /** Radio máximo del cuerpo que deja sitio al propio brazo: si el brazo está pegado al torso, la tela no sale disparada. */
-  _room(c) {
-    if (!this.hand) return 9;
-    const e = this.root.matrixWorld.elements, w = this.hand.matrixWorld.elements, f = this.tip.matrixWorld.elements; let m = 9;
-    const ax = c.p[0], ay = c.p[1], az = c.p[2], bx = c.p[3] - ax, by = c.p[4] - ay, bz = c.p[5] - az, l2 = bx * bx + by * by + bz * bz || 1e-9;
-    for (let i = 0; i <= 4; i++) {
-      const [A, B, k] = i < 3 ? [e, w, 0.3 + i * 0.35] : [w, f, i === 3 ? 0.5 : 1];
-      const px = A[12] + (B[12] - A[12]) * k - ax, py = A[13] + (B[13] - A[13]) * k - ay, pz = A[14] + (B[14] - A[14]) * k - az;
-      const t = Math.min(1, Math.max(0, (px * bx + py * by + pz * bz) / l2)); m = Math.min(m, Math.hypot(px - bx * t, py - by * t, pz - bz * t));
-    }
-    return m - 0.036;
   }
 
   /** Falda: cada pliegue se queda por fuera de su muslo (el de delante, encima al sentarse), aunque la pierna suba deprisa. */
@@ -155,22 +126,14 @@ class Tube {
 
   _collide(caps) {
     const { x, p, NA } = this;
-    for (const c0 of caps) {
-      const c = c0.own ? (c0.own === this.side ? c0 : { p: c0.p, r: c0.r }) : c0; const ax = c.p[0], ay = c.p[1], az = c.p[2], bx = c.p[3] - ax, by = c.p[4] - ay, bz = c.p[5] - az, l2 = bx * bx + by * by + bz * bz || 1e-9, r = Math.min(c.r, c.own ? 9 : this._room(c)) + CLOTH.margin; if (r <= CLOTH.margin) continue;
+    for (const c of caps) {
+      const ax = c.p[0], ay = c.p[1], az = c.p[2], bx = c.p[3] - ax, by = c.p[4] - ay, bz = c.p[5] - az, l2 = bx * bx + by * by + bz * bz || 1e-9, r = c.r + CLOTH.margin;
       for (let k = NA; k < this.rest.length; k++) {
         const q = k * 3; let px = x[q] - ax, py = x[q + 1] - ay, pz = x[q + 2] - az;
         const t = Math.min(1, Math.max(0, (px * bx + py * by + pz * bz) / l2)); px -= bx * t; py -= by * t; pz -= bz * t;
         const d2 = px * px + py * py + pz * pz; if (d2 >= r * r) continue;
         const d = Math.sqrt(d2) || 1e-9, e = (r - d) / d; x[q] += px * e; x[q + 1] += py * e; x[q + 2] += pz * e;
         for (let i = 0; i < 3; i++) p[q + i] += (x[q + i] - p[q + i]) * 0.3; // roce
-      }
-      // el propio brazo también choca con las costuras (a la mitad entre dos puntos): no se sale entre los puntos
-      if (!this.hand || c0.own === this.side) for (const [i, j] of this.edges) {
-        const a = i * 3, b = j * 3; let px = (x[a] + x[b]) / 2 - ax, py = (x[a + 1] + x[b + 1]) / 2 - ay, pz = (x[a + 2] + x[b + 2]) / 2 - az;
-        const t = Math.min(1, Math.max(0, (px * bx + py * by + pz * bz) / l2)); px -= bx * t; py -= by * t; pz -= bz * t;
-        const d = Math.hypot(px, py, pz) || 1e-9; if (d >= r) continue;
-        const wa = i < NA ? 0 : 1, wb = j < NA ? 0 : 1, e = (r - d) / d * 2 / (wa + wb);
-        x[a] += px * e * wa; x[a + 1] += py * e * wa; x[a + 2] += pz * e * wa; x[b] += px * e * wb; x[b + 1] += py * e * wb; x[b + 2] += pz * e * wb;
       }
     }
   }
@@ -190,11 +153,34 @@ class Tube {
 export class FiaCloth {
   constructor(vrm) {
     this.vrm = vrm; const h = vrm.humanoid, B = (n) => h.getRawBoneNode(n), sec = (n) => vrm.scene.getObjectByName(n);
-    // los resortes de las mangas del VRM (para otros visores) dejan paso a la tela
+    // los resortes de mangas y falda del VRM (para otros visores) dejan paso a la tela
     const sm = vrm.springBoneManager; if (sm) for (const j of [...sm.joints]) if (/_(Sleeve|Skirt)\d/.test(j.bone.name)) sm.deleteJoint(j);
-    vrm.scene.updateMatrixWorld(true);
-    const sl = (side, S) => new Tube(vrm, { root: B(side + 'LowerArm'), hand: B(side + 'Hand'), tip: B(side + 'MiddleProximal'), side, name: (j, i) => `J_Sec_${S}_Sleeve${j}_${i}`, NA: 8, NR: 4, cfg: CLOTH.sleeve });
-    this.sleeves = [sl('left', 'L'), sl('right', 'R')];
+    vrm.scene.updateMatrixWorld(true); this.seat = null;
+    if (sec('J_Sec_Skirt00_01')) this._skirt(vrm, B);
+    // cápsulas del cuerpo: [hueso A, desvío, hueso B, desvío, radio] (desvíos en metros, ejes del mundo en reposo)
+    const cap = (list, a, oa, b, ob, r, own) => { if (!a || !b) return; const l = (n, o) => { const m = n.matrixWorld.clone().invert(); return new THREE.Vector3().setFromMatrixPosition(n.matrixWorld).add(_v.set(...o)).applyMatrix4(m); };
+      list.push({ a, b, la: l(a, oa), lb: l(b, ob), r, own, p: new Float64Array(6), q0: new Float64Array(6), q1: new Float64Array(6) }); };
+    const body = (this.caps = []), legs = (this.legCaps = []);
+    for (const [s, x] of [['left', 1], ['right', -1]]) {
+      cap(body, B(s + 'LowerArm'), [0, 0, 0], B(s + 'Hand'), [0, 0, 0], 0.031, s); cap(body, B(s + 'Hand'), [0, 0, 0], B(s + 'MiddleProximal'), [0, 0, 0], 0.034, s);
+      cap(body, B(s + 'MiddleProximal'), [0, 0, 0], B(s + 'MiddleDistal'), [0, 0, 0], 0.024, s);
+      cap(body, B(s + 'UpperArm'), [0, 0, 0], B(s + 'LowerArm'), [0, 0, 0], 0.04, s);
+      cap(body, B('upperChest'), [0.045 * x, 0.06, 0], B('chest'), [0.045 * x, 0, 0], 0.085); cap(body, B('chest'), [0.04 * x, 0, 0], B('hips'), [0.045 * x, 0, 0], 0.088);
+      const bu = sec(`J_Sec_${x > 0 ? 'L' : 'R'}_Bust1`); cap(body, bu, [0.008 * x, 0.028, 0.005], bu, [0.008 * x, 0.028, 0.005], 0.082);
+      cap(body, B('hips'), [0.045 * x, 0.02, 0], B('hips'), [0.06 * x, -0.09, 0], 0.1); // falda
+      cap(body, B(s + 'UpperLeg'), [0, -0.03, 0], B(s + 'LowerLeg'), [0, 0, 0], 0.085);
+      // la falda choca solo con piernas y cadera
+      cap(legs, B(s + 'UpperLeg'), [0, 0.0, 0], B(s + 'LowerLeg'), [0, 0.02, 0], 0.088);
+      cap(legs, B('hips'), [0.05 * x, -0.03, -0.035], B('hips'), [0.05 * x, -0.045, -0.035], 0.098);
+      cap(legs, B(s + 'UpperLeg'), [0, -0.05, -0.02], B(s + 'UpperLeg'), [0, -0.12, -0.015], 0.092);
+    }
+    cap(body, B('head'), [0, 0.08, 0.01], B('head'), [0, 0.13, 0], 0.125);
+    this.allCaps = [...body, ...legs]; this._caps('q1'); for (const c of this.allCaps) c.q0.set(c.q1);
+    this.drapes = new Drapes(vrm, body); // mangas y chaqueta
+    this.reset();
+  }
+
+  _skirt(vrm, B) {
     this.skirt = new Tube(vrm, { root: B('hips'), name: (j, i) => `J_Sec_Skirt${String(j).padStart(2, '0')}_${i}`, NA: 12, NR: 4, cfg: CLOTH.skirt });
     // ángulo de cada pliegue (0 = delante) y ejes de cada muslo
     const hc = this.skirt.rest.slice(0, 12).reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(12), hq = new THREE.Quaternion(); B('hips').getWorldQuaternion(hq);
@@ -202,53 +188,29 @@ export class FiaCloth {
     this.skirt.thighs = [['left', 1], ['right', -1]].map(([s, side]) => { const up = B(s + 'UpperLeg'), q = up.getWorldQuaternion(new THREE.Quaternion()).invert(); return { up, lo: B(s + 'LowerLeg'), side, r: 0.094, lx: new THREE.Vector3(1, 0, 0).applyQuaternion(q), ln: new THREE.Vector3(0, 0, 1).applyQuaternion(q), o: [], d: [], x: [], n: [], len: 1 }; });
     const sk = this.skirt; sk.legRest = sk.thighs.map((T) => { const m = new THREE.Matrix3().setFromMatrix4(T.up.matrixWorld.clone().invert().multiply(sk.root.matrixWorld)); return sk.rest.map((p, k) => p.clone().sub(sk.rest[k % 12]).applyMatrix3(m)); });
     sk.legW = sk.rest.map((_, k) => { const i = (k / 12) | 0, j = k % 12, f = [0, 0.8, 0.88, 0.92][i] * Math.min(1, Math.max(0, (sk.cos[j] + 0.75) / 0.9)), l = Math.min(1, Math.max(0, 0.5 + sk.sin[j] * 1.2)); return [f * l, f * (1 - l)]; });
-    this.tubes = [...this.sleeves, this.skirt]; this.seat = null;
-    // cápsulas del cuerpo: [hueso A, desvío, hueso B, desvío, radio] (desvíos en metros, ejes del mundo en reposo)
-    this.caps = [];
-    const cap = (a, oa, b, ob, r, own) => { if (!a || !b) return; const l = (n, o) => { const m = n.matrixWorld.clone().invert(); return new THREE.Vector3().setFromMatrixPosition(n.matrixWorld).add(_v.set(...o)).applyMatrix4(m); };
-      this.caps.push({ a, b, la: l(a, oa), lb: l(b, ob), r, own, p: new Float64Array(6), q0: new Float64Array(6), q1: new Float64Array(6) }); };
-    for (const [s, x] of [['left', 1], ['right', -1]]) {
-      cap(B(s + 'LowerArm'), [0, 0, 0], B(s + 'Hand'), [0, 0, 0], 0.031, s); cap(B(s + 'Hand'), [0, 0, 0], B(s + 'MiddleProximal'), [0, 0, 0], 0.034, s);
-      cap(B(s + 'MiddleProximal'), [0, 0, 0], B(s + 'MiddleDistal'), [0, 0, 0], 0.024, s);
-      cap(B(s + 'UpperArm'), [0, 0, 0], B(s + 'LowerArm'), [0, 0, 0], 0.04, s);
-      cap(B('upperChest'), [0.045 * x, 0.06, 0], B('chest'), [0.045 * x, 0, 0], 0.085); cap(B('chest'), [0.04 * x, 0, 0], B('hips'), [0.045 * x, 0, 0], 0.088);
-      cap(sec(`J_Sec_${x > 0 ? 'L' : 'R'}_Bust1`), [0.008 * x, 0.028, 0.005], sec(`J_Sec_${x > 0 ? 'L' : 'R'}_Bust1`), [0.008 * x, 0.028, 0.005], 0.082);
-      cap(B('hips'), [0.045 * x, 0.02, 0], B('hips'), [0.06 * x, -0.09, 0], 0.1); // falda
-      cap(B(s + 'UpperLeg'), [0, -0.03, 0], B(s + 'LowerLeg'), [0, 0, 0], 0.085);
-    }
-    cap(B('head'), [0, 0.08, 0.01], B('head'), [0, 0.13, 0], 0.125);
-    // la falda choca solo con piernas y cadera
-    const all = this.caps; this.caps = []; const cs = this.caps;
-    for (const [s, x] of [['left', 1], ['right', -1]]) {
-      cap(B(s + 'UpperLeg'), [0, 0.0, 0], B(s + 'LowerLeg'), [0, 0.02, 0], 0.088);
-      cap(B('hips'), [0.05 * x, -0.03, -0.035], B('hips'), [0.05 * x, -0.045, -0.035], 0.098);
-      cap(B(s + 'UpperLeg'), [0, -0.05, -0.02], B(s + 'UpperLeg'), [0, -0.12, -0.015], 0.092);
-    }
-    this.caps = all; this.legCaps = cs; this.allCaps = [...all, ...cs];
-    this.reset();
   }
 
   _caps(k) {
     for (const c of this.allCaps) { _a.copy(c.la).applyMatrix4(c.a.matrixWorld).toArray(c[k], 0); _b.copy(c.lb).applyMatrix4(c.b.matrixWorld).toArray(c[k], 3); }
   }
 
-  reset() { this.vrm.scene.updateMatrixWorld(true); this._caps('q1'); for (const s of this.tubes) s.reset(); }
+  reset() { this.vrm.scene.updateMatrixWorld(true); this._caps('q1'); this.skirt && this.skirt.reset(); this.drapes.reset(); }
 
   /** Avanza la tela dt segundos (siempre en subpasos fijos: igual a 30, 60 o 120 cuadros por segundo). */
   update(dt) {
-    if (!(dt > 0)) return;
+    if (!(dt > 0)) return; const sk = this.skirt, dr = this.drapes;
     this.vrm.scene.updateMatrixWorld(true);
     for (const c of this.allCaps) c.q0.set(c.q1); this._caps('q1');
     const n = Math.min(12, Math.max(1, Math.round(dt / CLOTH.step))), h = Math.min(dt / n, 1 / 90);
-    for (const T of this.skirt.thighs) {
+    if (sk) for (const T of sk.thighs) {
       _a.setFromMatrixPosition(T.up.matrixWorld).toArray(T.o); _b.setFromMatrixPosition(T.lo.matrixWorld).sub(_a); T.len = _b.length(); _b.normalize().toArray(T.d);
       T.up.getWorldQuaternion(_q); _v.copy(T.lx).applyQuaternion(_q); _v.addScaledVector(_b, -_v.dot(_b)).normalize().toArray(T.x); _v.copy(T.ln).applyQuaternion(_q); _v.addScaledVector(_b, -_v.dot(_b)).normalize().toArray(T.n);
     }
-    for (const s of this.tubes) s.begin();
+    sk && sk.begin(); dr.begin();
     for (let i = 1; i <= n; i++) {
       const u = i / n; for (const c of this.allCaps) for (let k = 0; k < 6; k++) c.p[k] = c.q0[k] + (c.q1[k] - c.q0[k]) * u;
-      this.skirt.sub(u, h, this.legCaps, this.seat); for (const s of this.sleeves) s.sub(u, h, this.caps, this.seat);
+      sk && sk.sub(u, h, this.legCaps, this.seat); dr.sub(u, n, h, this.seat);
     }
-    for (const s of this.tubes) s.apply();
+    sk && sk.apply(); dr.apply();
   }
 }

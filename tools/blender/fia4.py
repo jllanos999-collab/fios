@@ -484,6 +484,39 @@ def bind(o, body, clamp=None, k=1):
     md = o.modifiers.new('arm', 'ARMATURE'); md.object = ARM
     o.parent = ARM; return o
 
+_ALONG = {}
+def bind_along(o, body, sx, sig=0.011):
+    """Pesos de una manga: dependen solo de la posición a lo largo del brazo (promedio de la piel de esa altura)."""
+    if sx not in _ALONG:
+        skin = {i for i, m in enumerate(body.data.materials) if m and m.name.startswith('fia_skin')}
+        vi = {i for p in body.data.polygons if p.material_index in skin for i in p.vertices}
+        names = [g.name for g in body.vertex_groups]; pts = []
+        for i in vi:
+            v = body.data.vertices[i]; q = body.matrix_world @ v.co
+            if q.x * sx > 0.12 and abs(q.z - 1.274) < 0.07 and abs(q.y - 0.025) < 0.07: pts.append((q.x * sx, {names[g.group]: g.weight for g in v.groups}))
+        tab = []
+        for k in range(121):
+            x = 0.14 + 0.36 * k / 120; acc = {}; tot = 0.0
+            for px, ws in pts:
+                w = math.exp(-((px - x) / sig) ** 2)
+                if w < 1e-4: continue
+                tot += w
+                for n, a in ws.items(): acc[n] = acc.get(n, 0.0) + a * w
+            top = sorted(((a / max(tot, 1e-9), n) for n, a in acc.items()), reverse=True)[:4]; t = sum(a for a, _ in top) or 1.0
+            tab.append({n: a / t for a, n in top})
+        _ALONG[sx] = tab
+    if o.matrix_basis != Matrix.Identity(4): o.data.transform(o.matrix_basis); o.matrix_basis = Matrix.Identity(4)
+    groups = {}
+    for v in o.data.vertices:
+        f = min(119.999, max(0.0, (v.co.x * sx - 0.14) / 0.36 * 120)); i = int(f); t = f - i; ws = {}
+        for tb, k in ((_ALONG[sx][i], 1 - t), (_ALONG[sx][i + 1], t)):
+            for n, a in tb.items(): ws[n] = ws.get(n, 0.0) + a * k
+        for n, a in ws.items():
+            if a < 0.004: continue
+            if n not in groups: groups[n] = o.vertex_groups.new(name=n)
+            groups[n].add([v.index], a, 'REPLACE')
+    md = o.modifiers.new('arm', 'ARMATURE'); md.object = ARM; o.parent = ARM; return o
+
 def bone_parent(o, bone):
     """Pega una pieza rígida a un hueso conservando su posición actual."""
     if o.type == 'MESH' and o.parent is None:
@@ -1065,6 +1098,8 @@ def tie(top, body, M):
 
 SLEEVE_XE = (0.55, 0.46)    # largo de cada manga (derecha, izquierda) en x
 SLEEVE_FL = 0.035           # cuánto se abre la campana al final
+SLEEVE_PROFILE = None       # holgura de la manga según x (None = campana corta; fia_rt.py pone una que se abre desde el codo)
+SLEEVE_MESH = (28, 22)      # segmentos alrededor y a lo largo
 
 def sleeve(body, sx, M):
     """Manga suelta acampanada desde la mitad del brazo hasta pasar la muñeca."""
@@ -1076,8 +1111,8 @@ def sleeve(body, sx, M):
     arm_pts = [p for p in pts if p.x * sx > 0.17 and abs(p.z - 1.274) < 0.07 and abs(p.y - 0.025) < 0.07]
     # la del brazo levantado (izquierdo) queda más corta: cae hacia el codo y se ve el antebrazo
     x0, xe, xw = 0.175, SLEEVE_XE[0 if sx < 0 else 1], 0.53
-    rings, nseg, nr = [], 28, 22
-    bm = bmesh.new()
+    rings, (nseg, nr) = [], SLEEVE_MESH
+    bm = bmesh.new(); arm = []
     for i in range(nr):
         t = i / (nr - 1); x = x0 + (xe - x0) * t
         sl = [p for p in arm_pts if abs(p.x * sx - min(x, xw)) < 0.012]
@@ -1086,13 +1121,18 @@ def sleeve(body, sx, M):
             ra = max(math.hypot(p.y - cy_, p.z - cz) for p in sl)
         else:
             cy_, cz, ra = 0.025, 1.274, 0.03
-        fl = 0.006 + SLEEVE_FL * max(0.0, (t - 0.2) / 0.8) ** 1.8
+        arm.append((cy_, cz, ra))
+    if SLEEVE_PROFILE:                  # el brazo de la base tiene pocos puntos: su radio se alisa (sin escalones en la tela)
+        for _ in range(8): arm = [arm[0]] + [tuple((arm[i - 1][k] + 2 * arm[i][k] + arm[i + 1][k]) / 4 for k in range(3)) for i in range(1, nr - 1)] + [arm[-1]]
+    for i in range(nr):
+        t = i / (nr - 1); x = x0 + (xe - x0) * t; cy_, cz, ra = arm[i]
+        fl = SLEEVE_PROFILE(x, xe) if SLEEVE_PROFILE else 0.006 + SLEEVE_FL * max(0.0, (t - 0.2) / 0.8) ** 1.8
         r = ra + fl
         ring = []
         for k in range(nseg):
             a = 2 * math.pi * k / nseg
             # la campana cae más por abajo
-            drop = (0.5 - 0.5 * math.sin(a)) * fl * 0.6
+            drop = 0.0 if SLEEVE_PROFILE else (0.5 - 0.5 * math.sin(a)) * fl * 0.6
             ring.append(bm.verts.new(Vector((x * sx, cy_ + math.cos(a) * r, cz + math.sin(a) * r - drop))))
         rings.append(ring)
     ring_co = [[v.co.copy() for v in r_] for r_ in rings]
@@ -1102,6 +1142,9 @@ def sleeve(body, sx, M):
     bmesh.ops if False else None
     o.modifiers.new('sol', 'SOLIDIFY').thickness = 0.0025; smooth(o, 1)
     clamp = lambda p: Vector((sx * min(abs(p.x), 0.5), 0.025 + (p.y - 0.025) * 0.4, 1.274 + (p.z - 1.274) * 0.4))
+    if SLEEVE_PROFILE:                  # todo el aro pesa igual y cambia poco a poco a lo largo: el codo se dobla sin dientes
+        bind = lambda o_, body_, clamp_: bind_along(o_, body_, sx)
+    else: bind = globals()['bind']
     P = [bind(o, body, clamp)]
     # ribete y banda arriba, puño azul abajo
     for idx, rr in ((0, 0.0016), (nr - 1, 0.002)):
@@ -1118,6 +1161,9 @@ def sleeve(body, sx, M):
     sl = [p for p in arm_pts if abs(p.x * sx - xp) < 0.012]
     ztop = max(p.z for p in sl) if sl else 1.3
     pt = Vector((xp * sx, 0.012, ztop + 0.009))
+    if SLEEVE_PROFILE:
+        dg = bpy.context.evaluated_depsgraph_get(); ok, loc, _, _ = o.evaluated_get(dg).ray_cast(Vector((xp * sx, 0.024, 1.5)), Vector((0, 0, -1)))
+        if ok: pt = Vector((xp * sx, 0.024, loc.z + 0.0012))
     bone = 'J_Bip_%s_UpperArm' % ('L' if sx > 0 else 'R')
     patch = F.box('fia_patch', pt, (0.04, 0.034, 0.0015), M['dark'], bev=0)
     P.append(bone_parent(patch, bone))

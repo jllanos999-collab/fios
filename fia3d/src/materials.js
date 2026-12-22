@@ -1,14 +1,25 @@
-// Acabado de los materiales MToon: neón con bloom, brillo anisotrópico del pelo y luz de borde azul.
+// Acabado de los materiales MToon: neón con bloom, brillo del pelo, piel cálida y luz de borde azul.
 import * as THREE from 'three';
 
 export const LOOK = {
   neon: 0.42,         // brillo de líneas, logos y suelas (1 = el máximo guardado en el atlas)
   rim: 1.0,           // multiplica la luz de borde azul de todos los materiales
-  hairSpec: 0.55,     // fuerza del brillo del pelo
+  hairSpec: 0.3,      // fuerza del brillo del pelo que se mueve con la cámara (el fijo va pintado en la textura)
+  skin: 0.85,         // cuánto se le quita a la piel el tinte azul del escenario (0 = nada, 1 = todo)
+  skinGain: 1.12,     // claridad de la piel
 };
 
-// Brillo de pelo tipo anime (Kajiya-Kay): una banda de luz que corre a lo largo de los mechones.
-// La dirección del mechón se aproxima con "hacia abajo" proyectado en la superficie (el pelo cae).
+// Luz sin tinte: la piel (y en parte el pelo) conserva su color aunque el escenario la ilumine de azul.
+const CLEAN_LIGHT = /* glsl */ `
+  {
+    vec3 li = max( reflectedLight.directSpecular, vec3( 1e-3 ) );
+    vec3 tintL = li / dot( li, vec3( 0.3, 0.5, 0.2 ) );
+    col /= mix( vec3( 1.0 ), tintL, lightClean );
+  }
+`;
+
+// Brillo de pelo tipo anime (Kajiya-Kay): recorre los mechones con la cámara, pero roto por las hebras pintadas
+// (nunca una franja lisa, como de plástico). La dirección del mechón se aproxima con "hacia abajo" sobre la superficie.
 const HAIR_SPEC = /* glsl */ `
   {
     vec3 upV = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );
@@ -16,17 +27,14 @@ const HAIR_SPEC = /* glsl */ `
     #ifdef USE_MAP
       float strand = dot( texture2D( map, mapUv ).rgb, vec3( 0.299, 0.587, 0.114 ) );
     #else
-      float strand = 0.5;
+      float strand = 0.25;
     #endif
     vec3 L = normalize( ( viewMatrix * vec4( -0.35, 0.75, 0.55, 0.0 ) ).xyz );
     vec3 H = normalize( L + viewDir );
-    vec3 T1 = normalize( T + normal * ( 0.18 + ( strand - 0.5 ) * 0.9 ) );
-    vec3 T2 = normalize( T + normal * ( -0.12 + ( strand - 0.5 ) * 0.5 ) );
-    float th1 = dot( T1, H ), th2 = dot( T2, H );
-    float s1 = pow( sqrt( max( 0.0, 1.0 - th1 * th1 ) ), 110.0 );
-    float s2 = pow( sqrt( max( 0.0, 1.0 - th2 * th2 ) ), 28.0 ) * 0.25;
-    float lit = smoothstep( -0.1, 0.4, dot( normal, L ) );
-    col += hairSpecStrength * lit * ( s1 * vec3( 0.78, 0.93, 1.0 ) + s2 * vec3( 0.35, 0.65, 1.0 ) );
+    float th = dot( normalize( T + normal * ( 0.1 + ( strand - 0.22 ) * 2.5 ) ), H );
+    float s = pow( sqrt( max( 0.0, 1.0 - th * th ) ), 70.0 ) * smoothstep( 0.17, 0.3, strand );
+    float lit = smoothstep( 0.0, 0.5, dot( normal, L ) );
+    col += hairSpecStrength * lit * s * vec3( 0.42, 0.72, 0.95 );
   }
 `;
 
@@ -37,22 +45,20 @@ const LDR_CLAMP = /* glsl */ `
   col = min( col, vec3( 1.0 ) );
 `;
 
-function patchMToon(mat, { hair = false } = {}) {
+function patchMToon(mat, { hair = false, clean = 0 } = {}) {
   if (hair) mat.uniforms.hairSpecStrength = { value: LOOK.hairSpec };
+  if (clean) mat.uniforms.lightClean = { value: clean };
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (sh, r) => {
     prev && prev.call(mat, sh, r);
-    let inject = LDR_CLAMP;
-    if (hair) {
-      sh.uniforms.hairSpecStrength = mat.uniforms.hairSpecStrength;
-      sh.fragmentShader = 'uniform float hairSpecStrength;\n' + sh.fragmentShader;
-      inject = HAIR_SPEC + inject;
-    }
-    sh.fragmentShader = sh.fragmentShader.replace('col += rimMix * rim;', 'col += rimMix * rim;\n' + inject);
+    let pre = '', post = LDR_CLAMP;
+    if (clean) { sh.uniforms.lightClean = mat.uniforms.lightClean; sh.fragmentShader = 'uniform float lightClean;\n' + sh.fragmentShader; pre = CLEAN_LIGHT; }
+    if (hair) { sh.uniforms.hairSpecStrength = mat.uniforms.hairSpecStrength; sh.fragmentShader = 'uniform float hairSpecStrength;\n' + sh.fragmentShader; post = HAIR_SPEC + post; }
+    sh.fragmentShader = sh.fragmentShader.replace('col += rimMix * rim;', pre + 'col += rimMix * rim;\n' + post);
   };
   // la clave de MToon ya distingue contorno/texturas: le agregamos la nuestra
   const prevKey = mat.customProgramCacheKey;
-  mat.customProgramCacheKey = () => prevKey.call(mat) + (hair ? ',fia-hair' : ',fia-ldr');
+  mat.customProgramCacheKey = () => prevKey.call(mat) + (hair ? ',fia-hair' : ',fia-ldr') + (clean ? '-clean' : '');
   mat.needsUpdate = true;
 }
 
@@ -65,14 +71,16 @@ export function tuneMaterials(vrm) {
     for (const m of mats) {
       if (!m || !m.isMToonMaterial) continue;
       const name = m.name.replace(/ \(Outline\)$/, '');
-      const e = { m, name, rim0: m.parametricRimColorFactor.clone(), em0: m.emissiveIntensity };
+      const e = { m, name, rim0: m.parametricRimColorFactor.clone(), em0: m.emissiveIntensity, lit0: m.color.clone(), shade0: m.shadeColorFactor.clone() };
       if (name.startsWith('Fia_Outfit')) {
         m.emissiveIntensity = 6.0;
         e.em0 = 6.0;
         if (m.emissiveMap) { m.emissiveMap.generateMipmaps = false; m.emissiveMap.minFilter = THREE.LinearFilter; }
         if (m.map) { m.map.generateMipmaps = false; m.map.minFilter = THREE.LinearFilter; }
       }
-      patchMToon(m, { hair: name.startsWith('Hair_00') && !m.isOutline });
+      const skin = /^(Body_00|Face_00|FaceMouth|FaceBrow|EyeWhite|EyeIris)/.test(name), hair = /^Hair/.test(name);
+      e.clean = m.isOutline ? 0 : skin ? 1 : hair ? 0.6 : 0;
+      patchMToon(m, { hair: name.startsWith('Hair_00') && !m.isOutline, clean: e.clean });
       list.push(e);
     }
   });
@@ -85,5 +93,7 @@ export function applyLook(list) {
     e.m.parametricRimColorFactor.copy(e.rim0).multiplyScalar(LOOK.rim);
     if (e.name.startsWith('Fia_Outfit')) e.m.emissiveIntensity = e.em0 * LOOK.neon;
     if (e.m.uniforms.hairSpecStrength) e.m.uniforms.hairSpecStrength.value = LOOK.hairSpec;
+    if (/^(Body_00|Face_00)/.test(e.name) && !e.m.isOutline) { e.m.color.copy(e.lit0).multiplyScalar(LOOK.skinGain); e.m.shadeColorFactor.copy(e.shade0).multiplyScalar(LOOK.skinGain); }
+    if (e.m.uniforms.lightClean) e.m.uniforms.lightClean.value = e.clean * LOOK.skin;
   }
 }

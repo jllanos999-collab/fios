@@ -4,9 +4,9 @@ Pasos:
   1. Proporciones de la referencia de cuerpo entero (caderas y muslos más finos, mangas en campana
      grande, texto Fi.OS legible) y construcción con fia4 en pose de reposo (T).
   2. Cada pieza pasa a malla limpia, sin subdivisión, pegada al esqueleto con pesos (nada rígido).
-  3. Se juntan por material: Body (piel), Face (cara y ojos), Hair (pelo base + mechones) y
+  3. Se juntan por material: Body (piel), Face (cara y ojos), Hair (mechones de fia_hair.py) y
      Outfit (toda la ropa y accesorios en un solo material con atlas de colores).
-  4. Huesos secundarios nuevos (física): falda, mangas y corbata, con pesos suaves.
+  4. Huesos secundarios nuevos (física): pelo, falda, mangas y corbata, con pesos suaves.
   5. Se exporta un GLB; vrm_pack.py lo convierte en VRM 1.0 con el esqueleto original.
 
 Uso:
@@ -16,17 +16,21 @@ import os, sys, math, json, argparse
 import bpy, bmesh
 import numpy as np
 from mathutils import Vector, Matrix
-from mathutils.kdtree import KDTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import fia_build as F
 import fia4 as A
+import fia_hair as H
+import fia_look as L
 
 # ------------------------------------------------------------------ 1. proporciones
 LEG_SCALE = 0.55          # muslos y caderas: un poco más finos que v7 (como la referencia)
 A.SLEEVE_XE = (0.565, 0.565)   # las dos mangas pasan la muñeca
-A.SLEEVE_FL = 0.052            # campana al final (la tela cae: ver sleeve_rig y fia3d/src/cloth.js)
+A.SLEEVE_FL = 0.044            # campana al final (la tela cae: ver sleeve_rig y fia3d/src/drape.js)
+A.SLEEVE_MESH = (32, 34)       # malla fina: los pliegues de la tela se ven redondos
+# manga en A: holgada en el brazo y abriéndose poco a poco desde el codo (no de golpe en la muñeca, como una trompeta)
+A.SLEEVE_PROFILE = lambda x, xe: 0.007 + 0.006 * A._sstep(0.2, 0.33, x) + A.SLEEVE_FL * max(0.0, (x - 0.31) / (xe - 0.31)) ** 1.12
 A.FIOS_SIZE = 0.026            # Fi.OS del pecho más grande
 A.FIOS_SPACE = 1.12            # y con las letras separadas (no se lee "FLOS")
 
@@ -78,8 +82,14 @@ def patch():
     thick = A.thick_legs
     A.thick_legs = lambda body, gain=None, w_in=0.75: thick(body, [(z, g * LEG_SCALE) for z, g in A.LEG_GAIN], w_in)
     A.bust = bust_firm
+    # pelo nuevo (fia_hair.py): el de la base solo se usa para sacar su material
+    A.hair_locks = lambda objs, M: H.build(M); A.bang_locks = lambda *a: []; A.ahoge = lambda M: []
+    # parecido (fia_look.py): cara, rubor y audífonos
+    A.headphones = L.headset; A.paint_blush = L.soft_blush; reshape = A.face_reshape
+    A.face_reshape = lambda face: (reshape(face), L.face_detail(face))
     toon = A.toon
     def rec_toon(name, img=None, col=None, **kw):
+        if name in ('fia_face', 'fia_skin', 'fia_skinflat'): kw['tint'] = L.SKIN_TINT
         m = toon(name, img, col, **kw); REG[m.name] = dict(kind='toon', img=img, col=col, **kw); return m
     A.toon = rec_toon
     glow = F.glow
@@ -165,6 +175,7 @@ def bake(mat):
         bw = lin @ np.array([0.2126, 0.7152, 0.0722], np.float32)
         lin = ramp(np.clip((bw - lo) / (hi - lo), 0, 1), stops)
     if r.get('tint'): lin = lin * np.array(r['tint'], np.float32)
+    if mat.name.startswith('fia_FaceBrow'): lin = np.broadcast_to(np.array(F.hexc(L.BROW)[:3], np.float32), lin.shape)
     a[..., :3] = lin2srgb(lin)
     return a
 
@@ -282,28 +293,19 @@ def join(objs, name):
     bpy.ops.object.join(); o = bpy.context.view_layer.objects.active; o.name = name; o.data.name = name
     return o
 
-def copy_weights(dst, src, k=4, only=None):
-    """Pesos de dst = promedio de los k vértices más cercanos de src (p. ej. mechones <- pelo base)."""
-    kd = KDTree(len(src.data.vertices))
-    for v in src.data.vertices: kd.insert(src.matrix_world @ v.co, v.index)
-    kd.balance(); names = [g.name for g in src.vertex_groups]
-    groups = {g.name: g for g in dst.vertex_groups}
-    for v in dst.data.vertices:
-        if only is not None and v.index not in only: continue
-        acc = {}; tot = 0.0
-        for _, i, d in kd.find_n(dst.matrix_world @ v.co, k):
-            wd = 1.0 / (d + 0.003); tot += wd
-            for g in src.data.vertices[i].groups: acc[g.group] = acc.get(g.group, 0.0) + g.weight * wd
-        for g in list(v.groups): dst.vertex_groups[g.group].remove([v.index])
-        for gi, w in acc.items():
-            w /= tot
-            if w < 0.01: continue
-            n = names[gi]
-            if n not in groups: groups[n] = dst.vertex_groups.new(name=n)
-            groups[n].add([v.index], w, 'REPLACE')
-
 # ------------------------------------------------------------------ 5. huesos secundarios (física ligera)
-SPR = {'bones': [], 'springs': [], 'colliders': []}
+SPR = {'bones': [], 'springs': [], 'colliders': [], 'cloth': []}
+
+def cloth_grid(name, root, P, wrap, **kw):
+    """Rejilla de tela para el visor (fia3d/src/drape.js): P[fila][columna] en reposo. Devuelve su número."""
+    SPR['cloth'].append({'name': name, 'root': root, 'NR': len(P), 'NA': len(P[0]), 'wrap': wrap,
+                         'p': [[round(c, 5) for c in p] for row in P for p in row], **kw})
+    return len(SPR['cloth']) - 1
+
+def cloth_coord(o, v, grid, u, w, g):
+    """Atributo _FC del vértice: columna (+100 por cada rejilla anterior), fila y cuánto lo mueve la tela (0..1)."""
+    if '_FC' not in o.data.attributes: o.data.attributes.new('_FC', 'FLOAT_VECTOR', 'POINT')
+    o.data.attributes['_FC'].data[v.index].vector = (grid * 100 + u, w, g)
 
 def sstep(a, b, x):
     t = min(1.0, max(0.0, (x - a) / (b - a))); return t * t * (3 - 2 * t)
@@ -417,13 +419,13 @@ def leg_radius(body, c):
 
 def sleeve_rig(o, NB=3, NA=8):
     """Cada manga: malla de 8 cadenas x 3 huesos alrededor del antebrazo, desde su primer tercio hasta el puño.
-    En el visor de Fi.OS la mueve una tela de verdad (fia3d/src/cloth.js: las 8 cadenas van cosidas entre sí);
-    los resortes con límite de aquí son para otros visores VRM."""
+    Esos huesos y sus resortes son para otros visores VRM; en el de Fi.OS la mueve una tela de verdad
+    (fia3d/src/drape.js) con su propia rejilla fina, que se exporta aquí (cloth_grid)."""
     B = A.ARM.data.bones
     for S_, sx in (('L', 1), ('R', -1)):
         V = [v for v in tagged(o, '_sleeve') if v.co.x * sx > 0.17]
-        lo, hd = B[f'J_Bip_{S_}_LowerArm'], B[f'J_Bip_{S_}_Hand']
-        x0 = lo.head_local.x * sx + 0.3 * (hd.head_local.x * sx - lo.head_local.x * sx)
+        lo, hd = f'J_Bip_{S_}_LowerArm', f'J_Bip_{S_}_Hand'; xl, xh = B[lo].head_local.x * sx, B[hd].head_local.x * sx
+        x0 = xl + 0.3 * (xh - xl)
         x1 = max(v.co.x * sx for v in V)
         def ring(x):
             sl = [v.co for v in V if abs(v.co.x * sx - x) < 0.012] or sorted((v.co for v in V), key=lambda p: abs(p.x * sx - x))[:40]
@@ -443,7 +445,7 @@ def sleeve_rig(o, NB=3, NA=8):
                         if abs(wrap(math.atan2(p.z - cz, p.y - cy) - a)) < math.pi / NA) / max(1, sum(
                         1 for p in sl if abs(wrap(math.atan2(p.z - cz, p.y - cy) - a)) < math.pi / NA))
                 J.append(Vector((x * sx, cy + r * math.cos(a), cz + r * math.sin(a))))
-            d, names = chain(f'J_Sec_{S_}_Sleeve{j}', lo.name, J); defs += d; chains.append((a, names))
+            d, names = chain(f'J_Sec_{S_}_Sleeve{j}', lo, J); defs += d; chains.append((a, names))
             spring(f'Sleeve{S_}{j}', names, 1.1, 0.35, 0.55, 0.012, [f'{S_}Arm', 'Spine', 'UpperChest', 'Legs'], limit={'cone': 32.0})
         add_bones(defs)
         for v in V:
@@ -459,6 +461,19 @@ def sleeve_rig(o, NB=3, NA=8):
                 for jj, tt in ((j0, 1 - t), (j1, t)):
                     n = chains[jj][1][i]; ws[n] = ws.get(n, 0) + g * tt * wv[i]
             set_weights(o, v, ws)
+        # rejilla fina para la tela del visor: nace justo después del codo y llega al puño
+        CA, CR = 16, 9; c0 = xl + 0.1 * (xh - xl); c1 = x1 - 0.002; G = []
+        for i in range(CR):
+            x = c0 + (c1 - c0) * i / (CR - 1); cy, cz, sl = ring(x); r = sum(math.hypot(p.y - cy, p.z - cz) for p in sl) / len(sl); row = []
+            for j in range(CA):
+                a = 2 * math.pi * j / CA + math.pi / 2; row.append(Vector((x * sx, cy + r * math.cos(a), cz + r * math.sin(a))))
+            G.append(row)
+        gid = cloth_grid(f'sleeve{S_}', lo, G, True, side=S_)
+        for v in V:
+            x = v.co.x * sx; w = (x - c0) / (c1 - c0) * (CR - 1); g = sstep(-0.1, 0.9, w)
+            if g <= 0: continue
+            cy, cz, _ = ring(min(max(x, c0), c1)); a = math.atan2(v.co.z - cz, v.co.y - cy) - math.pi / 2
+            cloth_coord(o, v, gid, (a % (2 * math.pi)) / (2 * math.pi / CA) % CA, min(w, CR - 1), g)
     # colisionadores de los brazos: los del VRM original (antebrazo y mano), ver vrm_pack.py
 
 def tie_rig(o, NB=3):
@@ -502,38 +517,13 @@ def bust_rig():
         spring(f'Bust{sn}', [f'J_Sec_{sn}_Bust1', f'J_Sec_{sn}_Bust2'], B['stiff'], B['grav'], B['drag'], 0.0, [],
                limit={'cone': B['cone'], 'up': B['up']})
 
-def hair_clip(hairs, M):
-    """Pasador "Fi" en el mechón del lado izquierdo de Fia (derecha de la pantalla), como en la referencia."""
-    from mathutils.bvhtree import BVHTree
-    dg = bpy.context.evaluated_depsgraph_get(); best = None
-    for h in hairs:
-        e = h.evaluated_get(dg); me = e.to_mesh(); mw = e.matrix_world
-        bvh = BVHTree.FromPolygons([mw @ v.co for v in me.vertices], [tuple(p.vertices) for p in me.polygons])
-        e.to_mesh_clear()
-        for x in (0.068, 0.072, 0.076):
-            hit = bvh.ray_cast(Vector((x, -0.4, A.EYEZ + 0.045)), Vector((0, 1, 0)), 1.0)
-            if hit[0] is not None and (best is None or hit[0].y < best[0].y): best = hit
-    p, n = (best[0], best[1]) if best else (Vector((0.07, -0.1, A.EYEZ + 0.045)), Vector((0.3, -1, 0)).normalized())
-    n = Vector((n.x, n.y, 0)).normalized() if abs(n.z) < 0.9 else Vector((0.3, -1, 0)).normalized()
-    rot = (math.pi / 2, 0, math.atan2(n.x, -n.y))
-    P = []
-    brot = (0, 0, rot[2])
-    plate = F.box('fia_clip', p + n * 0.003, (0.016, 0.003, 0.019), M['dark'], bev=0.0015, rot=brot)
-    rim = F.box('fia_cliprim', p + n * 0.002, (0.0185, 0.0025, 0.0215), M['glow'], bev=0.0015, rot=brot)
-    t = F.text('fia_clipfi', 'Fi', p + n * 0.0049, 0.0135, M['white'], rot=rot)
-    for o in (plate, rim, t):
-        o.parent = A.ARM; o.parent_type = 'BONE'; o.parent_bone = 'J_Bip_C_Head'
-        upd(); pb = A.ARM.pose.bones['J_Bip_C_Head']
-        o.matrix_parent_inverse = (A.ARM.matrix_world @ pb.matrix @ Matrix.Translation((0, A.ARM.data.bones['J_Bip_C_Head'].length, 0))).inverted()
-        P.append(o)
-    return P
-
 # ------------------------------------------------------------------ 6. todo junto
 def convert(objs, M):
     arm = A.ARM; body, face, hair = objs['Body'], objs['Face'], objs['Hair']
-    clip = hair_clip([hair] + [o for o in bpy.data.objects if o.name.startswith(('lock', 'bang_lock'))], M)
+    L.clip(M); L.scalp_front(body)
     # textura de cada material de la base, ya recoloreada
-    for o in (body, face, hair):
+    hair_mat = export_material('Hair_00_HAIR', H.paint())
+    for o in (body, face):
         for i, sl in enumerate(o.material_slots):
             m = sl.material
             if m is None or m.name not in EXPORT_NAME: continue
@@ -544,18 +534,17 @@ def convert(objs, M):
     for o in list(bpy.data.objects):
         if o.type not in ('MESH', 'CURVE', 'FONT') or o in (body, face, hair) or o.name.endswith('_rt'): continue
         if o.hide_render or o.name.startswith(('floor', 'bg', 'haze')): continue
-        n = to_skinned_mesh(o)
-        if o.name.startswith(('lock', 'bang_lock')): hair_parts.append(n)
-        else: outfit_parts.append(n)
-    # mechones: pesos del pelo base (se mueven con sus cadenas de física) y mismo material
-    for n in hair_parts:
-        copy_weights(n, hair, k=4)
-        n.data.materials.clear(); n.data.materials.append(hair.material_slots[0].material)
-    hair = join([hair] + hair_parts, 'Hair')
+        if o.name.startswith('lockh'): continue
+        outfit_parts.append(to_skinned_mesh(o))
+    # pelo: cada mechón se mueve entero con sus propias cadenas de física (fia_hair.rig); el de la base se borra
+    for i, e in enumerate(H.LOCKS):
+        n = e['o']; g = n.vertex_groups.new(name=f'_h{i}'); g.add(range(len(n.data.vertices)), 1.0, 'REPLACE'); n.data.uv_layers[0].name = 'UVMap'
+        n.data.materials.clear(); n.data.materials.append(hair_mat); hair_parts.append(n)
+    old = hair.data; bpy.data.objects.remove(hair); bpy.data.meshes.remove(old); hair = join(hair_parts, 'Hair')
     outfit = join(outfit_parts, 'Outfit')
     atlas = outfit_atlas(outfit)
-    skirt_rig(outfit); sleeve_rig(outfit); tie_rig(outfit); bust_rig()
-    for o in (outfit,):
+    skirt_rig(outfit); sleeve_rig(outfit); tie_rig(outfit); bust_rig(); H.rig(hair, sys.modules[__name__])
+    for o in (outfit, hair):
         for g in list(o.vertex_groups):
             if g.name.startswith('_'): o.vertex_groups.remove(g)
     # borrar todo lo demás
@@ -584,7 +573,7 @@ def export(final, out):
     for o in list(final.values()) + [A.ARM]: o.select_set(True)
     bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', use_selection=True, export_skins=True,
                               export_morph=True, export_morph_normal=False, export_animations=False, export_apply=False,
-                              export_yup=True, export_influence_nb=4, export_def_bones=False, export_extras=True,
+                              export_yup=True, export_attributes=True, export_influence_nb=4, export_def_bones=False, export_extras=True,
                               export_materials='EXPORT', export_image_format='AUTO', export_try_sparse_sk=False,
                               export_lights=False, export_cameras=False, export_leaf_bone=False)
     side = os.path.splitext(out)[0] + '_springs.json'
