@@ -23,8 +23,9 @@ js(){ # abre la app y ejecuta JavaScript dentro de su WebView
 NOW=$(date +%s)
 R=$(js "(async()=>{const N=Capacitor.Plugins.FiosAlarm,p=await N.permiso();await N.sync({al:[{id:1,s:'BTCUSDT',p:1,d:'up',ck:$((NOW-600)),src:'bn',tx:'BTC/USDT subió a 1.00'},{id:2,s:'BTCUSDT',p:1,d:'dn',ck:$((NOW-600)),src:'bn',tx:'NO DEBE SONAR'}],url:'',fid:'',title:'Alarma de precio'});return JSON.stringify(p)})()")
 echo "permiso: $R"; [[ "$R" == *'"ok":true'* ]]
-adb shell input keyevent HOME; sleep 4; adb shell am kill $PKG; sleep 2
-if [ -n "$(adb shell pidof $PKG || true)" ]; then echo '::warning::Android no cerró el proceso; la prueba sigue con la app en segundo plano'; else echo 'app cerrada'; fi
+adb shell input keyevent HOME; sleep 4
+adb shell run-as $PKG kill -9 "$(adb shell pidof $PKG | tr -d '\r')"; sleep 3
+[ -z "$(adb shell pidof $PKG || true)" ] && echo 'ok: la app está cerrada (sin proceso)'
 adb shell cmd jobscheduler run -f $PKG $JOB; sleep 15
 adb shell dumpsys notification --noredact >prueba-alarma/avisos.txt
 adb shell cmd statusbar expand-notifications; sleep 3; adb exec-out screencap -p >prueba-alarma/aviso.png; adb shell cmd statusbar collapse
