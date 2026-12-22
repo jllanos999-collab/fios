@@ -348,7 +348,7 @@ def collider(group, bone, shape, offset, radius, tail=None):
     SPR['colliders'].append(c)
 
 def set_weights(o, v, ws):
-    for g in list(v.groups): o.vertex_groups[g.group].remove([v.index])
+    for i in [g.group for g in v.groups]: o.vertex_groups[i].remove([v.index])   # primero los índices: al quitar uno, la lista de Blender cambia
     tot = sum(ws.values()) or 1.0
     for n, w in ws.items():
         if w / tot < 0.005: continue

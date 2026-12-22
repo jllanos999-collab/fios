@@ -4,6 +4,7 @@ import * as THREE from 'three';
 export const LOOK = {
   neon: 0.42,         // brillo de líneas, logos y suelas (1 = el máximo guardado en el atlas)
   rim: 1.0,           // multiplica la luz de borde azul de todos los materiales
+  sceneRim: 1.0,      // lo ajusta cada escenario (en la playa, menos borde de neón)
   hairSpec: 0.3,      // fuerza del brillo del pelo que se mueve con la cámara (el fijo va pintado en la textura)
   skin: 0.85,         // cuánto se le quita a la piel el tinte azul del escenario (0 = nada, 1 = todo)
   skinGain: 1.12,     // claridad de la piel
@@ -64,6 +65,7 @@ function patchMToon(mat, { hair = false, clean = 0, sheer = false } = {}) {
   mat.onBeforeCompile = (sh, r) => {
     prev && prev.call(mat, sh, r);
     let pre = '', post = LDR_CLAMP;
+    for (const k of ['vertexShader', 'fragmentShader']) sh[k] = sh[k].replace('varying vec2 vUv;', 'centroid varying vec2 vUv;'); // con bordes suaves (MSAA), que el borde no lea el color vecino del atlas
     if (clean) { sh.uniforms.lightClean = mat.uniforms.lightClean; sh.fragmentShader = 'uniform float lightClean;\n' + sh.fragmentShader; pre = CLEAN_LIGHT; }
     if (sheer) post = SHEER + post;
     if (hair) { sh.uniforms.hairSpecStrength = mat.uniforms.hairSpecStrength; sh.fragmentShader = 'uniform float hairSpecStrength;\n' + sh.fragmentShader; post = HAIR_SPEC + post; }
@@ -104,7 +106,7 @@ export function tuneMaterials(vrm) {
 
 export function applyLook(list) {
   for (const e of list) {
-    e.m.parametricRimColorFactor.copy(e.rim0).multiplyScalar(LOOK.rim);
+    e.m.parametricRimColorFactor.copy(e.rim0).multiplyScalar(LOOK.rim * (e.name.startsWith('Fia_Sheer') ? 1 : LOOK.sceneRim));
     if (e.name.startsWith('Fia_Outfit')) e.m.emissiveIntensity = e.em0 * LOOK.neon;
     if (e.m.uniforms.hairSpecStrength) e.m.uniforms.hairSpecStrength.value = LOOK.hairSpec;
     if (/^(Body_00|Face_00)/.test(e.name) && !e.m.isOutline) { e.m.color.copy(e.lit0).multiplyScalar(LOOK.skinGain); e.m.shadeColorFactor.copy(e.shade0).multiplyScalar(LOOK.skinGain); }

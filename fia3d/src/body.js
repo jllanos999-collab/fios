@@ -45,7 +45,7 @@ export const SPEED = { walk: 0.72, run: 1.75 };
 
 export class FiaBody {
   constructor(vrm, poses) {
-    this.vrm = vrm; const h = (this.h = vrm.humanoid); this.node = (b) => h.getNormalizedBoneNode(b);
+    this.vrm = vrm; const h = (this.h = vrm.humanoid); this.node = (b) => this.h.getNormalizedBoneNode(b);
     const P = (b) => this.node(b).position.clone(); // en reposo: desvío respecto al padre humanoide (ejes del mundo)
     this.H0 = P('hips'); this.leg = {}; this.arm = {};
     const chainPos = (b) => { let p = new V3(), n = this.node(b); while (n && n !== h.normalizedHumanBonesRoot) { p.add(n.position); n = n.parent; } return p; };
@@ -57,7 +57,7 @@ export class FiaBody {
       const la = P(s + 'LowerArm'), ha = P(s + 'Hand');
       this.arm[k] = { s, sx: k === 'L' ? 1 : -1, a: la.length(), b: ha.length(), rest: la.clone().normalize() };
     }
-    this.skirt = !!vrm.scene.getObjectByName('J_Sec_Skirt00_01');
+    this.skirt = !!vrm.scene.getObjectByName('J_Sec_Skirt00_01'); this.around = null; // around(lugar, dirección): rodea los objetos del escenario; null = no se puede pasar
     this.pos = new V3(); this.yaw = 0; this.v = new V3(); this.w = 0;     // lugar real de Fia (la escena la muestra ahí o fija)
     this.goalV = new V3(); this.goalYaw = null; this.gait = 'walk'; this.inPlace = false; this.shift = new V3(); this.limit = 1.25;
     this.phase = 0; this.mix = 0; this.air = 0; this.act = null; this.armW = 0; this.armMode = null; this.seatK = 0;
@@ -66,6 +66,9 @@ export class FiaBody {
     this.setStance('base'); this.now = this._blank(this.goal); this.fromS = this.now; this.sT = 1; this.sDur = 0.6;
     for (const k of 'LR') { this.leg[k].cur = this._footTarget(k, this.goal); this.leg[k].from = this.leg[k].cur; }
   }
+
+  /** Otro modelo con el mismo esqueleto (cambio de ropa): sigue en la misma pose y lugar. */
+  rebind(vrm) { this.vrm = vrm; this.h = vrm.humanoid; this._names = null; this.skirt = !!vrm.scene.getObjectByName('J_Sec_Skirt00_01'); this._hipsTo = null; }
 
   _blank(s) { return { hip: [...(s.hip || [0, 0, 0])], rot: [...(s.rot || [0, 0, 0])], spine: [...(s.spine || [0, 0, 0])], head: [...(s.head || [0, 0, 0])] }; }
 
@@ -98,8 +101,16 @@ export class FiaBody {
     this.gait = run ? 'run' : 'walk'; this.goalV.set(x / l * s, 0, z / l * s);
     if (inPlace !== this.inPlace) { this.shift.copy(this.scenePos()).sub(this.pos); this.inPlace = inPlace; }
     if (!strafe) this.goalYaw = this.yaw + wrap(Math.atan2(x, z) - this.yaw); // siempre por el lado más corto
+    this.wish = { x: x / l, z: z / l, s, strafe };
   }
-  stop() { this.goalV.set(0, 0, 0); }
+  stop() { this.goalV.set(0, 0, 0); this.wish = null; }
+  /** Rodea los objetos del escenario: desvía la dirección pedida antes de chocar. */
+  _steer() {
+    const w = this.wish, d = this.around(this.scenePos(), w); if (!d) return this.stop(); this.goalV.set(d.x * w.s, 0, d.z * w.s);
+    if (!w.strafe) this.goalYaw = this.yaw + wrap(Math.atan2(d.x, d.z) - this.yaw);
+  }
+  /** La lleva de golpe a un punto del escenario (al cambiar de fondo). */
+  place(x = 0, z = 0) { const p = this.scenePos(); this.goHome = false; this.stop(); this.v.set(0, 0, 0); this.shift.x += x - p.x; this.shift.z += z - p.z; }
   /** Mira hacia un ángulo (grados: 0 = de frente, 90 = hacia la derecha de la pantalla, 180 = de espaldas). */
   turnTo(deg) { this.goalYaw = this.yaw + wrap(deg * D - this.yaw); }
   turn(deg) { this.goalYaw = (this.goalYaw ?? this.yaw) + deg * D; }
@@ -113,7 +124,7 @@ export class FiaBody {
   /** Pasitos a los lados, con ritmo. */
   dance(beats = 8) { return this._start('dance', beats * 0.46, {}); }
   get moving() { return this.goalV.lengthSq() > 1e-4 || this.v.lengthSq() > 0.004 || Math.abs(this.w) > 0.25; }
-  scenePos() { return this.inPlace ? this.pos.clone().add(this.shift) : this.pos.clone().add(this.shift); }
+  scenePos() { return this.pos.clone().add(this.shift); }
 
   // ---------------------------------------------------------------- pies
   _footTarget(k, s) { // en el mundo
@@ -176,6 +187,7 @@ export class FiaBody {
 
     // desplazamiento y giro
     if (this.goHome) { const d = this.scenePos(); if (Math.hypot(d.x, d.z) > 0.12) this.move({ x: -d.x, z: -d.z }); else { this.goHome = false; this.stop(); this.turnTo(0); } }
+    if (this.around && this.wish && !this.inPlace) this._steer();
     const k = 1 - Math.exp(-dt / 0.16); this.v.lerp(this.goalV, k);
     if (this.goalV.lengthSq() < 1e-6 && this.v.length() < 0.05) this.v.set(0, 0, 0);
     if (this.goalYaw != null && !this.act) {

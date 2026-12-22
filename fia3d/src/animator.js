@@ -14,6 +14,7 @@ export const GESTURES = {
   surprise: [[0, 'surprise'], [1.1, 'surprise']],
   cheer: [[0, 'cheer'], [0.45, 'cheer'], [1.6, 'cheer']],
   peace: [[0, 'peace'], [2.2, 'peace']],
+  summer: [[0, 'summer'], [4.5, 'summer']], // la V junto a la cara, como en la imagen de la playa
   selfie: [[0, 'selfie'], [2.6, 'selfie']],
   // presentar con la mano abierta y señalar de lado (hacia la derecha de la pantalla: ahí va el teléfono en los tutoriales)
   present: [[0, 'present'], [2.0, 'present']],
@@ -30,7 +31,7 @@ export const EXPRESSIONS = {
   surprise: { surprised: 0.9 },
 };
 // expresión que acompaña a cada gesto si no se pide otra
-const GESTURE_FACE = { wave: 'happy', cheer: 'happy', surprise: 'surprise', think: 'think', peace: 'wink', selfie: 'wink', heart: 'happy' };
+const GESTURE_FACE = { wave: 'happy', cheer: 'happy', surprise: 'surprise', think: 'think', peace: 'wink', summer: 'wink', selfie: 'wink', heart: 'happy' };
 // hacia dónde mira en cada pose (metros, sumados a la posición de la cámara)
 const LOOK_OFFSET = { point: [1.2, 0, 0], think: [0, 0.6, 0], present: [0.9, -0.15, 0], point_side: [1.1, -0.2, 0] };
 
@@ -54,6 +55,11 @@ export class FiaAnimator {
     if (vrm.lookAt) { vrm.lookAt.target = this.lookTarget; vrm.lookAt.autoUpdate = true; }
     this.setPose('idle', 0);
     this.setExpression('neutral', 0);
+  }
+
+  /** Cambio de ropa: el mismo estado (pose, gesto, voz, cara) pasa a otro modelo con el mismo esqueleto. */
+  rebind(vrm) {
+    this.vrm = vrm; this.h = vrm.humanoid; this.body.rebind(vrm); if (vrm.lookAt) { vrm.lookAt.target = this.lookTarget; vrm.lookAt.autoUpdate = true; }
   }
 
   // ---------------------------------------------------------------- poses

@@ -179,7 +179,7 @@ def follow_skin(body, top, trims):
         f = A._sstep(0.045, 0.012, kd.find(v.co)[2]) * A._sstep(0.045, 0.075, abs(v.co.x))
         if f <= 0: continue
         old = {names[g.group]: g.weight for g in v.groups}; new = mean_weights(body, v.co, 4); t = sum(old.values()) or 1.0; acc = {k: old.get(k, 0) / t * (1 - f) + new.get(k, 0) * f for k in {*old, *new}}
-        for g in list(v.groups): top.vertex_groups[g.group].remove([v.index])
+        for i in [g.group for g in v.groups]: top.vertex_groups[i].remove([v.index])
         for k, w in acc.items():
             if w > 0.004: put(k).add([v.index], w, 'REPLACE')
         names = [g.name for g in top.vertex_groups]
@@ -235,6 +235,8 @@ def shorts(body, M):
     for v in bm.verts:                          # y algo suelto hacia el borde de la pierna
         q, n, _, _ = skin.find_nearest(v.co); d = 0.0034 + 0.0040 * A._sstep(0.93, 0.80, v.co.z) * A._sstep(0.025, 0.05, abs(v.co.x))
         if q is not None and (v.co - q).dot(n) < d: v.co += Vector((n.x, n.y, 0)) * (d - (v.co - q).dot(n))
+    for v in bm.verts:                          # entrepierna: la tela de las dos perneras se toca en el centro, sin hueco a la vista
+        x = abs(v.co.x); v.co.x *= 1 - 0.86 * A._sstep(0.052, 0.020, x) * A._sstep(0.866, 0.838, v.co.z)
     # cintura y raya lateral azules: son parte de la misma tela
     def cut(co, no, keep):
         fs = [f for f in bm.faces if keep(f.calc_center_median())]

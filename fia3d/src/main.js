@@ -1,21 +1,22 @@
 // Página de demostración: Fia en 3D en tiempo real con botones de gestos, caras y habla.
-import { createFia, GESTURES, EXPRESSIONS, STANCES } from './avatar.js';
+import { createFia, GESTURES, EXPRESSIONS, STANCES, OUTFITS } from './avatar.js';
 
 const $ = (s) => document.querySelector(s);
 const params = new URLSearchParams(location.search);
 
 const LABELS = {
   wave: 'Saludar', explain: 'Explicar', point: 'Señalar', think: 'Pensar', surprise: 'Sorpresa',
-  cheer: 'Celebrar', heart: 'Mano al pecho', peace: 'Paz ✌️', selfie: 'Selfie',
+  cheer: 'Celebrar', heart: 'Mano al pecho', peace: 'Paz ✌️', summer: 'Pose de playa', selfie: 'Selfie',
   base: 'De pie', relax: 'Relajada', relaxR: 'Relajada (otro lado)', crossed: 'Pierna cruzada', tiptoe: 'De puntillas',
   kickback: 'Pie atrás', lean: 'Inclinada', crouch: 'Agachada', sit: 'Sentada',
   neutral: 'Normal', happy: 'Feliz', wink: 'Guiño', concern: 'Preocupada',
 };
 
 async function boot() {
-  const bar = $('#load i');
+  const bar = $('#load i'), start = params.get('ropa') === 'playa' ? 'beach' : window.FIA_START; // FIA_START = 'beach': empieza en la playa (opcional)
   const fia = await createFia($('#c'), {
-    base: './', model: window.FIA_MODEL, // FIA_MODEL: otra dirección para el modelo (opcional)
+    base: './', models: window.FIA_MODELS || { uniform: window.FIA_MODEL }, // otras direcciones para los modelos (opcional)
+    outfit: OUTFITS[start] ? start : 'uniform', scene: start === 'beach' ? 'beach' : 'studio',
     onProgress: (f) => (bar.style.width = Math.round(f * 100) + '%'),
     // ?fijo: sin ajuste automático de calidad (para capturas y pruebas)
     stage: { adaptive: !params.has('fijo'), shot: params.get('plano') === 'busto' ? 'bust' : 'full' },
@@ -31,6 +32,16 @@ async function boot() {
   // doble toque: vuelve al encuadre de frente; si ya está, cuerpo entero <-> medio cuerpo
   $('#c').addEventListener('dblclick', () => fia.stage.orbit.on ? fia.stage.resetCamera() : fia.stage.setShot(fia.stage.shot === 'full' ? 'bust' : 'full'));
 
+  // ropa y fondo: cada conjunto trae su escenario; el fondo también se elige aparte
+  const looks = {}, mark = () => { for (const [k, b] of Object.entries(looks)) b.classList.toggle('on', k === 'o_' + fia.outfit || k === 's_' + fia.stage.sceneName); document.body.classList.toggle('beach', fia.stage.sceneName === 'beach'); };
+  const wear = async (k, scene) => {
+    const b = looks['o_' + k], t = b.textContent; b.disabled = true;
+    try { await fia.setOutfit(k, (f) => (b.textContent = `Cargando ${Math.round(f * 100)} %`)); fia.setScene(scene); } catch (err) { console.error(err); b.textContent = 'Sin conexión, toca otra vez'; await sleep(1800); } finally { b.disabled = false; b.textContent = t; mark(); }
+  };
+  const look = (k, t, f) => $('#looks').append((looks[k] = btn(t, f)));
+  look('o_uniform', 'Uniforme', () => wear('uniform', 'studio')); look('o_beach', 'Ropa de playa', () => wear('beach', 'beach'));
+  look('s_studio', 'Fondo: estudio', () => { fia.setScene('studio'); mark(); }); look('s_beach', 'Fondo: playa', () => { fia.setScene('beach'); mark(); }); mark();
+
   const g = $('#gestures'), e = $('#faces');
   for (const k of Object.keys(GESTURES)) g.append(btn(LABELS[k] || k, () => fia.play(k)));
   for (const k of Object.keys(EXPRESSIONS)) e.append(btn(LABELS[k] || k, () => fia.setExpression(k)));
@@ -41,12 +52,12 @@ async function boot() {
     ['Parar', () => fia.stop()], ['Dar una vuelta', () => fia.spin(1)], ['Media vuelta', () => fia.anim.body.turn(180)],
     ['Saltar', () => fia.jump()], ['Saltar y celebrar', () => { fia.jump(); fia.play('cheer'); }], ['Pasitos', () => fia.dance(6)], ['Volver al centro', () => fia.home()],
   ]) $('#moves').append(btn(t, f));
+  for (const [t, f] of [['Cuerpo entero', null], ['Cara', 'face'], ['Medio cuerpo', 'bust'], ['Piernas', 'legs'], ['Zapatos', 'shoes']]) $('#views').append(btn(t, () => fia.focus(f)));
   for (const [t, d] of [['Frente', 0], ['3/4', 40], ['Lado derecho', 90], ['Espalda', 180], ['Lado izquierdo', -90]]) $('#views').append(btn(t, () => fia.stage.viewFrom(d)));
-  $('#views').append(btn('Centrar cámara', () => fia.stage.resetCamera()));
   const tabs = [...document.querySelectorAll('#tabs button')];
   const tab = (id) => { for (const b of tabs) b.classList.toggle('on', b.dataset.t === id); for (const r of document.querySelectorAll('.opts')) r.hidden = r.id !== id; $('#joy').hidden = id !== 'moves'; };
   for (const b of tabs) b.onclick = () => tab(b.dataset.t);
-  tab('gestures'); joystick($('#joy'), fia);
+  tab('looks'); joystick($('#joy'), fia);
   $('#say').addEventListener('submit', (ev) => {
     ev.preventDefault(); const t = $('#txt').value.trim(); if (t) { fia.play('explain'); fia.say(t); }
   });

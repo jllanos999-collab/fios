@@ -175,6 +175,13 @@ def _():
     arm(-1, (-0.36, -0.72, -0.48), (0.16, -0.97, 0.14), (-0.1, -0.96, 0.25), (0.35, -0.3, -0.88))
     fingers(-1, 'open')
 
+@P('summer')
+def _():
+    # la V junto a la cara y la otra mano abierta y suelta hacia fuera (imagen de la playa)
+    legs(); head(5, 1, 9); torso(side=-2.5)
+    arm(1, (0.5, -0.3, -0.81), (-0.13, -0.42, 0.9), (-0.26, -0.14, 0.95), (-0.2, -0.98, 0.0)); fingers(1, 'peace')
+    arm(-1, (-0.36, 0.02, -0.93), (-0.46, -0.34, -0.82), (-0.72, -0.42, -0.55), (0.1, -0.5, -0.86)); fingers(-1, 'open')
+
 def capture_all():
     lib = {}
     for name, fn in POSES.items():
