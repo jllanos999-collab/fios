@@ -12,6 +12,7 @@ import { procesarLote } from './orquestador.js';
 import { alTemporizador } from './despacho.js';
 import { manejarApi } from './api.js';
 import { crearAuthSupabase } from './auth.js';
+import { crearFotosSupabase } from './fotos.js';
 import { barrido, crearAlertador } from './barrido.js';
 
 function crearCtx(env) {
@@ -20,6 +21,7 @@ function crearCtx(env) {
   const canal = wa ? crearCanalMixto(db, wa) : crearCanalSim(db);
   return {
     db, canal, wa,
+    fotos: crearFotosSupabase({ url: env.SUPABASE_URL, key: env.SUPABASE_SERVICE_KEY }),
     llm: crearLlmGemini({ key: env.GEMINI_API_KEY, claudeKey: env.ANTHROPIC_API_KEY }),
     alAlertar: crearAlertador(db, canal),
     programar: async (orderId, ms) => {

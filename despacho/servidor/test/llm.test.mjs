@@ -49,3 +49,15 @@ test('audio: no se manda a Claude', async () => {
   assert.ok(r.error);
   assert.equal(llamado, false);
 });
+
+test('foto con Gemini caído: Claude recibe la imagen; un audio no se le manda', async () => {
+  let pedido = null;
+  const cliente = { messages: { parse: async (p) => { pedido = p; return { stop_reason: 'end_turn', content: [], parsed_output: { ok: 1 } }; } } };
+  const llm = crearLlmGemini({ key: 'k', claudeCliente: cliente, esperaMs: 0, fetchImpl: async () => new Response('{}', { status: 503 }) });
+  const r = await llm.json({ agente: 'foto', user: 'u', adjuntos: [{ mime: 'image/jpeg', base64: 'AAA' }] });
+  assert.equal(r.salida.ok, 1);
+  assert.deepEqual(pedido.messages[0].content[0], { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'AAA' } });
+  pedido = null;
+  assert.ok((await llm.json({ agente: 'audio_transcripcion', user: 'u', adjuntos: [{ mime: 'audio/ogg', base64: 'AAA' }] })).error);
+  assert.equal(pedido, null);
+});

@@ -191,3 +191,25 @@ t('Inicio, Finanzas y Reportes: lo lee el dueño; el operador no ve el dinero', 
   assert.equal((await api('GET', '/api/reportes?desde=ayer')).cuerpo.error, 'BAD_DATE');
   assert.equal((await api('GET', '/api/reportes', null, { a: authOperador })).cuerpo.error, 'ONLY_OWNER');
 });
+
+t('foto del catálogo: subir, cambiar el nombre la vuelve a mirar, aprobar y quitar', async () => {
+  const { crearFotosMemoria } = await import('../src/fotos.js');
+  ctx.fotos = crearFotosMemoria();
+  const vista = (matches) => ({ salida: { description: 'Refresco en vaso', matches, shows_price: false, quality: 'good', inappropriate: false }, modelo: 'sim', version: 'sim' });
+  const antes = ctx.llm; let matches = 'yes', veces = 0;
+  ctx.llm = { json: async () => { veces++; return vista(matches); } };
+  const id = '00000000-0000-0000-0000-00000000ab03', base64 = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1]).toString('base64');
+  assert.equal((await api('POST', `/api/catalogo/${id}/foto`, { base64: 'aGVsbG8=' })).cuerpo.error, 'PHOTO_BAD_FORMAT');
+  let r = (await api('POST', `/api/catalogo/${id}/foto`, { base64 })).cuerpo;
+  assert.equal(r.image_status, 'lista'); assert.match(r.image_url, /^\/fotos\/.*\.png$/);
+  const base = { id, merchant_id: r.merchant_id, name: r.name, description: r.description, price_minor: 8000 };
+  await api('POST', '/api/catalogo', base);
+  assert.equal(veces, 1, 'cambiar solo el precio no la vuelve a mirar');
+  matches = 'unsure';
+  r = (await api('POST', '/api/catalogo', { ...base, name: 'Jugo de chinola' })).cuerpo;
+  assert.equal(r.image_status, 'revisar'); assert.equal(veces, 2);
+  assert.equal((await api('POST', `/api/catalogo/${id}/foto/aprobar`)).cuerpo.image_status, 'lista');
+  r = (await api('POST', `/api/catalogo/${id}/foto/quitar`)).cuerpo;
+  assert.equal(r.image_status, null); assert.equal(r.image_url, null);
+  ctx.llm = antes;
+});

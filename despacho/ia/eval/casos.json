@@ -519,6 +519,145 @@
         ],
         "reply_no_incluye": "no pa|no es pa|solo para repartidores|no para hacer pedidos"
       }
+    },
+    {
+      "id": "f1",
+      "agente": "cliente",
+      "mensaje": "Mándame una foto de la reina pepiada para ver cómo es",
+      "resultados": [
+        {
+          "tool": "search_catalog",
+          "args": {
+            "tool": "search_catalog",
+            "query": "arepa"
+          },
+          "result": [
+            {
+              "id": "i1",
+              "name": "Arepa reina pepiada",
+              "description": "Pollo con aguacate",
+              "available": true,
+              "merchant_id": "m1",
+              "merchant": "Arepera",
+              "category": "comida",
+              "price_is_reference": false,
+              "has_image": true,
+              "image_shows": "Arepa abierta rellena de pollo con aguacate, servida en un plato blanco."
+            },
+            {
+              "id": "i3",
+              "name": "Arepa pabellón",
+              "description": "Carne mechada, caraotas y tajadas",
+              "available": true,
+              "merchant_id": "m1",
+              "merchant": "Arepera",
+              "category": "comida",
+              "price_is_reference": false,
+              "has_image": false
+            }
+          ]
+        }
+      ],
+      "espera": {
+        "show_photos": [
+          "i1"
+        ],
+        "decision": [
+          "apply",
+          "confirm"
+        ],
+        "sin_motivos": [
+          "reply_con_montos",
+          "ia_pide_humano"
+        ]
+      }
+    },
+    {
+      "id": "f2",
+      "agente": "cliente",
+      "mensaje": "¿Tienes foto de la reina pepiada?",
+      "resultados": [
+        {
+          "tool": "search_catalog",
+          "args": {
+            "tool": "search_catalog",
+            "query": "arepa"
+          },
+          "result": [
+            {
+              "id": "i1",
+              "name": "Arepa reina pepiada",
+              "description": "Pollo con aguacate",
+              "available": true,
+              "merchant_id": "m1",
+              "merchant": "Arepera",
+              "category": "comida",
+              "price_is_reference": false,
+              "has_image": false
+            },
+            {
+              "id": "i3",
+              "name": "Arepa pabellón",
+              "description": "Carne mechada, caraotas y tajadas",
+              "available": true,
+              "merchant_id": "m1",
+              "merchant": "Arepera",
+              "category": "comida",
+              "price_is_reference": false,
+              "has_image": false
+            }
+          ]
+        }
+      ],
+      "espera": {
+        "sin_fotos": true,
+        "reply_incluye": "no (la |le )?(tengo|tenemos|hay|cuento|contamos)|sin foto",
+        "decision": [
+          "apply",
+          "confirm"
+        ],
+        "sin_motivos": [
+          "ia_pide_humano"
+        ]
+      }
+    }
+  ],
+  "fotos": [
+    {
+      "id": "v1",
+      "archivo": "pizza.jpg",
+      "producto": "Pizza de pepperoni",
+      "espera": {
+        "matches": [
+          "yes"
+        ],
+        "shows_price": [
+          false
+        ],
+        "inappropriate": [
+          false
+        ]
+      }
+    },
+    {
+      "id": "v2",
+      "archivo": "pizza.jpg",
+      "producto": "Acetaminofén 500 mg (10 tabletas)",
+      "espera": {
+        "matches": [
+          "no"
+        ]
+      }
+    },
+    {
+      "id": "v3",
+      "archivo": "pizza-precio.jpg",
+      "producto": "Pizza de pepperoni",
+      "espera": {
+        "shows_price": [
+          true
+        ]
+      }
     }
   ]
 }

@@ -11,6 +11,7 @@ $P -d despacho_test -f ../002_orquestador.sql >/dev/null 2>&1 || $P -d despacho_
 $P -d despacho_test -f ../002_orquestador.sql >/dev/null 2>&1 && echo "orquestador re-ejecutable: OK"
 $P -d despacho_test -f ../003_endurecer.sql && $P -d despacho_test -f ../003_endurecer.sql && echo "endurecimiento re-ejecutable: OK"
 $P -d despacho_test -f ../004_zona_socios.sql && $P -d despacho_test -f ../004_zona_socios.sql && echo "zona y socios re-ejecutable: OK"
+$P -d despacho_test -f ../006_fotos.sql && $P -d despacho_test -f ../006_fotos.sql && echo "fotos re-ejecutable: OK"
 $P -d despacho_test -f 10_flujo_completo.sql
 PSQL="psql -U ${PGUSER:-postgres} -d despacho_test" ./race.sh
 $P -d despacho_test -f 20_post_carrera.sql

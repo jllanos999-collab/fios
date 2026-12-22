@@ -11,6 +11,7 @@ import { enviarResumenAprobado } from '../src/cliente.js';
 import { crearAlertador } from '../src/alertas.js';
 import { barrido } from '../src/barrido.js';
 import { actualizarTasa, guardarPolitica } from '../src/tasa.js';
+import { aprobarFoto, crearFotosMemoria, guardarFoto, mirarPendientes, pideFoto, prometeFoto, quitarFoto } from '../src/fotos.js';
 
 const ANA = '18095550001', BETO = '18095550002';
 const NOMBRE = { [ANA]: 'Ana', [BETO]: 'Beto' };
@@ -752,4 +753,56 @@ t('30. repartidor fuera de turno (o en pausa) pide como cliente; "disponible" lo
   await texto(CARLOS, 'ahorita veo');
   await bandeja(CARLOS);
   assert.equal(llm.usados.at(-1), 'repartidor');
+});
+
+t('31. fotos: la IA la mira antes; el bot solo envía las que entendió y nunca promete una que no hay', async () => {
+  const C = '18297770031';
+  ctx.fotos = crearFotosMemoria('https://fotos.test/');
+  const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]).toString('base64');
+  const foto = (o) => ({ description: 'Un cuarto de pollo frito con tostones en un plato', matches: 'yes', shows_price: false, quality: 'good', inappropriate: false, ...o });
+  await assert.rejects(guardarFoto(ctx, POLLO, Buffer.from('<svg/>').toString('base64')), /PHOTO_BAD_FORMAT/);
+
+  // Otra cosa / con precio → revisar: el bot no la usa
+  guion('foto', foto({ matches: 'no', shows_price: true, description: 'Una pizza' }));
+  let i = await guardarFoto(ctx, POLLO, JPG);
+  assert.equal(i.image_status, 'revisar');
+  assert.equal(i.image_info.motivos.length, 2);
+  const [antes] = ctx.fotos.archivos.keys();
+  let r = await db.rpc('fn_search_catalog', { p_query: 'tostones' });
+  assert.equal(r[0].has_image, false); assert.equal(r[0].image_shows, undefined);
+
+  // La IA promete una foto que no se puede enviar: se le devuelve, y si insiste el sistema dice la verdad
+  const promete = () => cli({ intent: 'browse', reply: 'Aquí tienes la foto 👇', show_photos: [POLLO] });
+  guion('cliente', promete(), promete(), promete());   // 1.º sin buscar → el sistema busca por ella
+  await texto(C, 'Mándame una foto del pollo con tostones');
+  let ms = await bandeja(C);
+  assert.equal(cola.cliente.length, 0);
+  assert.ok(!ms.some((m) => m.imagen)); assert.match(textos(ms), /no tengo foto/);
+
+  // La IA no estaba: queda pendiente y el barrido la mira después
+  llm.json = ((orig) => async function (p) { if (p.agente === 'foto' && !cola.foto?.length) return { error: 'todos_los_modelos_fallaron', version: 'sim' }; return orig.call(this, p); })(llm.json);
+  i = await guardarFoto(ctx, POLLO, JPG);
+  assert.equal(i.image_status, 'pendiente');
+  assert.ok(!ctx.fotos.archivos.has(antes) && ctx.fotos.archivos.size === 1, 'la foto vieja se borró');
+  await assert.rejects(aprobarFoto(ctx, POLLO, 'owner:x'), /PHOTO_NOT_REVIEWED/);
+  guion('foto', foto());
+  assert.equal(await mirarPendientes(ctx), 0, 'todavía no toca');
+  await db.pool.query(`update catalog_items set image_checked_at = now() - interval '11 min' where id = $1`, [POLLO]);
+  assert.equal(await mirarPendientes(ctx), 1);
+  assert.equal((await uno('select image_status s from catalog_items where id = $1', [POLLO])).s, 'lista');
+
+  // Ahora sí: texto y luego la foto, con el precio real puesto por el sistema
+  guion('cliente', cli({ action: 'tools', intent: 'browse', reply: '', tool_requests: [{ tool: 'search_catalog', query: 'tostones' }] }), (u) => {
+    assert.match(u.resultados_herramientas[0].result[0].image_shows, /tostones/);
+    return cli({ intent: 'browse', reply: 'Aquí tienes la foto 👇', show_photos: [POLLO] });
+  });
+  await texto(C, '¿tienes foto del pollo?');
+  ms = await bandeja(C);
+  assert.equal(ms.length, 2);
+  assert.match(ms[1].imagen.url, /^https:\/\/fotos\.test\//); assert.match(ms[1].texto, /pollo con tostones\* — RD\$350/);
+
+  for (const [x, si] of [['tienes foto?', 1], ['mándame la imagen del menú', 1], ['te mando la foto de la receta', 0], ['quiero un pollo', 0]]) assert.equal(pideFoto(x), !!si, x);
+  for (const [x, si] of [['Te mando la foto del pollo', 1], ['De ese no tengo foto 🙏', 0], ['Si quieres te envío una foto', 0], ['Anotado', 0]]) assert.equal(prometeFoto(x), !!si, x);
+  await quitarFoto(ctx, POLLO);
+  assert.equal(ctx.fotos.archivos.size, 0);
 });

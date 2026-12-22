@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       aplicar_esquema:
-        description: 'Aplicar db/001 a 004 en Supabase (ya están aplicados; son re-ejecutables)'
+        description: 'Aplicar db/001 a 006 en Supabase (ya están aplicados; son re-ejecutables)'
         type: boolean
         default: false
 permissions:
@@ -49,6 +49,7 @@ jobs:
           psql "$DB" -v ON_ERROR_STOP=1 -q -f ../db/003_endurecer.sql
           psql "$DB" -v ON_ERROR_STOP=1 -q -f ../db/004_zona_socios.sql
           psql "$DB" -v ON_ERROR_STOP=1 -q -f ../db/005_finanzas.sql
+          psql "$DB" -v ON_ERROR_STOP=1 -q -f ../db/006_fotos.sql
           echo "Esquema aplicado ✅" >> "$GITHUB_STEP_SUMMARY"
       - name: Instalar dependencias del Worker
         run: npm ci --omit=dev

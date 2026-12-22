@@ -62,6 +62,7 @@ const IC = {
   atras: '<path d="M15 18l-6-6 6-6"/>',
   descargar: '<path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/>',
 };
+const ESTADO_FOTO = { lista: ['El bot puede enviarla', 'ok'], pendiente: ['La IA aún no la ha visto', 'aviso'], revisar: ['Revisar foto', 'aviso'] };
 const icono = (n, clase = '') => `<svg class="i ${clase}" viewBox="0 0 24 24" aria-hidden="true">${IC[n] ?? ''}</svg>`;
 
 function avisar(msg, mal = false) {
@@ -77,6 +78,8 @@ const ERRORES = {
   ZONE_ONLY_OWNER: 'Solo el dueño puede cambiar la zona.', ZONE_BAD_CENTER: 'El centro no parece estar en RD.', ZONE_BAD_RADIUS: 'Radio entre 0.5 y 80 km.',
   APPROVAL_ONLY_OWNER: 'Solo el dueño aprueba envíos.', APPROVAL_NOT_PENDING: 'Ese envío ya no espera aprobación.', APPROVAL_NEEDS_DESTINATION: 'Falta a dónde lleva el paquete el repartidor.',
   BAD_WA_ID: 'Ese número no es válido (ej. 18095551234).', WA_ID_IS_RIDER: 'Ese número es de un repartidor.', BAD_PARTNER: 'Falta el nombre del socio.',
+  PHOTO_BAD_FORMAT: 'Ese archivo no es una foto JPG o PNG.', PHOTO_TOO_BIG: 'La foto pesa demasiado (máximo 3 MB).', PHOTO_STORAGE_FAILED: 'No se pudo guardar la foto. Prueba otra vez.',
+  PHOTO_NOT_REVIEWED: 'La IA todavía no ha visto esa foto.',
   BAD_DATE: 'Fecha inválida.', BAD_RANGE: 'El período debe ser de 1 a 366 días.', SHIFT_NOT_CLOSING: 'El repartidor todavía no cerró su turno.',
 };
 
@@ -688,7 +691,7 @@ function pintarChat() {
   const ultimoConBotones = [...r.mensajes].reverse().find((m) => m.direction === 'out' && m.payload?.botones?.length)?.id;
   c.innerHTML = r.mensajes.length ? r.mensajes.map((m) => {
     const botones = m.direction === 'out' ? m.payload?.botones ?? [] : [];
-    return h`<div class="burbuja ${m.direction === 'in' ? 'entra' : 'sale'}">${crudo(formatoWa(esc(cuerpoMensaje(m, titulos))))}${botones.length ? crudo(h`<div class="botones">${botones.map((b) =>
+    return h`<div class="burbuja ${m.direction === 'in' ? 'entra' : 'sale'}">${m.direction === 'out' && m.payload?.imagen ? crudo(h`<img src="${m.payload.imagen.url}" alt="Foto enviada">`) : ''}${crudo(formatoWa(esc(cuerpoMensaje(m, titulos))))}${botones.length ? crudo(h`<div class="botones">${botones.map((b) =>
       crudo(h`<button type="button" data-acc="simboton" data-id="${b.id}" data-t="${b.titulo}" ${m.id === ultimoConBotones ? '' : 'class="viejo"'}>${b.titulo}</button>`))}</div>`) : ''}<span class="hora">${hora(m.created_at)}</span></div>`;
   }).join('') : '<p class="vacio">Sin mensajes. Escribe “Hola” para empezar.</p>';
   c.scrollTop = c.scrollHeight;
@@ -773,7 +776,7 @@ VISTAS.catalogo = async () => {
     <section class="tarjeta"><div class="cabeza"><div><h2>${sel?.name ?? 'Productos'}</h2>${sel ? crudo(h`<p class="sutil">${sel.address_text ?? ''}${sel.default_payer === 'owner' ? ' · le paga el dueño' : ' · le paga el repartidor'}</p>`) : ''}</div>
       ${sel ? crudo(h`<div class="fila"><button class="chico" data-acc="comercio" data-id="${sel.id}">Editar comercio</button><button class="chico primario" data-acc="item">+ Producto</button></div>`) : ''}</div>
       <div class="lista">${items.length ? items.map((i) => crudo(h`<div class="item toque" data-acc="item" data-id="${i.id}">
-        <div class="t">${i.name} ${crudo(i.is_available ? '' : '<span class="chip">No disponible</span>')}${crudo(viejo(i.last_verified_at) ? ' <span class="chip aviso">Referencial</span>' : '')}${i.requires_prescription ? crudo(' <span class="chip info">Receta</span>') : ''}</div>
+        <div class="t">${i.image_url ? crudo(h`<img class="mini" src="${i.image_url}" alt="" loading="lazy">`) : ''}${i.name} ${i.image_status && i.image_status !== 'lista' ? crudo(h`<span class="chip aviso">${ESTADO_FOTO[i.image_status][0]}</span>`) : ''}${crudo(i.is_available ? '' : '<span class="chip">No disponible</span>')}${crudo(viejo(i.last_verified_at) ? ' <span class="chip aviso">Referencial</span>' : '')}${i.requires_prescription ? crudo(' <span class="chip info">Receta</span>') : ''}</div>
         <div class="s">${i.description ?? ''}</div><div class="m">${dinero(i.price_minor, i.currency)}</div></div>`)) : crudo('<p class="vacio">Sin productos</p>')}</div></section>
     </div>`;
 };
@@ -802,14 +805,60 @@ ACC.item = ({ id }) => {
     <label class="ancho">Descripción <input name="description" value="${x.description ?? ''}"></label>
     <label>Precio <input name="precio" inputmode="decimal" value="${x.price_minor != null ? (x.price_minor / 100).toFixed(2) : ''}" required></label>
     <label>Moneda <select name="currency"><option value="DOP" ${x.currency === 'DOP' ? 'selected' : ''}>RD$</option><option value="USD" ${x.currency === 'USD' ? 'selected' : ''}>US$</option></select></label>
+    <div class="ancho foto">
+      <div class="marco" id="foto-marco">${x.image_url ? crudo(h`<img src="${x.image_url}" alt="Foto de ${x.name}">`) : crudo('<span class="sutil">Sin foto</span>')}</div>
+      <div class="datos"><div class="fila"><label class="boton">${x.image_url ? 'Cambiar foto' : 'Elegir foto'}<input type="file" id="foto-archivo" accept="image/*"></label>
+        ${x.image_url ? crudo(h`<button type="button" class="chico" data-acc="foto-quitar" data-id="${x.id}">Quitar</button>`) : ''}</div>
+        <div id="foto-estado">${x.image_status ? crudo(h`<span class="chip ${ESTADO_FOTO[x.image_status][1]}">${ESTADO_FOTO[x.image_status][0]}</span>
+          ${(x.image_info?.motivos ?? []).map((m) => crudo(h`<p class="nota">${m}</p>`))}
+          ${x.image_info?.descripcion ? crudo(h`<p class="sutil"><b>La IA ve:</b> ${x.image_info.descripcion}</p>`) : ''}
+          ${x.image_status === 'revisar' ? crudo(h`<button type="button" class="chico" data-acc="foto-aprobar" data-id="${x.id}">Está bien, usarla</button>`) : ''}`)
+          : crudo('<p class="sutil">La IA la mira al guardar. El bot se la envía al cliente cuando pide verla.</p>')}</div></div></div>
     <label class="ancho">Palabras para buscar (separadas por coma) <input name="tags" value="${(x.tags ?? []).join(', ')}"></label>
     <label class="check"><input type="checkbox" name="is_available" ${x.is_available ? 'checked' : ''}> Disponible</label>
     <label class="check"><input type="checkbox" name="requires_prescription" ${x.requires_prescription ? 'checked' : ''}> Requiere receta</label>
     <p class="ancho sutil">Guardar marca el precio como verificado hoy.</p>${crudo(botonesDialogo())}</form>`,
-  async (v) => { const r = await intentar(() => POST('/api/catalogo', { id: x.id, merchant_id: comercioSel, name: v.name, description: v.description || null,
+  async (v, f) => {
+    const guardar = f.querySelector('button.primario');
+    if (guardar.disabled) return false;
+    guardar.disabled = true;
+    try {
+    const r = await intentar(() => POST('/api/catalogo', { id: x.id, foto_nueva: !!foto, merchant_id: comercioSel, name: v.name, description: v.description || null,
     price_minor: aMinor(v.precio), currency: v.currency, tags: v.tags.split(',').map((t) => t.trim()).filter(Boolean),
-    is_available: !!v.is_available, requires_prescription: !!v.requires_prescription }), 'Guardado'); if (r) recargar(); return !!r; });
+    is_available: !!v.is_available, requires_prescription: !!v.requires_prescription }), 'Guardado');
+    if (!r) return false;
+    if (!foto) { recargar(); return true; }
+    x.id = r.id;   // si la foto falla, el siguiente intento edita este producto en vez de crear otro
+    $('#foto-estado').innerHTML = '<p class="sutil">La IA está mirando la foto…</p>';
+    const con = await intentar(() => POST(`/api/catalogo/${r.id}/foto`, { base64: foto }));
+    if (!con) { $('#foto-estado').innerHTML = '<p class="nota">El producto se guardó, pero la foto no. Toca Guardar para probar otra vez.</p>'; recargar(); return false; }
+    await recargar();
+    if (con.image_status === 'revisar') { ACC.item({ id: con.id }); return false; }
+    avisar(con.image_status === 'lista' ? 'Foto lista: el bot ya puede enviarla' : 'Foto guardada. La IA la mirará en unos minutos');
+    return true;
+    } finally { guardar.disabled = false; }
+  });
+  let foto = null;
+  $('#foto-archivo').onchange = async (e) => {
+    const archivo = e.target.files[0]; if (!archivo) return;
+    try { foto = await achicarFoto(archivo); } catch { e.target.value = ''; return avisar('No se pudo abrir esa foto. Prueba con una JPG o PNG.', true); }
+    $('#foto-marco').innerHTML = `<img src="data:image/jpeg;base64,${foto}" alt="Foto elegida">`;
+    $('#foto-estado').innerHTML = '<p class="sutil">Toca Guardar para subirla.</p>';
+  };
 };
+// La foto se achica en el teléfono (máx. 1280 px, JPG): sube rápido y WhatsApp la acepta. De paso pierde la ubicación GPS.
+async function achicarFoto(archivo) {
+  const url = URL.createObjectURL(archivo);
+  try {
+    const img = new Image(); img.src = url; await img.decode();
+    const k = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.85).split(',')[1];
+  } finally { URL.revokeObjectURL(url); }
+}
+ACC['foto-quitar'] = async ({ id }) => { if (await intentar(() => POST(`/api/catalogo/${id}/foto/quitar`), 'Foto quitada')) { $('#dialogo').close(); recargar(); } };
+ACC['foto-aprobar'] = async ({ id }) => { if (await intentar(() => POST(`/api/catalogo/${id}/foto/aprobar`), 'Listo: el bot ya puede enviarla')) { $('#dialogo').close(); recargar(); } };
 
 // ---------------------------------------------------------------- SOCIOS
 const TIPOS_SOCIO = { comercio: 'Comercio', cadena: 'Cadena', proveedor: 'Proveedor', mensajeria: 'Mensajería / guagua', otro: 'Otro' };

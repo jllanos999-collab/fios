@@ -37,12 +37,12 @@ export async function guardarEstado(ctx, conv, cambios) {
   await ctx.db.update('conversations', { id: conv.id }, { state: conv.state, updated_at: ahoraIso(ctx) });
 }
 
-// salida: { texto, botones?: [{id, titulo}], ubicacion?: {lat, lng, nombre} }
+// salida: { texto, botones?: [{id, titulo}], ubicacion?: {lat, lng, nombre}, imagen?: {url} (texto = pie de foto) }
 export async function enviar(ctx, conv, salida, orderId = null) {
   await ctx.canal.enviar(conv.wa_id, salida);
   await ctx.db.insert('messages', {
     conversation_id: conv.id, direction: 'out',
-    type: salida.botones?.length ? 'interactive' : salida.ubicacion ? 'location' : 'text',
+    type: salida.botones?.length ? 'interactive' : salida.ubicacion ? 'location' : salida.imagen ? 'image' : 'text',
     body: salida.texto ?? null, payload: salida, order_id: orderId,
   });
 }

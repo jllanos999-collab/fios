@@ -7,6 +7,7 @@ import { enviar, ahoraIso } from './base.js';
 import { iniciarDespacho } from './despacho.js';
 import { enviarResumenAprobado } from './cliente.js';
 import { cerrarAtencion, encargados, reconocerAtencion } from './alertas.js';
+import { aprobarFoto, conUrl, guardarFoto, mirarFoto, quitarFoto } from './fotos.js';
 import { actualizarTasa, guardarPolitica, politicaTasa } from './tasa.js';
 
 const json = (data, status = 200, cors = {}) => new Response(JSON.stringify(data), {
@@ -244,15 +245,26 @@ async function ruta(ctx, admin, metodo, p, q, b) {
         p_payer: 'owner', p_rider: null, p_method: b.metodo === 'cash' ? 'cash' : 'transfer', p_currency: MONEDA(b.moneda),
         p_amount: entero(b.monto_minor, 'monto'), p_reference: b.referencia ?? null, p_actor: quien(admin) }) };
     case 'GET api/catalogo':
-      return db.select('catalog_items', { where: q.get('comercio') ? { merchant_id: uuid(q.get('comercio')) } : {}, order: 'name.asc', limit: 500,
-        columns: 'id,merchant_id,sku,name,description,price_minor,currency,is_available,requires_prescription,tags,last_verified_at' });
+      return (await db.select('catalog_items', { where: q.get('comercio') ? { merchant_id: uuid(q.get('comercio')) } : {}, order: 'name.asc', limit: 500,
+        columns: 'id,merchant_id,sku,name,description,price_minor,currency,is_available,requires_prescription,tags,last_verified_at,image_path,image_status,image_info' })).map((i) => conUrl(ctx, i));
     case 'POST api/catalogo': {
       const fila = { merchant_id: uuid(b.merchant_id), sku: b.sku ?? null, name: b.name, description: b.description ?? null,
         price_minor: entero(b.price_minor, 'precio'), currency: MONEDA(b.currency ?? 'DOP'), is_available: b.is_available ?? true,
         requires_prescription: b.requires_prescription ?? false, tags: b.tags ?? [], last_verified_at: ahoraIso(ctx) };
       if (!fila.name) throw new Error('BAD_ITEM');
-      return b.id ? (await db.update('catalog_items', { id: uuid(b.id) }, fila))[0] : (await db.insert('catalog_items', fila))[0];
+      if (!b.id) return (await db.insert('catalog_items', fila))[0];
+      // Si cambia qué es el producto, la foto se vuelve a mirar: pudo dejar de corresponder
+      const [antes] = await db.select('catalog_items', { where: { id: uuid(b.id) }, limit: 1 });
+      if (!antes) throw new Error('NOT_FOUND');
+      const otro = antes.image_path && (antes.name !== fila.name || (antes.description ?? '') !== (fila.description ?? ''));
+      if (otro) Object.assign(fila, { image_status: 'pendiente', image_info: null, image_checked_at: ahoraIso(ctx) });
+      let [item] = await db.update('catalog_items', { id: b.id }, fila);
+      if (otro && !b.foto_nueva) item = await mirarFoto(ctx, item).catch((e) => { console.error('foto', e); return item; });
+      return conUrl(ctx, item);
     }
+    case 'POST api/catalogo/:id/foto': return conUrl(ctx, await guardarFoto(ctx, uuid(id), b.base64));
+    case 'POST api/catalogo/:id/foto/quitar': return conUrl(ctx, await quitarFoto(ctx, uuid(id)));
+    case 'POST api/catalogo/:id/foto/aprobar': return conUrl(ctx, await aprobarFoto(ctx, uuid(id), quien(admin)));
 
     // ---------------- socios (comercios, cadenas, proveedores, mensajerías): sus números no son clientes
     case 'GET api/socios': {

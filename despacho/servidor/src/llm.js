@@ -1,5 +1,5 @@
 // Adaptador LLM: Gemini con cascada de modelos gratuitos y, si TODOS fallan (p.ej. Google saturado con 503),
-// Claude Haiku como respaldo (solo texto: el audio sigue siendo de Gemini). En pruebas se reemplaza por uno
+// Claude Haiku como respaldo (texto e imágenes: el audio sigue siendo de Gemini). En pruebas se reemplaza por uno
 // simulado con la misma interfaz: json({agente, user, adjuntos}) → {salida, modelo, label, version, ms} | {error, version}
 import Anthropic from '@anthropic-ai/sdk';
 import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema';
@@ -11,14 +11,15 @@ export const MODELO_CLAUDE = 'claude-haiku-5-5';
 
 // Una llamada a Claude Haiku que devuelve el JSON del agente. Primero con salida estructurada (el esquema);
 // si el API no acepta el esquema (400), sin él y se extrae el JSON del texto. Las guardas validan igual después.
-export async function claudeJSON({ cliente, sys, user, schema }) {
+export async function claudeJSON({ cliente, sys, user, schema, adjuntos = [] }) {
+  const contenido = adjuntos.length ? [...adjuntos.map((a) => ({ type: 'image', source: { type: 'base64', media_type: a.mime, data: a.base64 } })), { type: 'text', text: user }] : user;
   const intentos = [];
   for (const conEsquema of schema ? [true, false] : [false]) {
     try {
       const pedido = {
         model: MODELO_CLAUDE, max_tokens: 4000,
         system: conEsquema ? sys : sys + '\n\nResponde SOLO con el objeto JSON, sin texto antes ni después.',
-        messages: [{ role: 'user', content: user }],
+        messages: [{ role: 'user', content: contenido }],
         output_config: { effort: 'low', ...(conEsquema ? { format: jsonSchemaOutputFormat(schema) } : {}) },
       };
       const r = conEsquema ? await cliente.messages.parse(pedido) : await cliente.messages.create(pedido);
@@ -58,8 +59,8 @@ export function crearLlmGemini({ key, claudeKey, claudeCliente, fetchImpl = fetc
       const schema = paraModelo(ESQUEMAS[p.esquema]);
       // Con respaldo: una vuelta por los Gemini, luego Claude; si también falla, otra vuelta por Gemini
       let r = await generarJSON({ key, sys: p.texto, user, schema, modelos, adjuntos, fetchImpl, esperaMs, rondas: claude ? 1 : 2 });
-      if (r.error && r.error !== 'clave_invalida' && claude && !adjuntos.length) {
-        const c = await claudeJSON({ cliente: claude, sys: p.texto, user, schema });
+      if (r.error && r.error !== 'clave_invalida' && claude && adjuntos.every((a) => a.mime.startsWith('image/'))) {
+        const c = await claudeJSON({ cliente: claude, sys: p.texto, user, schema, adjuntos });
         if (!c.error) return { ...c, intentos: [...r.intentos, ...c.intentos], version: p.version, ms: Date.now() - t0 };
         const r2 = await generarJSON({ key, sys: p.texto, user, schema, modelos, adjuntos, fetchImpl, rondas: 1 });
         r = { ...r2, intentos: [...r.intentos, ...c.intentos, ...(r2.intentos ?? [])] };

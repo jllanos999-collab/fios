@@ -99,6 +99,15 @@
       },
       "description": "ids de productos (de search_catalog/get_merchant) cuya lista con precios reales agrega el sistema debajo de reply"
     },
+    "show_photos": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "string",
+        "maxLength": 40
+      },
+      "description": "ids de productos con has_image true cuya foto envía el sistema después de reply, con su nombre y precio"
+    },
     "show_rate": {
       "type": "boolean",
       "description": "true si el cliente pregunta a cómo reciben el dólar: el sistema agrega la tasa del día"

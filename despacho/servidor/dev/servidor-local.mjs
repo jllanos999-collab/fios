@@ -15,6 +15,7 @@ import { procesarEntrada } from '../src/orquestador.js';
 import { alTemporizador } from '../src/despacho.js';
 import { manejarApi } from '../src/api.js';
 import { crearAuthDev } from '../src/auth.js';
+import { crearFotosMemoria } from '../src/fotos.js';
 import { barrido, crearAlertador } from '../src/barrido.js';
 
 const PUERTO = Number(process.env.PORT ?? 8787);
@@ -29,8 +30,9 @@ const llm = process.env.GEMINI_API_KEY ? crearLlmGemini({ key: process.env.GEMIN
 
 const colas = new Map();   // igual que ConversationActor: un mensaje a la vez por número
 const timers = new Map();
+const fotos = crearFotosMemoria();
 const ctx = {
-  db, canal, llm, alAlertar: crearAlertador(db, canal),
+  db, canal, llm, fotos, alAlertar: crearAlertador(db, canal),
   programar: async (orderId, ms) => {
     clearTimeout(timers.get(orderId));
     timers.set(orderId, setTimeout(() => alTemporizador(ctx, orderId).catch((e) => console.error('temporizador', e)), Math.max(0, ms - Date.now())));
@@ -57,6 +59,10 @@ http.createServer(async (req, res) => {
         body: ['GET', 'HEAD', 'OPTIONS'].includes(req.method) ? undefined : Buffer.concat(chunks) }), { auth, origenes: [`http://127.0.0.1:${PUERTO}`, 'https://localhost'] });
       res.writeHead(r.status, Object.fromEntries(r.headers));
       return res.end(Buffer.from(await r.arrayBuffer()));
+    }
+    if (url.pathname.startsWith('/fotos/')) {
+      const f = fotos.archivos.get(url.pathname.slice(7));
+      res.writeHead(f ? 200 : 404, { 'Content-Type': f?.mime ?? 'text/plain' }); return res.end(f?.bytes);
     }
     let ruta = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, '');
     if (ruta.endsWith('/')) ruta += 'index.html';

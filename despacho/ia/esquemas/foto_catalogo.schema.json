@@ -1,0 +1,15 @@
+{
+  "$id": "foto_catalogo.v1",
+  "title": "Lo que la IA ve en una foto del catálogo",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["description", "matches", "shows_price", "quality", "inappropriate"],
+  "properties": {
+    "description": { "type": "string", "maxLength": 400 },
+    "matches": { "type": "string", "enum": ["yes", "no", "unsure"] },
+    "visible_text": { "type": "string", "maxLength": 300 },
+    "shows_price": { "type": "boolean" },
+    "quality": { "type": "string", "enum": ["good", "poor"] },
+    "inappropriate": { "type": "boolean" }
+  }
+}

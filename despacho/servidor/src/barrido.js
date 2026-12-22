@@ -2,6 +2,7 @@
 // si un temporizador se perdió, el pedido no se queda trabado; las alarmas críticas sin atender se repiten.
 import { ahoraIso, crearIncidente } from './base.js';
 import { alTemporizador } from './despacho.js';
+import { mirarPendientes } from './fotos.js';
 import { actualizarTasa } from './tasa.js';
 
 export async function barrido(ctx) {
@@ -33,7 +34,8 @@ export async function barrido(ctx) {
   }
   // Tasa del dólar automática (mercado − descuento), cada 6 h; si falla, se queda la anterior
   const tasa = await actualizarTasa(ctx).catch((e) => ({ error: e.message }));
-  return { revisados: enDespacho.length, realertas: sinAtender.length, tasa };
+  const fotos = await mirarPendientes(ctx).catch((e) => { console.error('fotos', e); return 0; });
+  return { fotos, revisados: enDespacho.length, realertas: sinAtender.length, tasa };
 }
 
 export { crearAlertador } from './alertas.js';

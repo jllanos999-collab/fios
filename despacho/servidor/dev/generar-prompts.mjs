@@ -11,7 +11,7 @@ const frente = (t) => {
 };
 
 const PROMPTS = {};
-for (const ag of ['cliente', 'repartidor', 'auditoria']) {
+for (const ag of ['cliente', 'repartidor', 'auditoria', 'foto']) {
   const { meta, cuerpo } = frente(leer(`prompts/${ag}.md`));
   PROMPTS[ag] = { version: meta.version, esquema: meta.esquema.replace('.schema.json', ''), texto: cuerpo.trim() };
 }

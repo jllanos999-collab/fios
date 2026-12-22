@@ -48,3 +48,10 @@ test('webhook: guarda cuándo escribió la persona (para descartar reintentos at
   const { mensajes } = leerWebhook({ entry: [{ changes: [{ value: { messages: [{ id: 'w1', from: '1829', timestamp: '1766102400', type: 'text', text: { body: 'Hola' } }] } }] }] });
   assert.equal(mensajes[0].m.enviado_at, '2025-12-19T00:00:00.000Z');
 });
+
+test('foto del catálogo: va como imagen con enlace y pie', async () => {
+  const { f, enviados } = falsoFetch(() => [true, { messages: [{ id: 'w' }] }]);
+  await crearCanalWhatsApp({ token: 't', phoneId: 'p', fetchImpl: f }).enviar('1829', { imagen: { url: 'https://x/a.jpg' }, texto: 'Pollo' });
+  assert.equal(enviados[0].type, 'image');
+  assert.deepEqual(enviados[0].image, { link: 'https://x/a.jpg', caption: 'Pollo' });
+});

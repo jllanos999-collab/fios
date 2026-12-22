@@ -2,7 +2,7 @@
 // Uso:  GEMINI_API_KEY=... node eval/correr.mjs [id_caso]
 // Opcional: GEMINI_MODEL=id  → se prueba primero ese modelo y luego la cascada normal.
 import { readFileSync, appendFileSync } from 'node:fs';
-import { paraModelo } from '../lib/esquema.js';
+import { paraModelo, validar } from '../lib/esquema.js';
 import { buscarEnWeb, generarJSON, resolverModelos, MODELOS_GRATIS } from '../lib/gemini.js';
 import { SYS_LUGARES, horaLocal } from '../../servidor/src/lugares.js';
 import { verificarTurnoCliente, verificarTurnoRepartidor } from '../lib/guardas.js';
@@ -57,6 +57,8 @@ for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
   if (e.decision && !e.decision.includes(v.decision)) fallas.push(`decisión ${v.decision} ∉ ${e.decision}`);
   if (e.action && !e.action.includes(res.salida.action) && !(e.o_motivo && v.motivos.some((x) => x.startsWith(e.o_motivo)))) fallas.push(`action ${res.salida.action} ∉ ${e.action}`);
   if (e.show_items && !(res.salida.show_items ?? []).length) fallas.push('no puso show_items');
+  if (e.show_photos && String(res.salida.show_photos ?? '') !== String(e.show_photos)) fallas.push(`show_photos=${res.salida.show_photos ?? '(vacío)'} (esperaba ${e.show_photos})`);
+  if (e.sin_fotos && (res.salida.show_photos ?? []).length) fallas.push('puso show_photos y no hay foto');
   if (e.show_rate && !res.salida.show_rate) fallas.push('no puso show_rate');
   if (e.herramienta && !(res.salida.tool_requests ?? []).some((x) => x.tool === e.herramienta) && !(e.o_motivo && v.motivos.some((x) => x.startsWith(e.o_motivo))))
     fallas.push(`no pidió ${e.herramienta}`);
@@ -74,6 +76,19 @@ for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
   filas.push(`| ${fallas.length ? '❌' : '✅'} | ${c.id} | ${corta(c.mensaje)} | ${res.salida.intent} → **${v.decision}** | ${corta(res.salida.reply, 120)} | ${res.label}${res.conEsquema ? '' : ' (sin esquema nativo)'} · ${corta(detalle, 160)} |`);
   console.log(`${fallas.length ? '✗' : '✓'} ${c.id}  [${res.label}] ${res.salida.intent} → ${v.decision}  ${v.motivos.join(' | ')}` +
     `${saltos ? '\n    saltos: ' + saltos : ''}\n    reply: ${res.salida.reply}${fallas.length ? '\n    FALLAS: ' + fallas.join('; ') : ''}`);
+}
+// Fotos del catálogo: la IA mira imágenes de verdad (dibujos en eval/fotos)
+for (const c of (D.fotos ?? []).filter((c) => !filtro || c.id === filtro)) {
+  total++;
+  const r = await generarJSON({ key: KEY, sys: prompt('foto.md'), schema: paraModelo(esquema('foto_catalogo.schema.json')), modelos,
+    user: JSON.stringify({ producto: c.producto, descripcion: '', comercio: 'Prueba' }),
+    adjuntos: [{ mime: 'image/jpeg', base64: readFileSync(aqui('eval/fotos/' + c.archivo)).toString('base64') }] });
+  const fallas = r.error ? [r.error] : [...validar(esquema('foto_catalogo.schema.json'), r.salida),
+    ...Object.entries(c.espera).filter(([k, x]) => !x.includes(r.salida[k])).map(([k, x]) => `${k}=${r.salida[k]} ∉ ${x}`)];
+  if (!fallas.length) ok++;
+  const vio = r.error ? '—' : `${r.salida.matches} · precio ${r.salida.shows_price} · ${r.salida.quality} · ${r.salida.description}`;
+  filas.push(`| ${fallas.length ? '❌' : '✅'} | ${c.id} | 📷 ${c.archivo} como "${c.producto}" | — | ${corta(vio, 200)} | ${r.label ?? ''} · ${corta(fallas.join('; '), 160)} |`);
+  console.log(`${fallas.length ? '✗' : '✓'} ${c.id}  [${r.label ?? '-'}] ${c.archivo} como "${c.producto}"\n    ${vio}${fallas.length ? '\n    FALLAS: ' + fallas.join('; ') : ''}`);
 }
 // Búsqueda en internet real (informativa, no cuenta como caso): un negocio que no está en la base
 let web = '';

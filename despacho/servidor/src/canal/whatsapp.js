@@ -19,6 +19,7 @@ export function crearCanalWhatsApp({ token, phoneId, fetchImpl = fetch }) {
         const u = salida.ubicacion;
         return post({ to: wa_id, type: 'location', location: { latitude: u.lat, longitude: u.lng, name: u.nombre ?? '' } });
       }
+      if (salida.imagen) return post({ to: wa_id, type: 'image', image: { link: salida.imagen.url, caption: corta(salida.texto ?? '', 1024) } });
       const texto = corta(salida.texto ?? '', 1024);
       const b = salida.botones ?? [];
       if (b.length && b.length <= 3) {

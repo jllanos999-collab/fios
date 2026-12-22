@@ -4,6 +4,7 @@ import { equivalente } from '../../ia/lib/numeros.js';
 import { esquemaDe } from './llm.js';
 import { ajuste, ahoraIso, crearIncidente, enviar, escalar, guardarEstado, historial, obtenerConversacion, registrarIA, tasaActual, formatear } from './base.js';
 import { cargarPedido, textoResumen, total, producto } from './pedido.js';
+import { enviarFotos, fotosEnviables, pideFoto, prometeFoto } from './fotos.js';
 import { buscarNegocio, horaLocal, textoLugar } from './lugares.js';
 
 const SCHEMA = () => esquemaDe('cliente');
@@ -82,7 +83,7 @@ async function herramienta(ctx, conv, cliente, t, vistos) {
   }
 }
 // Búsqueda de respaldo: cada palabra con sentido del mensaje por separado (la búsqueda exige todas las palabras juntas)
-const VACIAS = new Set('que qué tienen tienes tiene hay venden ofrecen como cómo cuanto cuánto estan están esta está para precio precios menu menú quiero dame mandame mándame favor oye hola buenas carta cual cuál cuales cuáles algo los las unos unas del por con más mas ahora todos todas'.split(' '));
+const VACIAS = new Set('que qué tienen tienes tiene hay venden ofrecen como cómo cuanto cuánto estan están esta está para precio precios menu menú quiero dame mandame mándame favor oye hola buenas carta cual cuál cuales cuáles algo los las unos unas del por con más mas ahora todos todas foto fotos imagen imagenes imágenes enseñame enséñame muestrame muéstrame enviame envíame pasame pásame puedes'.split(' '));
 async function busquedaDelSistema(ctx, texto, draft, vistos) {
   const palabras = [...new Set(String(texto).toLowerCase().normalize('NFC').match(/\p{L}{4,}/gu) ?? [])].filter((w) => !VACIAS.has(w)).slice(0, 4);
   const vistosIds = new Set(), salida = [];
@@ -109,7 +110,7 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
   const vistos = { items: new Set(conv.state?.vistos?.items ?? []), merchants: new Set(conv.state?.vistos?.merchants ?? []) };
   const resultados = [];
   let draft = await borrador(ctx, conv);
-  let r, salida, v, nota = null, reintento = false;
+  let r, salida, v, nota = null, reintento = false, fotos = [];
   const z = await zona(ctx);
   // Mensajes anteriores del cliente (sin el actual): una cita de ahí es real, no inventada
   const previos = (await historial(ctx, conv, 12)).filter((x) => x.autor === 'cliente').map((x) => x.texto);
@@ -178,6 +179,13 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
       nota = 'El sistema ya buscó en el catálogo por ti (resultados_herramientas). Responde con esos resultados: pon los ids en show_items; si no hay, dilo y ofrece lo que sí hay.';
       continue;
     }
+    // Dice que manda una foto que no existe o que la IA no ha visto: que lo corrija
+    fotos = await fotosEnviables(ctx, salida?.show_photos, vistos.items);
+    if (['apply', 'confirm'].includes(v.decision) && !fotos.length && !reintento && paso < 4 && (salida.show_photos?.length || prometeFoto(salida.reply))) {
+      reintento = true;
+      nota = 'No hay foto que enviar: show_photos solo admite ids de search_catalog con has_image true. Pon esos ids, o di con honestidad que no tienes foto de eso y describe el producto con los datos del catálogo.';
+      continue;
+    }
     if (v.decision === 'retry' && !reintento) { reintento = true; nota = 'Tu salida anterior fue rechazada: ' + v.motivos.join('; ') + '. Corrígela.'; continue; }
     break;
   }
@@ -213,7 +221,10 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
   const lugar = [...resultados].reverse().find((x) => x.tool === 'lookup_business' && x.result?.encontrado);
   salida._lugar = salida.show_place && lugar ? lugar.result.clave : null;
   if (PIDE_TASA.test(texto)) salida.show_rate = true;
-  return aplicarCliente(ctx, conv, cliente, salida, v);
+  if (!fotos.length && prometeFoto(salida.reply)) salida.reply = 'Ahora mismo no tengo foto de ese producto 🙏 ¿Te lo anoto o quieres ver otra cosa?';
+  const res = await aplicarCliente(ctx, conv, cliente, salida, v);
+  if (fotos.length) await enviarFotos(ctx, conv, fotos);
+  return res;
 }
 
 const sinTilde = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -251,7 +262,7 @@ async function verificar(ctx, salida, texto, draft, vistos, buscoCatalogo = fals
   const mids = [...vistos.merchants, ...(draft?.merchant_id ? [draft.merchant_id] : [])];
   const comercios = mids.length ? await ctx.db.select('merchants', { where: { id: ['in', mids] } }) : [];
   return verificarTurnoCliente(salida, SCHEMA(), {
-    texto, buscoCatalogo, textosPrevios: previos, ahora: new Date(ahoraIso(ctx)), precioViejoDias: Number(await ajuste(ctx, 'price_stale_days', 7)),
+    texto, buscoCatalogo, pideFoto: pideFoto(texto), textosPrevios: previos, ahora: new Date(ahoraIso(ctx)), precioViejoDias: Number(await ajuste(ctx, 'price_stale_days', 7)),
     categoria: salida?.order_fields?.category ?? draft?.category_id, merchantActual: draft?.merchant_id, envioMarcado: draft?.shipping_mode === 'intercity', lugaresFuera: (await zona(ctx))?.fuera ?? [],
     catalogo: new Map(items.map((i) => [i.id, i])), comercios: new Map(comercios.map((m) => [m.id, m])),
   });

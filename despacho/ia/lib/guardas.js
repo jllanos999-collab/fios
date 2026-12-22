@@ -59,6 +59,10 @@ export function verificarTurnoCliente(salida, schema, ctx) {
   if (salida.action !== 'tools' && salida.action !== 'escalate' && !ctx.buscoCatalogo && PIDE_MENU.test(ctx.texto ?? ''))
     r.subir('retry', 'debe_buscar: pide search_catalog o list_merchants antes de responder sobre el menú o los productos');
 
+  // Pide una foto: solo se sabe si hay (y qué muestra) buscando en el catálogo
+  if (salida.action !== 'tools' && salida.action !== 'escalate' && !ctx.buscoCatalogo && ctx.pideFoto)
+    r.subir('retry', 'debe_buscar: pide search_catalog para saber qué productos tienen foto (has_image)');
+
   // "por guagua", "por mensajería": es un envío fuera de la zona aunque la IA olvide marcarlo
   // (se corrige aquí mismo, sin reintentar: el modelo a veces lo olvida también en el 2.º intento)
   if (ENVIO_GUAGUA.test(ctx.texto ?? '') && ['build_order', 'modify_order', 'ready_for_summary', 'out_of_zone'].includes(salida.intent) &&
