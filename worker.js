@@ -148,7 +148,8 @@ async function analyze(req,env,cors){
 
 /* ===== Mercado (Twelve Data) para el trading de práctica =====
    La llave TWELVE_DATA_API_KEY vive SOLO aquí (Cloudflare → Settings → Variables and Secrets): nunca llega al teléfono.
-   GET /market/candles?s=EUR/USD&i=1min|5min|15min|1h|1day[&n=300][&start=unix]&fid=FND-XXXXXX → {bars:[{time,open,high,low,close}]}
+   GET /market/candles?s=EUR/USD&i=1min|5min|15min|1h|4h|1day[&n=300][&start=unix][&end=unix]&fid=FND-XXXXXX → {bars:[{time,open,high,low,close}]}
+     n hasta 5000 (1 crédito por consulta). Con end devuelve las velas anteriores a esa hora (historial antiguo).
    GET /market/price?s=EUR/USD&fid=FND-XXXXXX → {price,time}
    GET /market/quotes?s=KO,AAPL,EUR/USD&fid=FND-XXXXXX → {q:{KO:{price,pc,chg,t,sp:[…],vol,src}},pend:[…],bad:[…]}
      Lista de "Operar": 1 crédito por activo da precio, % del día y minigráfica. Máximo 5 créditos por minuto (deja 2 libres
@@ -156,7 +157,7 @@ async function analyze(req,env,cors){
    Plan gratis de Twelve Data: ~8 consultas por minuto y 800 al día. Por eso todo pasa por una caché en memoria
    y un freno de consultas por minuto: si se llega al límite, se devuelve el último dato guardado (stale:true). */
 const TD='https://api.twelvedata.com/',TD_SYMS={'EUR/USD':['EUR/USD'],'GBP/USD':['GBP/USD'],'AUD/USD':['AUD/USD'],'XAU/USD':['XAU/USD'],AAPL:['AAPL'],TSLA:['TSLA'],NVDA:['NVDA'],MSFT:['MSFT'],US500:['SPX','SPY'],US100:['QQQ'],'NZD/USD':['NZD/USD'],KO:['KO'],PEP:['PEP'],JNJ:['JNJ'],ABBV:['ABBV'],ABT:['ABT'],MO:['MO'],ADP:['ADP'],PG:['PG'],CL:['CL'],WMT:['WMT'],MCD:['MCD']};
-const TD_INT={'1min':30,'5min':60,'15min':120,'1h':300,'1day':1800},mcacheTD=new Map(),tdUse={m:0,n:0},tdAlias={},mhits=new Map();
+const TD_INT={'1min':30,'5min':60,'15min':120,'1h':300,'4h':900,'1day':1800},mcacheTD=new Map(),tdUse={m:0,n:0},tdAlias={},tdBig=[],mhits=new Map();
 function tdTime(s){s=String(s||'');const t=Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(s)?s+'T00:00:00Z':s.replace(' ','T')+'Z');return Number.isFinite(t)?Math.floor(t/1000):NaN}
 async function tdGet(env,path,params,cost){cost=cost||1;const m=Math.floor(Date.now()/6e4);if(tdUse.m!=m){tdUse.m=m;tdUse.n=0}if(tdUse.n+cost>7)return{busy:1};tdUse.n+=cost;
  const q=new URLSearchParams(Object.assign({},params,{apikey:String(env.TWELVE_DATA_API_KEY).trim()}));
@@ -190,14 +191,15 @@ async function market(req,env,u,cors){
  const kind=u.pathname.slice(8);let key,ttl,run;
  if(kind=='price'){key='p|'+sym;ttl=15;run=async()=>{const r=await tdTry(env,sym,'price',{});if(!r.j)return r;const p=+r.j.price;return Number.isFinite(p)?{v:{price:p,time:Math.floor(Date.now()/1000),src:r.used}}:{err:'upstream'}}}
  else if(kind=='candles'){const i=String(u.searchParams.get('i')||'1min');if(!TD_INT[i])return json({error:'interval'},400,cors);
-  const n=Math.max(10,Math.min(1000,parseInt(u.searchParams.get('n'))||300)),st=parseInt(u.searchParams.get('start'))||0;
-  key='c|'+sym+'|'+i+'|'+n+'|'+(st?Math.floor(st/60):0);ttl=st?60:TD_INT[i];
-  run=async()=>{const pr={interval:i,outputsize:n,timezone:'UTC',order:'asc'};if(st)pr.start_date=new Date(st*1000).toISOString().slice(0,19).replace('T',' ');
+  const n=Math.max(10,Math.min(5000,parseInt(u.searchParams.get('n'))||300)),st=parseInt(u.searchParams.get('start'))||0,en=parseInt(u.searchParams.get('end'))||0;
+  if(en&&!(en>9e8&&en<4e9))return json({error:'range'},400,cors);
+  key='c|'+sym+'|'+i+'|'+n+'|'+(st?Math.floor(st/60):0)+'|'+en;ttl=en?86400:st?60:TD_INT[i];/* lo antiguo ya no cambia */
+  run=async()=>{const pr={interval:i,outputsize:n,timezone:'UTC',order:'asc'};if(st)pr.start_date=new Date(st*1000).toISOString().slice(0,19).replace('T',' ');if(en)pr.end_date=new Date(en*1000).toISOString().slice(0,19).replace('T',' ');
    const r=await tdTry(env,sym,'time_series',pr);if(!r.j)return r;const bars=(r.j.values||[]).map(x=>({time:tdTime(x.datetime),open:+x.open,high:+x.high,low:+x.low,close:+x.close})).filter(b=>Number.isFinite(b.time)&&[b.open,b.high,b.low,b.close].every(Number.isFinite)).sort((a,b)=>a.time-b.time);
    return{v:{bars,src:r.used}}}}
  else return json({error:'not_found'},404,cors);
  const c=mcacheTD.get(key);if(c&&now-c.t<ttl*1000)return json(Object.assign({},c.v,{cached:true}),200,cors);
- const r=await run();if(r.v){mcacheTD.set(key,{t:now,v:r.v});if(mcacheTD.size>400)mcacheTD.delete(mcacheTD.keys().next().value);return json(r.v,200,cors)}
+ const r=await run();if(r.v){mcacheTD.set(key,{t:now,v:r.v});if((r.v.bars||[]).length>1000){tdBig.push(key);if(tdBig.length>15)mcacheTD.delete(tdBig.shift())}/* memoria */if(mcacheTD.size>400)mcacheTD.delete(mcacheTD.keys().next().value);return json(r.v,200,cors)}
  if(c)return json(Object.assign({},c.v,{stale:true}),200,cors);
  return json({error:r.busy?'busy':r.err||'upstream'},r.busy||r.err=='busy'?429:502,cors)}
 
