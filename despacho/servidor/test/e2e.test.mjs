@@ -12,6 +12,7 @@ import { crearAlertador } from '../src/alertas.js';
 import { barrido } from '../src/barrido.js';
 import { actualizarTasa, guardarPolitica } from '../src/tasa.js';
 import { aprobarFoto, crearFotosMemoria, guardarFoto, mirarPendientes, pideFoto, prometeFoto, quitarFoto } from '../src/fotos.js';
+import { agregarMenu, aprobarMenu, menusDe, prometeMenu, quitarMenu } from '../src/menus.js';
 
 const ANA = '18095550001', BETO = '18095550002';
 const NOMBRE = { [ANA]: 'Ana', [BETO]: 'Beto' };
@@ -804,5 +805,57 @@ t('31. fotos: la IA la mira antes; el bot solo envía las que entendió y nunca 
   for (const [x, si] of [['tienes foto?', 1], ['mándame la imagen del menú', 1], ['te mando la foto de la receta', 0], ['quiero un pollo', 0]]) assert.equal(pideFoto(x), !!si, x);
   for (const [x, si] of [['Te mando la foto del pollo', 1], ['De ese no tengo foto 🙏', 0], ['Si quieres te envío una foto', 0], ['Anotado', 0]]) assert.equal(prometeFoto(x), !!si, x);
   await quitarFoto(ctx, POLLO);
+  assert.equal(ctx.fotos.archivos.size, 0);
+});
+
+t('32. menús en foto: varios por comercio, el bot los envía y toma el pedido sin precio (se sabe en caja)', async () => {
+  const C = '18297770032', JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9]).toString('base64');
+  ctx.fotos = crearFotosMemoria('https://fotos.test/');
+  const menu = (o) => ({ is_menu: true, title: 'Pizzas', summary: 'Pizzas en varios tamaños', quality: 'good', other_business: false, inappropriate: false,
+    items: [{ section: 'Pizzas', name: 'Hawaiana', detail: 'mediana, familiar' }, { section: 'Pizzas', name: 'Cuatro quesos' }], ...o });
+  guion('menu', menu(), menu({ title: 'Bebidas', items: [{ section: 'Bebidas', name: 'Batida de lechosa' }] }), menu({ is_menu: false, items: [] }));
+  assert.equal((await agregarMenu(ctx, DON_BETO, JPG)).image_status, 'lista');
+  const m2 = await agregarMenu(ctx, DON_BETO, JPG);
+  assert.equal(m2.texto, 'Bebidas: Batida de lechosa');
+  const m3 = await agregarMenu(ctx, DON_BETO, JPG);
+  assert.equal(m3.image_status, 'revisar');
+
+  // Pide el menú: la IA olvida show_menu y el sistema lo manda igual (solo los 2 listos)
+  const buscar = (q) => cli({ action: 'tools', intent: 'browse', reply: '', tool_requests: [{ tool: 'search_catalog', query: q }] });
+  guion('cliente', buscar('Don Beto'), (u) => {
+    const r = u.resultados_herramientas[0].result;
+    assert.equal(r.menus.length, 2); assert.match(r.menus[0].dice, /Hawaiana \(mediana, familiar\)/);
+    return cli({ intent: 'browse', reply: 'Aquí tienes el menú 👇 ¿Qué te anoto?' });
+  });
+  await texto(C, 'Mándame el menú de Don Beto');
+  let ms = await bandeja(C);
+  assert.equal(ms.filter((m) => m.imagen).length, 2);
+  assert.match(ms.at(-1).texto, /Bebidas \(2 de 2\)/);
+
+  // Algo que no está en el menú se devuelve a la IA; lo que sí está se anota sin precio, junto a un producto con precio
+  const pide = (x) => cli({ intent: 'build_order', reply: 'Anotado',
+    cart_ops: [{ op: 'add', free_text: x, qty: 1, evidence: 'una hawaiana familiar' }, { op: 'add', catalog_item_id: POLLO, qty: 1, evidence: 'un pollo' }],
+    order_fields: { category: 'comida', merchant_id: DON_BETO, dropoff_reference: 'casa azul', payment_method: 'cash' } });
+  guion('cliente', buscar('tostones'), pide('Sushi'), (u) => { assert.match(u.nota_sistema, /no_esta_en_el_menu/); return pide('Pizza hawaiana familiar'); });
+  await texto(C, 'quiero una hawaiana familiar y un pollo, casa azul, en efectivo');
+  await bandeja(C);
+  await llega(C, { tipo: 'location', lat: 18.6140, lng: -68.7490 });
+  ms = await bandeja(C);
+  const o = await pedidoDe(C);
+  assert.equal(o.merchant_id, DON_BETO); assert.equal(o.kind, 'catalog');
+  assert.equal(o.product_amount_estimated_minor, null, 'el precio no lo pone la IA');
+  assert.equal(o.status, 'awaiting_customer_confirmation', textos(ms));
+  assert.match(textos(ms), /Pizza hawaiana familiar/); assert.match(textos(ms), /lo que salga en caja/);
+  await boton(C, 'ped:canc:' + o.id); await bandeja(C);
+
+  // Un comercio sin menú: no lo promete
+  const promete = cli({ intent: 'browse', reply: 'Aquí tienes el menú 👇' });
+  guion('cliente', buscar('zzzz'), promete, promete);
+  await texto('18297770033', 'mándame el menú de zzzz');
+  assert.match(textos(await bandeja('18297770033')), /no tengo el menú/);
+  assert.ok(!prometeMenu('No tengo el menú de ellos')); assert.ok(!prometeMenu('Si quieres te mando el menú'));
+
+  assert.equal((await aprobarMenu(ctx, m3.id, 'owner:x')).image_status, 'lista');
+  for (const m of await menusDe(ctx, DON_BETO)) await quitarMenu(ctx, m.id);
   assert.equal(ctx.fotos.archivos.size, 0);
 });

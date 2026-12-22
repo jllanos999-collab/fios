@@ -79,7 +79,7 @@ const ERRORES = {
   APPROVAL_ONLY_OWNER: 'Solo el dueño aprueba envíos.', APPROVAL_NOT_PENDING: 'Ese envío ya no espera aprobación.', APPROVAL_NEEDS_DESTINATION: 'Falta a dónde lleva el paquete el repartidor.',
   BAD_WA_ID: 'Ese número no es válido (ej. 18095551234).', WA_ID_IS_RIDER: 'Ese número es de un repartidor.', BAD_PARTNER: 'Falta el nombre del socio.',
   PHOTO_BAD_FORMAT: 'Ese archivo no es una foto JPG o PNG.', PHOTO_TOO_BIG: 'La foto pesa demasiado (máximo 3 MB).', PHOTO_STORAGE_FAILED: 'No se pudo guardar la foto. Prueba otra vez.',
-  PHOTO_NOT_REVIEWED: 'La IA todavía no ha visto esa foto.',
+  MENU_LIMIT: 'Máximo 6 fotos de menú por comercio. Quita una para agregar otra.', PHOTO_NOT_REVIEWED: 'La IA todavía no ha visto esa foto.',
   BAD_DATE: 'Fecha inválida.', BAD_RANGE: 'El período debe ser de 1 a 366 días.', SHIFT_NOT_CLOSING: 'El repartidor todavía no cerró su turno.',
 };
 
@@ -763,8 +763,8 @@ VISTAS.catalogo = async () => {
   const cs = await GET('/api/comercios');
   window.__comercios = cs;
   comercioSel ??= cs[0]?.id;
-  const items = comercioSel ? await GET('/api/catalogo?comercio=' + comercioSel) : [];
-  window.__items = items;
+  const [items, menus] = comercioSel ? await Promise.all([GET('/api/catalogo?comercio=' + comercioSel), GET(`/api/comercios/${comercioSel}/menus`)]) : [[], []];
+  window.__items = items; window.__menus = menus;
   const viejo = (t) => (Date.now() - new Date(t)) / 864e5 > 7;
   const sel = cs.find((c) => c.id === comercioSel);
   return h`${volver()}<div class="cabeza"><div><h1>Comercios y catálogo</h1><p class="sutil">La IA solo ofrece lo que está aquí. Un precio sin verificar en 7 días se anuncia como referencial.</p></div></div>
@@ -775,11 +775,44 @@ VISTAS.catalogo = async () => {
         <div class="s">${NOMBRE_RUBRO[c.category_id] ?? c.category_id}${c.phone ? ' · ' + c.phone : ''}</div></div>`)) : crudo('<p class="vacio">Sin comercios todavía</p>')}</div></section>
     <section class="tarjeta"><div class="cabeza"><div><h2>${sel?.name ?? 'Productos'}</h2>${sel ? crudo(h`<p class="sutil">${sel.address_text ?? ''}${sel.default_payer === 'owner' ? ' · le paga el dueño' : ' · le paga el repartidor'}</p>`) : ''}</div>
       ${sel ? crudo(h`<div class="fila"><button class="chico" data-acc="comercio" data-id="${sel.id}">Editar comercio</button><button class="chico primario" data-acc="item">+ Producto</button></div>`) : ''}</div>
+      ${sel ? crudo(h`<div class="menus"><div class="cabeza"><div><h3>Menú en fotos</h3><p class="sutil">El bot lo envía y toma pedidos de ahí. No hace falta poner precios.</p></div>
+        <label class="boton" id="menu-boton">+ Menú<input type="file" id="menu-archivos" accept="image/*" multiple></label></div>
+        <p class="nota" id="menu-estado" hidden></p>
+        ${menus.length ? crudo(h`<div class="tira">${menus.map((m) => crudo(h`<button type="button" data-acc="menu" data-id="${m.id}"><img src="${m.image_url}" alt="${m.title}" loading="lazy"><span>${m.title}</span>
+          ${m.image_status === 'lista' ? '' : crudo(h`<span class="chip aviso">${m.image_status === 'revisar' ? 'Revisar' : 'Sin leer aún'}</span>`)}</button>`))}</div>`) : ''}</div><h3>Productos con precio</h3>`) : ''}
       <div class="lista">${items.length ? items.map((i) => crudo(h`<div class="item toque" data-acc="item" data-id="${i.id}">
         <div class="t">${i.image_url ? crudo(h`<img class="mini" src="${i.image_url}" alt="" loading="lazy">`) : ''}${i.name} ${i.image_status && i.image_status !== 'lista' ? crudo(h`<span class="chip aviso">${ESTADO_FOTO[i.image_status][0]}</span>`) : ''}${crudo(i.is_available ? '' : '<span class="chip">No disponible</span>')}${crudo(viejo(i.last_verified_at) ? ' <span class="chip aviso">Referencial</span>' : '')}${i.requires_prescription ? crudo(' <span class="chip info">Receta</span>') : ''}</div>
         <div class="s">${i.description ?? ''}</div><div class="m">${dinero(i.price_minor, i.currency)}</div></div>`)) : crudo('<p class="vacio">Sin productos</p>')}</div></section>
     </div>`;
 };
+VISTAS.catalogo.despues = () => {
+  const entrada = $('#menu-archivos'); if (!entrada) return;
+  entrada.onchange = async () => {
+    const archivos = [...entrada.files], comercio = comercioSel, nota = $('#menu-estado');
+    if (!archivos.length) return;
+    entrada.disabled = true; nota.hidden = false;
+    let listos = 0, revisar = 0, luego = 0, error = '';
+    for (const [n, a] of archivos.entries()) {
+      nota.textContent = `La IA está leyendo el menú (${n + 1} de ${archivos.length})… No cierres la app.`;
+      let foto;
+      try { foto = await achicarFoto(a, 2000); } catch { error = `No se pudo abrir "${a.name}". Prueba con JPG o PNG.`; continue; }
+      try { const m = await POST(`/api/comercios/${comercio}/menus`, { base64: foto }); if (m.image_status === 'lista') listos++; else if (m.image_status === 'revisar') revisar++; else luego++; }
+      catch (e) { error = e.message; }
+    }
+    if (vistaActual === 'catalogo') await recargar();
+    avisar([error, listos && `${listos} ${listos === 1 ? 'menú listo' : 'menús listos'}`, revisar && `${revisar} por revisar (tócalo)`, luego && `${luego} se leerá en unos minutos`].filter(Boolean).join(' · '), !!error);
+  };
+};
+ACC.menu = ({ id }) => {
+  const m = window.__menus.find((x) => x.id === id), i = m.image_info ?? {};
+  dialogo(h`<h2>${m.title}</h2><img class="grande" src="${m.image_url}" alt="${m.title}">
+    <div><span class="chip ${ESTADO_FOTO[m.image_status][1]}">${ESTADO_FOTO[m.image_status][0]}</span></div>
+    ${(i.motivos ?? []).map((x) => crudo(h`<p class="nota">${x}</p>`))}
+    ${m.texto ? crudo(h`<details><summary>La IA leyó ${i.productos ?? ''} productos</summary><p class="sutil">${m.texto.split(' | ').map((s) => crudo(h`${s}<br>`))}</p></details>`) : i.descripcion ? crudo(h`<p class="sutil"><b>La IA ve:</b> ${i.descripcion}</p>`) : ''}
+    <div class="acciones"><button data-acc="menu-quitar" data-id="${m.id}">Quitar</button>${m.image_status === 'revisar' ? crudo(h`<button data-acc="menu-aprobar" data-id="${m.id}">Está bien, usarlo</button>`) : ''}<button class="primario" data-cerrar>Cerrar</button></div>`);
+};
+ACC['menu-quitar'] = async ({ id }) => { if (await intentar(() => POST(`/api/menus/${id}/quitar`), 'Menú quitado')) { $('#dialogo').close(); recargar(); } };
+ACC['menu-aprobar'] = async ({ id }) => { if (await intentar(() => POST(`/api/menus/${id}/aprobar`), 'Listo: el bot ya puede enviarlo')) { $('#dialogo').close(); recargar(); } };
 ACC['sel-comercio'] = ({ id }) => { comercioSel = id; recargar(); };
 ACC.comercio = ({ id }) => {
   const x = id ? window.__comercios.find((c) => c.id === id) : { category_id: 'comida', is_active: true, default_payer: 'rider' };
@@ -846,12 +879,12 @@ ACC.item = ({ id }) => {
     $('#foto-estado').innerHTML = '<p class="sutil">Toca Guardar para subirla.</p>';
   };
 };
-// La foto se achica en el teléfono (máx. 1280 px, JPG): sube rápido y WhatsApp la acepta. De paso pierde la ubicación GPS.
-async function achicarFoto(archivo) {
+// La foto se achica en el teléfono (máx. 1280 px, o 2000 si es un menú; JPG): sube rápido y WhatsApp la acepta. De paso pierde la ubicación GPS.
+async function achicarFoto(archivo, maximo = 1280) {
   const url = URL.createObjectURL(archivo);
   try {
     const img = new Image(); img.src = url; await img.decode();
-    const k = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
+    const k = Math.min(1, maximo / Math.max(img.naturalWidth, img.naturalHeight));
     const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
     const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
     return c.toDataURL('image/jpeg', 0.85).split(',')[1];

@@ -17,7 +17,7 @@ export async function claudeJSON({ cliente, sys, user, schema, adjuntos = [] }) 
   for (const conEsquema of schema ? [true, false] : [false]) {
     try {
       const pedido = {
-        model: MODELO_CLAUDE, max_tokens: 4000,
+        model: MODELO_CLAUDE, max_tokens: 8000,
         system: conEsquema ? sys : sys + '\n\nResponde SOLO con el objeto JSON, sin texto antes ni después.',
         messages: [{ role: 'user', content: contenido }],
         output_config: { effort: 'low', ...(conEsquema ? { format: jsonSchemaOutputFormat(schema) } : {}) },

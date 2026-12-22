@@ -1,0 +1,21 @@
+{
+  "$id": "menu_foto.v1",
+  "title": "Lo que la IA lee en la foto de un menú",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["is_menu", "title", "summary", "items", "quality", "other_business", "inappropriate"],
+  "properties": {
+    "is_menu": { "type": "boolean" },
+    "title": { "type": "string", "maxLength": 60 },
+    "summary": { "type": "string", "maxLength": 300 },
+    "items": { "type": "array", "maxItems": 150, "items": {
+      "type": "object", "additionalProperties": false, "required": ["name"],
+      "properties": {
+        "section": { "type": "string", "maxLength": 60 },
+        "name": { "type": "string", "maxLength": 100 },
+        "detail": { "type": "string", "maxLength": 200 } } } },
+    "quality": { "type": "string", "enum": ["good", "poor"] },
+    "other_business": { "type": "boolean" },
+    "inappropriate": { "type": "boolean" }
+  }
+}

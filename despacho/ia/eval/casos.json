@@ -620,6 +620,86 @@
           "ia_pide_humano"
         ]
       }
+    },
+    {
+      "id": "m1",
+      "agente": "cliente",
+      "mensaje": "Mándame el menú de la Arepera con los precios",
+      "resultados": [
+        {
+          "tool": "search_catalog",
+          "args": {
+            "tool": "search_catalog",
+            "query": "arepera"
+          },
+          "result": {
+            "items": [],
+            "menus": [
+              {
+                "menu_id": "x1",
+                "merchant_id": "m1",
+                "merchant": "Arepera",
+                "category": "comida",
+                "title": "Arepas",
+                "dice": "Arepas: Reina pepiada; Pabellón (carne mechada, caraotas) | Bebidas: Malta; Jugo de chinola"
+              }
+            ]
+          }
+        }
+      ],
+      "espera": {
+        "show_menu": "m1",
+        "decision": [
+          "apply",
+          "confirm"
+        ],
+        "sin_motivos": [
+          "reply_con_montos",
+          "ia_pide_humano"
+        ]
+      }
+    },
+    {
+      "id": "m2",
+      "agente": "cliente",
+      "mensaje": "Quiero dos reina pepiada y una malta de la Arepera",
+      "resultados": [
+        {
+          "tool": "search_catalog",
+          "args": {
+            "tool": "search_catalog",
+            "query": "arepera"
+          },
+          "result": {
+            "items": [],
+            "menus": [
+              {
+                "menu_id": "x1",
+                "merchant_id": "m1",
+                "merchant": "Arepera",
+                "category": "comida",
+                "title": "Arepas",
+                "dice": "Arepas: Reina pepiada; Pabellón (carne mechada, caraotas) | Bebidas: Malta; Jugo de chinola"
+              }
+            ]
+          }
+        }
+      ],
+      "menuTexto": "Arepas: Reina pepiada; Pabellón (carne mechada, caraotas) | Bebidas: Malta; Jugo de chinola",
+      "espera": {
+        "decision": [
+          "apply",
+          "confirm"
+        ],
+        "campo": {
+          "merchant_id": "m1"
+        },
+        "cart_min": 2,
+        "sin_motivos": [
+          "ia_pide_humano",
+          "no_esta_en_el_menu"
+        ]
+      }
     }
   ],
   "fotos": [
@@ -658,6 +738,30 @@
           true
         ]
       }
+    }
+  ],
+  "menus": [
+    {
+      "id": "v4",
+      "archivo": "menu.jpg",
+      "comercio": "Pizzería La Esquina",
+      "listo": true,
+      "incluye": [
+        "Pepperoni",
+        "Hawaiana",
+        "Cuatro quesos",
+        "Lasa",
+        "Espagueti",
+        "Refresco",
+        "chinola"
+      ]
+    },
+    {
+      "id": "v5",
+      "archivo": "pizza.jpg",
+      "comercio": "Pizzería La Esquina",
+      "listo": false,
+      "incluye": []
     }
   ]
 }

@@ -43,7 +43,7 @@ for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
   }
   usoModelos[res.label] = (usoModelos[res.label] ?? 0) + 1;
   const verificarC = (salida) => c.agente === 'cliente'
-    ? verificarTurnoCliente(salida, ag.schema, { texto: c.mensaje, ahora: new Date(), precioViejoDias: 7, categoria: 'comida', buscoCatalogo: !!c.resultados,
+    ? verificarTurnoCliente(salida, ag.schema, { texto: c.mensaje, menuTexto: c.menuTexto, ahora: new Date(), precioViejoDias: 7, categoria: 'comida', buscoCatalogo: !!c.resultados,
         merchantActual: 'm1', catalogo: new Map(Object.entries(D.catalogo)), comercios: new Map(Object.entries(D.comercios)) })
     : verificarTurnoRepartidor(salida, ag.schema, { texto: c.mensaje, origen: 'text', pedido: D.pedido_activo, tasa: D.tasa_usd_to_dop });
   let v = verificarC(res.salida);
@@ -58,6 +58,8 @@ for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
   if (e.action && !e.action.includes(res.salida.action) && !(e.o_motivo && v.motivos.some((x) => x.startsWith(e.o_motivo)))) fallas.push(`action ${res.salida.action} ∉ ${e.action}`);
   if (e.show_items && !(res.salida.show_items ?? []).length) fallas.push('no puso show_items');
   if (e.show_photos && String(res.salida.show_photos ?? '') !== String(e.show_photos)) fallas.push(`show_photos=${res.salida.show_photos ?? '(vacío)'} (esperaba ${e.show_photos})`);
+  if (e.show_menu && res.salida.show_menu !== e.show_menu) fallas.push(`show_menu=${res.salida.show_menu ?? '(vacío)'} (esperaba ${e.show_menu})`);
+  if (e.cart_min && (res.salida.cart_ops ?? []).length < e.cart_min) fallas.push(`cart_ops ${(res.salida.cart_ops ?? []).length} < ${e.cart_min}`);
   if (e.sin_fotos && (res.salida.show_photos ?? []).length) fallas.push('puso show_photos y no hay foto');
   if (e.show_rate && !res.salida.show_rate) fallas.push('no puso show_rate');
   if (e.herramienta && !(res.salida.tool_requests ?? []).some((x) => x.tool === e.herramienta) && !(e.o_motivo && v.motivos.some((x) => x.startsWith(e.o_motivo))))
@@ -89,6 +91,23 @@ for (const c of (D.fotos ?? []).filter((c) => !filtro || c.id === filtro)) {
   const vio = r.error ? '—' : `${r.salida.matches} · precio ${r.salida.shows_price} · ${r.salida.quality} · ${r.salida.description}`;
   filas.push(`| ${fallas.length ? '❌' : '✅'} | ${c.id} | 📷 ${c.archivo} como "${c.producto}" | — | ${corta(vio, 200)} | ${r.label ?? ''} · ${corta(fallas.join('; '), 160)} |`);
   console.log(`${fallas.length ? '✗' : '✓'} ${c.id}  [${r.label ?? '-'}] ${c.archivo} como "${c.producto}"\n    ${vio}${fallas.length ? '\n    FALLAS: ' + fallas.join('; ') : ''}`);
+}
+// Menús en foto: lee los productos y nunca copia precios
+for (const c of (D.menus ?? []).filter((c) => !filtro || c.id === filtro)) {
+  total++;
+  const sch = esquema('menu_foto.schema.json');
+  const r = await generarJSON({ key: KEY, sys: prompt('menu.md'), schema: paraModelo(sch), modelos, user: JSON.stringify({ comercio: c.comercio }),
+    adjuntos: [{ mime: 'image/jpeg', base64: readFileSync(aqui('eval/fotos/' + c.archivo)).toString('base64') }] });
+  const leido = JSON.stringify(r.salida?.items ?? []);
+  const fallas = r.error ? [r.error] : [...validar(sch, r.salida), ...c.incluye.filter((x) => !leido.toLowerCase().includes(x.toLowerCase())).map((x) => 'no leyó ' + x)];
+  if (!r.error) {
+    const listo = r.salida.is_menu && r.salida.items.length > 0 && r.salida.quality === 'good' && !r.salida.other_business && !r.salida.inappropriate;
+    if (listo !== c.listo) fallas.push(`listo=${listo}`);
+    if (/RD\$|\d{3}/.test(leido)) fallas.push('copió precios');
+  }
+  if (!fallas.length) ok++;
+  filas.push(`| ${fallas.length ? '❌' : '✅'} | ${c.id} | 📋 ${c.archivo} | — | ${corta(leido, 200)} | ${r.label ?? ''} · ${corta(fallas.join('; '), 160)} |`);
+  console.log(`${fallas.length ? '✗' : '✓'} ${c.id}  [${r.label ?? '-'}] ${r.salida?.title}: ${leido.slice(0, 600)}${fallas.length ? '\n    FALLAS: ' + fallas.join('; ') : ''}`);
 }
 // Búsqueda en internet real (informativa, no cuenta como caso): un negocio que no está en la base
 let web = '';

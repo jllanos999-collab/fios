@@ -47,6 +47,19 @@ export async function enviar(ctx, conv, salida, orderId = null) {
   });
 }
 
+// Varias imágenes seguidas con pocas llamadas externas: el canal se resuelve una vez y el registro se guarda junto.
+// Devuelve cuántas no se pudieron enviar.
+export async function enviarImagenes(ctx, conv, salidas) {
+  const canal = ctx.canal.canalDe ? await ctx.canal.canalDe(conv.wa_id) : ctx.canal;
+  const filas = [];
+  for (const s of salidas) {
+    try { await canal.enviar(conv.wa_id, s); filas.push({ conversation_id: conv.id, direction: 'out', type: 'image', body: s.texto ?? null, payload: s, order_id: null }); }
+    catch (e) { console.error('imagen', s.imagen?.url, e.message); }
+  }
+  if (filas.length) await ctx.db.insert('messages', filas);
+  return salidas.length - filas.length;
+}
+
 export async function enviarA(ctx, wa_id, salida, orderId = null) {
   return enviar(ctx, await obtenerConversacion(ctx, wa_id), salida, orderId);
 }

@@ -44,6 +44,14 @@ const ENVIO_GUAGUA = /\b(por|en) (la |una )?(guagua|mensajer[ií]a|caribe ?tours
 // ¿La cita está en algún mensaje anterior del cliente? (ctx.textosPrevios: los últimos mensajes del cliente, sin el actual)
 const enPrevios = (evidencia, ctx) => (ctx.textosPrevios ?? []).some((t) => anclada(evidencia, t));
 
+// ¿Lo pedido comparte alguna palabra con sentido con el menú? (singular/plural da igual)
+const GENERICAS = new Set('para con sin una uno unas unos por favor grande mediana mediano pequena pequeno personal familiar orden combo extra'.split(' '));
+const raices = (t) => limpio(t).split(' ').filter((w) => w.length > 2 && !GENERICAS.has(w)).map((w) => (w.length > 4 ? w.replace(/(es|s)$/, '') : w));
+export function enMenu(pedido, menu) {
+  const m = new Set(raices(menu)), p = raices(pedido);
+  return p.length ? p.some((w) => m.has(w)) : limpio(menu).includes(limpio(pedido));
+}
+
 const PREGUNTA_MONEDA = /(en )?qu[ée] moneda|pesos o (en )?d[oó]lares|d[oó]lares o (en )?pesos/i;
 const DOLAR = /d[oó]lar|us\$|usd|verdes?\b/i;
 
@@ -99,7 +107,11 @@ export function verificarTurnoCliente(salida, schema, ctx) {
       const dias = (ctx.ahora - new Date(it.last_verified_at)) / 864e5;
       if (dias > ctx.precioViejoDias) r.motivos.push('precio_referencial:' + op.catalog_item_id);
     } else if (op.free_text) {
-      if (!permiteTextoLibre) r.subir('retry', `free_text_en_${categoria}: si el negocio no está registrado es un mandado (category "mandados", el negocio en pickup_text); si está registrado, usa ids de search_catalog`);
+      // Comercio registrado con menú en foto: se puede pedir lo que el menú dice (sin precio: se sabe en caja)
+      if (!permiteTextoLibre && ctx.menuTexto) {
+        if (enMenu(op.free_text, ctx.menuTexto)) op._menu = true;
+        else r.subir('retry', `no_esta_en_el_menu: "${op.free_text}" no aparece en el menú de ese comercio; dilo y ofrece algo que sí esté`);
+      } else if (!permiteTextoLibre) r.subir('retry', `free_text_en_${categoria}: si el negocio no está registrado es un mandado (category "mandados", el negocio en pickup_text); si está registrado, usa ids de search_catalog`);
     } else if (op.op === 'add') r.subir('retry', 'add_sin_item');
   }
 

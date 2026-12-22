@@ -5,6 +5,7 @@ import { esquemaDe } from './llm.js';
 import { ajuste, ahoraIso, crearIncidente, enviar, escalar, guardarEstado, historial, obtenerConversacion, registrarIA, tasaActual, formatear } from './base.js';
 import { cargarPedido, textoResumen, total, producto } from './pedido.js';
 import { enviarFotos, fotosEnviables, pideFoto, prometeFoto } from './fotos.js';
+import { enviarMenus, menusEnviables, NOMBRA_MENU, prometeMenu } from './menus.js';
 import { buscarNegocio, horaLocal, textoLugar } from './lugares.js';
 
 const SCHEMA = () => esquemaDe('cliente');
@@ -55,8 +56,10 @@ async function herramienta(ctx, conv, cliente, t, vistos) {
       return r;
     }
     case 'search_catalog': case 'get_merchant': {
-      const r = await ctx.db.rpc('fn_search_catalog', { p_query: t.query ?? '', p_merchant: uuidONull(t.merchant_id), p_category: t.category ?? null });
+      const { items: r, menus } = await ctx.db.rpc('fn_search_all', { p_query: t.query ?? '', p_merchant: uuidONull(t.merchant_id), p_category: t.category ?? null });
+      menus.forEach((m) => vistos.merchants.add(m.merchant_id));
       r.forEach((i) => { vistos.items.add(i.id); vistos.merchants.add(i.merchant_id); });
+      if (menus.length) return { items: r, menus };
       if (!r.length && t.tool === 'search_catalog' && t.query) return { items: [], nota: SIN_RESULTADOS };
       return r;
     }
@@ -86,18 +89,19 @@ async function herramienta(ctx, conv, cliente, t, vistos) {
 const VACIAS = new Set('que qué tienen tienes tiene hay venden ofrecen como cómo cuanto cuánto estan están esta está para precio precios menu menú quiero dame mandame mándame favor oye hola buenas carta cual cuál cuales cuáles algo los las unos unas del por con más mas ahora todos todas foto fotos imagen imagenes imágenes enseñame enséñame muestrame muéstrame enviame envíame pasame pásame puedes'.split(' '));
 async function busquedaDelSistema(ctx, texto, draft, vistos) {
   const palabras = [...new Set(String(texto).toLowerCase().normalize('NFC').match(/\p{L}{4,}/gu) ?? [])].filter((w) => !VACIAS.has(w)).slice(0, 4);
-  const vistosIds = new Set(), salida = [];
+  const vistosIds = new Set(), salida = [], menus = new Map();
   for (const w of palabras.length ? palabras : ['']) {
-    const r = await ctx.db.rpc('fn_search_catalog', { p_query: w, p_merchant: draft?.merchant_id ?? null, p_category: null });
+    const { items: r, menus: mm } = await ctx.db.rpc('fn_search_all', { p_query: w, p_merchant: draft?.merchant_id ?? null, p_category: null });
+    mm.forEach((m) => { menus.set(m.menu_id, m); vistos.merchants.add(m.merchant_id); });
     for (const i of r) if (!vistosIds.has(i.id)) { vistosIds.add(i.id); salida.push(i); }
   }
-  if (!salida.length) {   // nada con esas palabras: lo que hay abierto, para ofrecer alternativas reales
+  if (!salida.length && !menus.size) {   // nada con esas palabras: lo que hay abierto, para ofrecer alternativas reales
     for (const m of (await ctx.db.rpc('fn_list_merchants', { p_category: null })).slice(0, 3)) {
       for (const i of await ctx.db.rpc('fn_search_catalog', { p_query: '', p_merchant: m.id, p_category: null })) if (!vistosIds.has(i.id)) { vistosIds.add(i.id); salida.push(i); }
     }
   }
   salida.slice(0, 10).forEach((i) => { vistos.items.add(i.id); vistos.merchants.add(i.merchant_id); });
-  return salida.slice(0, 10);
+  return menus.size ? { items: salida.slice(0, 10), menus: [...menus.values()].slice(0, 6) } : salida.slice(0, 10);
 }
 const SIN_RESULTADOS = 'Ningún comercio registrado tiene eso. No repitas la búsqueda. Si el cliente nombró un negocio, pide lookup_business con su nombre ' +
   '(una vez) y luego trátalo como mandado (category "mandados", el negocio en pickup_text, el producto en free_text).';
@@ -110,7 +114,7 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
   const vistos = { items: new Set(conv.state?.vistos?.items ?? []), merchants: new Set(conv.state?.vistos?.merchants ?? []) };
   const resultados = [];
   let draft = await borrador(ctx, conv);
-  let r, salida, v, nota = null, reintento = false, fotos = [];
+  let r, salida, v, nota = null, reintento = false, fotos = [], menus = [];
   const z = await zona(ctx);
   // Mensajes anteriores del cliente (sin el actual): una cita de ahí es real, no inventada
   const previos = (await historial(ctx, conv, 12)).filter((x) => x.autor === 'cliente').map((x) => x.texto);
@@ -181,7 +185,18 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
     }
     // Dice que manda una foto que no existe o que la IA no ha visto: que lo corrija
     fotos = await fotosEnviables(ctx, salida?.show_photos, vistos.items);
-    if (['apply', 'confirm'].includes(v.decision) && !fotos.length && !reintento && paso < 4 && (salida.show_photos?.length || prometeFoto(salida.reply))) {
+    // Pidió el menú y solo se encontró un comercio con menú en foto: va aunque la IA olvide marcarlo
+    const conMenu = [...new Set(resultados.flatMap((x) => x.result?.menus ?? []).map((m) => m.merchant_id))];
+    const hayItems = resultados.some((x) => (Array.isArray(x.result) ? x.result : x.result?.items ?? []).some((i) => i.merchant));
+    if (NOMBRA_MENU.test(texto) && ['browse', 'greeting', 'other'].includes(salida.intent) && !salida.cart_ops?.length && !uuidONull(salida.show_menu) && conMenu.length === 1) salida.show_menu = conMenu[0];
+    menus = await menusEnviables(ctx, uuidONull(salida.show_menu), vistos.merchants);
+    const faltaMenu = !menus.length && (salida.show_menu || (prometeMenu(salida.reply) && !salida.show_items?.length && !salida.show_place && !(PIDE_MENU.test(texto) && hayItems)));
+    if (['apply', 'confirm'].includes(v.decision) && !reintento && paso < 4 && faltaMenu) {
+      reintento = true;
+      nota = 'No hay menú en foto que enviar: show_menu solo admite el merchant_id de un comercio que venga en "menus" o con has_menu true. Usa show_items con productos del catálogo, o di con honestidad que no tienes ese menú.';
+      continue;
+    }
+    if (['apply', 'confirm'].includes(v.decision) && !fotos.length && !menus.length && !reintento && paso < 4 && (salida.show_photos?.length || prometeFoto(salida.reply))) {
       reintento = true;
       nota = 'No hay foto que enviar: show_photos solo admite ids de search_catalog con has_image true. Pon esos ids, o di con honestidad que no tienes foto de eso y describe el producto con los datos del catálogo.';
       continue;
@@ -212,7 +227,7 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
     }
   }
   if (!(salida.show_items?.length) && PIDE_MENU.test(texto)) {
-    const encontrados = resultados.filter((x) => ['search_catalog', 'get_merchant'].includes(x.tool)).flatMap((x) => (Array.isArray(x.result) ? x.result : []));
+    const encontrados = resultados.filter((x) => ['search_catalog', 'get_merchant'].includes(x.tool)).flatMap((x) => (Array.isArray(x.result) ? x.result : x.result?.items ?? []));
     salida.show_items = [...new Set(encontrados.map((i) => i.id))].slice(0, 10);
   }
   salida.show_items = (salida.show_items ?? []).filter((id) => vistos.items.has(id));
@@ -221,8 +236,13 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
   const lugar = [...resultados].reverse().find((x) => x.tool === 'lookup_business' && x.result?.encontrado);
   salida._lugar = salida.show_place && lugar ? lugar.result.clave : null;
   if (PIDE_TASA.test(texto)) salida.show_rate = true;
-  if (!fotos.length && prometeFoto(salida.reply)) salida.reply = 'Ahora mismo no tengo foto de ese producto 🙏 ¿Te lo anoto o quieres ver otra cosa?';
+  if (!menus.length && !salida.show_items.length && !salida._lugar && prometeMenu(salida.reply)) salida.reply = 'De ese negocio no tengo el menú 🙏 Dime qué quieres y te lo buscamos.';
+  else if (!fotos.length && !menus.length && prometeFoto(salida.reply)) salida.reply = 'Ahora mismo no tengo foto de ese producto 🙏 ¿Te lo anoto o quieres ver otra cosa?';
   const res = await aplicarCliente(ctx, conv, cliente, salida, v);
+  if (menus.length) {
+    const [c] = await ctx.db.select('merchants', { where: { id: menus[0].merchant_id }, limit: 1 });
+    await enviarMenus(ctx, conv, menus, c?.name ?? 'Menú');
+  }
   if (fotos.length) await enviarFotos(ctx, conv, fotos);
   return res;
 }
@@ -261,8 +281,12 @@ async function verificar(ctx, salida, texto, draft, vistos, buscoCatalogo = fals
   const items = ids.length ? await ctx.db.select('catalog_items', { where: { id: ['in', ids] } }) : [];
   const mids = [...vistos.merchants, ...(draft?.merchant_id ? [draft.merchant_id] : [])];
   const comercios = mids.length ? await ctx.db.select('merchants', { where: { id: ['in', mids] } }) : [];
+  // Lo pedido en texto a un comercio registrado: ¿está en su menú en foto?
+  const mio = uuidONull(salida?.order_fields?.merchant_id) ?? draft?.merchant_id;
+  const menuTexto = mio && (salida?.cart_ops ?? []).some((o) => o.free_text && !o.catalog_item_id)
+    ? (await menusEnviables(ctx, mio, new Set(mids))).map((m) => m.texto).join(' | ') : '';
   return verificarTurnoCliente(salida, SCHEMA(), {
-    texto, buscoCatalogo, pideFoto: pideFoto(texto), textosPrevios: previos, ahora: new Date(ahoraIso(ctx)), precioViejoDias: Number(await ajuste(ctx, 'price_stale_days', 7)),
+    menuTexto, texto, buscoCatalogo, pideFoto: pideFoto(texto), textosPrevios: previos, ahora: new Date(ahoraIso(ctx)), precioViejoDias: Number(await ajuste(ctx, 'price_stale_days', 7)),
     categoria: salida?.order_fields?.category ?? draft?.category_id, merchantActual: draft?.merchant_id, envioMarcado: draft?.shipping_mode === 'intercity', lugaresFuera: (await zona(ctx))?.fuera ?? [],
     catalogo: new Map(items.map((i) => [i.id, i])), comercios: new Map(comercios.map((m) => [m.id, m])),
   });
@@ -330,7 +354,7 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
       const cant = Math.max(1, Number(op.qty ?? 1));
       if (existente) { await ctx.db.update('order_items', { id: existente.id }, { qty: op.op === 'set_qty' ? cant : Number(existente.qty) + cant }); continue; }
       if (op.op !== 'add' && op.op !== 'set_qty') continue;
-      if (op.free_text && !op.catalog_item_id && !['farmacia', 'supermercado', 'mandados', 'paqueteria'].includes(d.category_id)) continue;
+      if (op.free_text && !op.catalog_item_id && !op._menu && !['farmacia', 'supermercado', 'mandados', 'paqueteria'].includes(d.category_id)) continue;
       const ci = op.catalog_item_id ? porId.get(op.catalog_item_id) : null;
       if (op.catalog_item_id && (!ci || !ci.is_available)) continue;      // las guardas ya escalaron lo inventado
       await ctx.db.insert('order_items', { order_id: d.id, catalog_item_id: ci?.id ?? null, description: ci?.name ?? op.free_text,
@@ -386,6 +410,9 @@ async function recalcularEstimado(ctx, orderId) {
   const conPrecio = items.filter((i) => i.unit_price_minor != null);
   if (conPrecio.length && conPrecio.length === items.length && o.kind === 'catalog') {
     await ctx.db.update('orders', { id: orderId }, { product_amount_estimated_minor: conPrecio.reduce((s, i) => s + Number(i.line_total_minor), 0) });
+  } else if (conPrecio.length && o.kind === 'catalog' && Number(o.product_amount_estimated_minor) === conPrecio.reduce((s, i) => s + Number(i.line_total_minor), 0)) {
+    // Se agregó algo sin precio (del menú en foto): la suma anterior ya no es el total, se sabe en caja
+    await ctx.db.update('orders', { id: orderId }, { product_amount_estimated_minor: null });
   }
 }
 
@@ -550,7 +577,9 @@ export async function ubicacionCliente(ctx, conv, lat, lng, { silencioso = false
     if (conv.state?.pide_ref !== d.id) await guardarEstado(ctx, conv, { pide_ref: d.id });
     return enviarSi({ texto: '📍 Recibido. ¿Alguna referencia para encontrarte? (color de la casa, frente a qué queda…)' }, d.id);
   }
-  return enviarSi({ texto: '📍 Ubicación actualizada ✅' }, d.id);
+  if (silencioso) return null;
+  // Con el pin puede quedar completo: va el resumen (o lo que todavía falte), nunca un "recibido" que deja el pedido parado
+  return intentarResumen(ctx, conv, await cargarPedido(ctx, d.id));
 }
 
 // Textos del cliente de los últimos minutos que todavía no armaron un pedido (sin saludos ni el pin mismo)

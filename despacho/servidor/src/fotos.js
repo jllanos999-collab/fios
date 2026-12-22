@@ -1,8 +1,9 @@
 // Fotos del catálogo: guardar, que la IA las mire ANTES de usarlas, y enviarlas al cliente.
 // ctx.fotos = almacén { subir(ruta, bytes, mime), leer(ruta) → bytes, borrar(ruta), url(ruta) }
 import { validar } from '../../ia/lib/esquema.js';
+import { leerMenusPendientes } from './menus.js';
 import { esquemaDe } from './llm.js';
-import { ajuste, ahoraIso, enviar, formatear, registrarIA } from './base.js';
+import { ajuste, ahoraIso, enviar, enviarImagenes, formatear, registrarIA } from './base.js';
 
 const BUCKET = 'catalogo';
 const MAX_BYTES = 3 * 1024 * 1024;       // el panel ya las achica; WhatsApp acepta hasta 5 MB
@@ -33,12 +34,12 @@ export function crearFotosMemoria(prefijo = '/fotos/') {
 }
 
 // El tipo sale del contenido, no de lo que diga el navegador
-const tipoReal = (b) => (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? 'image/jpeg'
+export const tipoReal = (b) => (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? 'image/jpeg'
   : b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 ? 'image/png' : null);
 function deBase64(s) {
   try { return Uint8Array.from(atob(String(s ?? '')), (c) => c.charCodeAt(0)); } catch { throw new Error('PHOTO_BAD_FORMAT'); }
 }
-function aBase64(bytes) {
+export function aBase64(bytes) {
   let s = '';
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(s);
@@ -53,11 +54,15 @@ async function itemDe(ctx, id) {
 const SIN_FOTO = { image_path: null, image_status: null, image_info: null, image_checked_at: null };
 export const conUrl = (ctx, i) => ({ ...i, image_url: i.image_path ? ctx.fotos.url(i.image_path) : null });
 
-export async function guardarFoto(ctx, id, base64) {
+export function leerImagen(base64) {
   if (String(base64 ?? '').length > MAX_BYTES * 1.4) throw new Error('PHOTO_TOO_BIG');
   const bytes = deBase64(base64), mime = tipoReal(bytes);
   if (!mime) throw new Error('PHOTO_BAD_FORMAT');
   if (bytes.length > MAX_BYTES) throw new Error('PHOTO_TOO_BIG');
+  return { bytes, mime };
+}
+export async function guardarFoto(ctx, id, base64) {
+  const { bytes, mime } = leerImagen(base64);
   const antes = await itemDe(ctx, id);
   const ruta = `${antes.merchant_id}/${id}-${crypto.randomUUID().slice(0, 8)}.${mime === 'image/png' ? 'png' : 'jpg'}`;
   await ctx.fotos.subir(ruta, bytes, mime);
@@ -106,7 +111,7 @@ export async function mirarPendientes(ctx) {
   if (!ctx.fotos) return 0;
   const limite = new Date(Date.parse(ahoraIso(ctx)) - REINTENTO_MS).toISOString();
   const [i] = await ctx.db.select('catalog_items', { where: { image_status: 'pendiente', image_checked_at: ['lt', limite] }, order: 'image_checked_at.asc', limit: 1 });
-  if (!i) return 0;
+  if (!i) return leerMenusPendientes(ctx, limite);
   // Se marca antes de mirar: si falla, le toca a otra y esta espera su turno
   await ctx.db.update('catalog_items', { id: i.id }, { image_checked_at: ahoraIso(ctx) });
   await mirarFoto(ctx, i);
@@ -129,12 +134,10 @@ export async function fotosEnviables(ctx, ids, vistos) {
 }
 export async function enviarFotos(ctx, conv, items) {
   const dias = Number(await ajuste(ctx, 'price_stale_days', 7));
-  let fallo = false;
-  for (const i of items) {
+  const fallo = await enviarImagenes(ctx, conv, items.map((i) => {
     const viejo = Date.parse(ahoraIso(ctx)) - Date.parse(i.last_verified_at) > dias * 864e5;
     const pie = `*${i.name}* — ${formatear(Number(i.price_minor), i.currency)}${viejo ? ' (precio de referencia)' : ''}`;
-    try { await enviar(ctx, conv, { imagen: { url: ctx.fotos.url(i.image_path), item_id: i.id }, texto: pie }); }
-    catch (e) { fallo = true; console.error('foto', i.id, e.message); }
-  }
+    return { imagen: { url: ctx.fotos.url(i.image_path), item_id: i.id }, texto: pie };
+  }));
   if (fallo) await enviar(ctx, conv, { texto: 'No pude mandarte la foto ahora mismo 🙏 Si quieres, seguimos con tu pedido.' });
 }

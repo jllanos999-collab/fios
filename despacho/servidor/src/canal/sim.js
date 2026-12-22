@@ -17,7 +17,7 @@ export function crearCanalMixto(db, wa) {
     return c?.state?.canal === 'sim' ? sim : wa;
   };
   return {
-    nombre: 'mixto', descargarMedia: wa.descargarMedia,
+    nombre: 'mixto', canalDe: cual, descargarMedia: wa.descargarMedia,
     async enviar(wa_id, salida) { return (await cual(wa_id)).enviar(wa_id, salida); },
     async enviarPlantilla(wa_id, p) { return (await cual(wa_id)).enviarPlantilla(wa_id, p); },
   };

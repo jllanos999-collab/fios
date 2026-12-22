@@ -108,6 +108,11 @@
       },
       "description": "ids de productos con has_image true cuya foto envía el sistema después de reply, con su nombre y precio"
     },
+    "show_menu": {
+      "type": "string",
+      "maxLength": 40,
+      "description": "merchant_id de un comercio con menú en foto (viene en menus o con has_menu true): el sistema envía todas las fotos de su menú después de reply"
+    },
     "show_rate": {
       "type": "boolean",
       "description": "true si el cliente pregunta a cómo reciben el dólar: el sistema agrega la tasa del día"
@@ -143,7 +148,7 @@
           "free_text": {
             "type": "string",
             "maxLength": 160,
-            "description": "Solo para súper/farmacia/mandados sin ítem de catálogo"
+            "description": "Para súper/farmacia/mandados sin ítem de catálogo, o un producto que está en el menú en foto (menus[].dice) del comercio"
           },
           "qty": {
             "type": "number",

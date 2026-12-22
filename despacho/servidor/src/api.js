@@ -8,6 +8,7 @@ import { iniciarDespacho } from './despacho.js';
 import { enviarResumenAprobado } from './cliente.js';
 import { cerrarAtencion, encargados, reconocerAtencion } from './alertas.js';
 import { aprobarFoto, conUrl, guardarFoto, mirarFoto, quitarFoto } from './fotos.js';
+import { agregarMenu, aprobarMenu, menuConUrl, menusDe, quitarMenu } from './menus.js';
 import { actualizarTasa, guardarPolitica, politicaTasa } from './tasa.js';
 
 const json = (data, status = 200, cors = {}) => new Response(JSON.stringify(data), {
@@ -244,6 +245,11 @@ async function ruta(ctx, admin, metodo, p, q, b) {
       return { asiento: await db.rpc('fn_record_merchant_payment', { p_merchant: uuid(id), p_order: b.pedido_id ? uuid(b.pedido_id) : null,
         p_payer: 'owner', p_rider: null, p_method: b.metodo === 'cash' ? 'cash' : 'transfer', p_currency: MONEDA(b.moneda),
         p_amount: entero(b.monto_minor, 'monto'), p_reference: b.referencia ?? null, p_actor: quien(admin) }) };
+    // Menús en foto del comercio (varios)
+    case 'GET api/comercios/:id/menus': return (await menusDe(ctx, uuid(id))).map((m) => menuConUrl(ctx, m));
+    case 'POST api/comercios/:id/menus': return menuConUrl(ctx, await agregarMenu(ctx, uuid(id), b.base64));
+    case 'POST api/menus/:id/quitar': return quitarMenu(ctx, uuid(id));
+    case 'POST api/menus/:id/aprobar': return menuConUrl(ctx, await aprobarMenu(ctx, uuid(id), quien(admin)));
     case 'GET api/catalogo':
       return (await db.select('catalog_items', { where: q.get('comercio') ? { merchant_id: uuid(q.get('comercio')) } : {}, order: 'name.asc', limit: 500,
         columns: 'id,merchant_id,sku,name,description,price_minor,currency,is_available,requires_prescription,tags,last_verified_at,image_path,image_status,image_info' })).map((i) => conUrl(ctx, i));
