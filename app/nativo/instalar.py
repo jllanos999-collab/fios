@@ -11,7 +11,7 @@ with open(M + '/res/drawable/ic_stat_fios.xml', 'w') as o:
             '    <path android:fillColor="#FFFFFFFF" android:pathData="M12,22a2,2 0,0 0,2 -2h-4a2,2 0,0 0,2 2zM18,16v-5c0,-3.1 -1.6,-5.6 -4.5,-6.3V4a1.5,1.5 0,0 0,-3 0v0.7C7.6,5.4 6,7.9 6,11v5l-2,2v1h16v-1z"/>\n</vector>\n')
 f = M + '/AndroidManifest.xml'
 t = open(f, encoding='utf8').read()
-for p in ('POST_NOTIFICATIONS', 'RECEIVE_BOOT_COMPLETED'):
+for p in ('POST_NOTIFICATIONS', 'RECEIVE_BOOT_COMPLETED', 'ACCESS_NETWORK_STATE'):
     if 'android.permission.' + p not in t:
         t = t.replace('<application', '<uses-permission android:name="android.permission.' + p + '" />\n    <application', 1)
 if '.AlarmJob' not in t:

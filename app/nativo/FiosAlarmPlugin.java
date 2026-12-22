@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.os.Build;
+import android.util.Log;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -40,8 +41,9 @@ public class FiosAlarmPlugin extends Plugin {
         try {
             AlarmStore.sync(getContext(), call.getArray("al", new JSArray()), call.getString("url", ""), call.getString("fid", ""), call.getString("title", "Fi.OS"));
             call.resolve();
-        } catch (JSONException e) {
-            call.reject("lista");
+        } catch (JSONException | RuntimeException e) { /* un fallo aquí nunca debe cerrar la app */
+            Log.w("FiosAlarm", "sync: " + e);
+            call.reject("alarmas");
         }
     }
 
