@@ -62,7 +62,7 @@ const MDS={
    const pg=Math.ceil(n/1000),end=o.end||(pg>1?Math.floor(Date.now()/1000):0),one=async(e,l)=>{let err;for(let k=0;k<this.BN_REST.length;k++){const host=this.BN_REST[(this.bnR+k)%this.BN_REST.length];
     try{const r=await fetch(host+'/api/v3/klines?symbol='+s+'&interval='+iv[3]+'&limit='+l+(o.start?'&startTime='+o.start*1000:'')+(e?'&endTime='+e*1000:''),{cache:'no-store'});
      if(!r.ok)throw new Error('http '+r.status);const j=await r.json();this.bnR=(this.bnR+k)%this.BN_REST.length;
-     return j.map(x=>({time:Math.floor(x[0]/1000),open:+x[1],high:+x[2],low:+x[3],close:+x[4]}))}catch(x){err=x}}throw err||new Error('bn')};
+     return j.map(x=>({time:Math.floor(x[0]/1000),open:+x[1],high:+x[2],low:+x[3],close:+x[4],volume:+x[5]||0}))}catch(x){err=x}}throw err||new Error('bn')};
    const P=await Promise.all(Array.from({length:pg},(_,k)=>one(end?end-k*1000*iv[2]:0,Math.min(1000,n-k*1000))));
    return P.reverse().flat().sort((x,y)=>x.time-y.time).filter((x,k,z)=>!k||x.time>z[k-1].time)}
   if(!AI_PROXY)throw new Error('no_proxy');
@@ -93,7 +93,7 @@ const MDS={
   ws.onopen=()=>{this.retry=0;syms.forEach(s=>this.setSt(s,'live'))};
   ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}const d=m&&m.data;if(d&&d.e=='24hrMiniTicker'){this.setQ(d.s,{p:+d.c,chg:(+d.c/+d.o-1)*100,vol:+d.q,t:Math.floor((d.E||Date.now())/1000)});return}if(!d||d.e!='kline'||!d.k)return;
    const k=d.k,lbl=(TINT.find(x=>x[3]==k.i)||[])[0];if(!lbl)return;
-   this.onBar(d.s,lbl,{time:Math.floor(k.t/1000),open:+k.o,high:+k.h,low:+k.l,close:+k.c},Math.floor((d.E||Date.now())/1000))};
+   this.onBar(d.s,lbl,{time:Math.floor(k.t/1000),open:+k.o,high:+k.h,low:+k.l,close:+k.c,volume:+k.v||0},Math.floor((d.E||Date.now())/1000))};
   ws.onerror=()=>{};
   ws.onclose=()=>{if(this.ws!==ws)return;this.ws=null;this.wsKey='';syms.forEach(s=>this.setSt(s,'off'));this.bnW++;this.reconnect()}},
  reconnect(){if(!this.active)return;clearTimeout(this.rt);const d=Math.min(30000,1000*Math.pow(2,this.retry++));this.rt=setTimeout(()=>this.connectBn(),d)},
@@ -121,7 +121,7 @@ const MDS={
    /* arma las velas en curso de 1 m y del intervalo de la gráfica a partir del precio */
    const lbls=['1m'];if(this.want.chart&&this.want.chart.s==s&&this.want.chart.i!='1m')lbls.push(this.want.chart.i);
    lbls.slice().reverse().forEach(lbl=>{const sec=TIV(lbl)[2],arr=this.bars[s+'|'+lbl],l=arr&&arr[arr.length-1],bt=l&&t>=l.time?l.time+Math.floor((t-l.time)/sec)*sec:Math.floor(t/sec)*sec;/* respeta el inicio de vela de la fuente (ej. acciones: 14:30) */
-    const b=l&&l.time==bt?{time:bt,open:l.open,high:Math.max(l.high,p),low:Math.min(l.low,p),close:p}:{time:bt,open:l&&l.time<bt?l.close:p,high:Math.max(p,l&&l.time<bt?l.close:p),low:Math.min(p,l&&l.time<bt?l.close:p),close:p};
+    const b=l&&l.time==bt?{time:bt,open:l.open,high:Math.max(l.high,p),low:Math.min(l.low,p),close:p,volume:l.volume||0}:{time:bt,open:l&&l.time<bt?l.close:p,high:Math.max(p,l&&l.time<bt?l.close:p),low:Math.min(p,l&&l.time<bt?l.close:p),close:p};
     if(lbl=='1m'&&!arr){const pc=(this.last[s]||{}).price;this.last[s]={price:p,time:t};this.emit({k:'tick',s,price:p,lo:Math.min(p,Number.isFinite(pc)?pc:p),hi:Math.max(p,Number.isFinite(pc)?pc:p),t});return}
     this.onBar(s,lbl,b,t)})}catch(e){this.setSt(s,'err')}}};
 
@@ -241,12 +241,12 @@ const TC={f:null,ready:false,t:0,
     ['sl','tp'].forEach((k,n)=>{const p=+TK[k],dn=(k=='sl')==lg,l={id:'d:'+k,price:p||ref,color:k=='sl'?R:G,style:'dashed',tag:k.toUpperCase(),txt:p&&z.q?tSg(tNet(TK.side,z.q,ref,p)):'',col:n+1,drag:1,ghost:!p,fit:1};if(dn)l.max=ref-mm;else l.min=ref+mm;O.push(l)})}}
   this.send({cmd:'lines',lines:O})},
  soon(){if(this.t)return;this.t=setTimeout(()=>{this.t=0;if(V=='trade')this.lines()},300)},
- full(){const a=TSY(TSEL);if(!a)return;this.send({cmd:'init',dc:a.dc,daily:TIL=='1D',type:ptS().ct||'candle'});this.send({cmd:'setData',bars:MDS.bars[TSEL+'|'+TIL]||[],empty:L('Cargando datos…','Loading data…')});this.lines();this.status()},
+ full(){const a=TSY(TSEL);if(!a)return;this.send({cmd:'init',dc:a.dc,daily:TIL=='1D',type:ptS().ct||'candle'});this.send({cmd:'setData',bars:MDS.bars[TSEL+'|'+TIL]||[],empty:L('Cargando datos…','Loading data…')});this.send({cmd:'inds',cfg:tInd()});this.send({cmd:'dopt',en:S.lang=='en',mag:ptS().dm,lock:ptS().dl});this.send({cmd:'drawings',sym:TSEL,list:(ptS().dr||{})[TSEL]||[]});if(TTL)this.send({cmd:'tool',tool:TTL});this.lines();this.status()},
  status(){const a=TSY(TSEL);this.send({cmd:'status',text:a?TIL+' · '+tStatusTxt((MDS.st[TSEL]||{}).k,a):''})}};
 function tStatusTxt(k,a){if(k!='nokey'&&a&&!mktOpen(a,Date.now()))return L('mercado cerrado','market closed');return{live:L('en vivo','live'),poll:L('cada 20 s','every 20 s'),wait:L('conectando…','connecting…'),off:L('reconectando…','reconnecting…'),nokey:L('sin conexión a Twelve Data','Twelve Data not connected'),busy:L('límite de consultas, reintentando','rate limit, retrying'),err:L('sin datos, reintentando','no data, retrying')}[k]||L('cargando…','loading…')}
 window.addEventListener('message',e=>{const f=document.getElementById('tcf');if(!f||e.source!==f.contentWindow||e.origin!==location.origin)return;const d=e.data;if(!d||d.fios!=='tc')return;
  if(d.ev=='ready'){TC.f=f;TC.ready=true;TC.full();return}
- if(d.ev=='more')return tMore();
+ if(d.ev=='more')return tMore();if(tDrEv(d))return;
  const id=String(d.id||'').split(':'),x=id[0]=='d'?null:ptS().o.find(z=>z.id==+id[0]),k=id[1];
  if(d.ev=='drag'&&Number.isFinite(d.price))tDrag(x,k=='e'?'px':k,d.price,d.end);
  else if(d.ev=='dragCancel'){tInfo('');if(x)TED=null;tPaint()}
@@ -276,7 +276,7 @@ function tMore(){const s=TSEL,i=TIL,a=TSY(s);if(TLOAD!=s+'|'+i||!MDS.hasOld(s,i)
 let TRG=0;const TRNG=[[1,'5m'],[7,'1h'],[30,'4h'],[90,'4h'],[182,'1D'],[365,'1D'],[730,'1D'],[1461,'1D']];
 function tRange(d,i){document.querySelectorAll('.sh').forEach(z=>z.remove());const from=Math.floor(Date.now()/1000)-d*86400;if(TIL==i&&(MDS.bars[TSEL+'|'+i]||[]).length){TC.send({cmd:'range',from});return}TRG=from;tTf(i);TRG=from}
 function tRngs(){const n=[L('1 día','1 day'),L('1 semana','1 week'),L('1 mes','1 month'),L('3 meses','3 months'),L('6 meses','6 months'),L('1 año','1 year'),L('2 años','2 years'),L('4 años','4 years')];
- sheetHtml(L('Rango de fechas','Date range'),'<div class="g2" style="margin-top:12px">'+TRNG.map((r,k)=>'<button class="btn s" style="margin:0" onclick="tRange('+r[0]+',\''+r[1]+'\')">'+n[k]+'</button>').join('')+'</div><button class="btn" onclick="document.querySelectorAll(\'.sh\').forEach(z=>z.remove());TC.send({cmd:\'auto\'})">'+L('Vista automática','Automatic view')+'</button><p class="mu sm" style="margin-top:12px">'+L('También puedes deslizar la gráfica hacia la derecha: el historial antiguo se carga solo. Llega a 4 años en 1h, 4h y 1D; en temporalidades más cortas, hasta 40,000 velas.','You can also drag the chart to the right: older history loads by itself. It reaches 4 years on 1h, 4h and 1D; on shorter timeframes, up to 40,000 candles.')+'</p>')}
+ sheetHtml(L('Temporalidad y rango','Timeframe and range'),'<div class="tfg">'+TINT.map(x=>'<button class="'+(TIL==x[0]?'on':'')+'" onclick="document.querySelectorAll(\'.sh\').forEach(z=>z.remove());tTf(\''+x[0]+'\')">'+x[0]+'</button>').join('')+'</div><h2>'+L('Rango de fechas','Date range')+'</h2><div class="g2">'+TRNG.map((r,k)=>'<button class="btn s" style="margin:0" onclick="tRange('+r[0]+',\''+r[1]+'\')">'+n[k]+'</button>').join('')+'</div><button class="btn" onclick="document.querySelectorAll(\'.sh\').forEach(z=>z.remove());TC.send({cmd:\'auto\'})">'+L('Vista automática','Automatic view')+'</button><p class="mu sm" style="margin-top:12px">'+L('También puedes deslizar la gráfica hacia la derecha: el historial antiguo se carga solo. Llega a 4 años en 1h, 4h y 1D; en temporalidades más cortas, hasta 40,000 velas.','You can also drag the chart to the right: older history loads by itself. It reaches 4 years on 1h, 4h and 1D; on shorter timeframes, up to 40,000 candles.')+'</p>')}
 let TLOAD='',TUNSUB=null;
 /* Se llama después de cada render(): arranca/para los datos en vivo según la pantalla */
 function tradeAfter(){if((V!='trade'&&V!='inv')||document.hidden){if(MDS.active)MDS.stop();if(V!='trade'){TC.ready=false;TC.f=null}TLOAD='';tradeAfter.ct=0;return}
@@ -313,7 +313,7 @@ function tSet(k,v){TK[k]=v;tCalc();TC.soon()}
 function tOpen(side){if(!side){TKO=0;tPaint();return}
  const p=ptPx(TSEL);if(!Number.isFinite(p))return toast(L('Aún no hay precio para este activo.','No price for this asset yet.'));
  const pt=ptS();if(pt.o1&&pt.oa>0&&!TKO){const amt=Math.min(pt.oa,tMaxA()),r=run('pt',{s:TSEL,side,ty:'mkt',a:amt});toast(r.ok?ptSideN({side})+' '+TSY(TSEL).lb+' · '+m(amt):r.msg);if(r.ok)TFO=pt.n;render();return}
- if(TROT){TROT=0}TKO=1;TED=null;if(TK.side!=side){TK.side=side;TK.sl='';TK.tp=''}if(TK.ty!='mkt')tDefPx();tPaint();TC.lines()}
+ if(TROT){TROT=0}TKO=1;TED=null;if(TTL)tTool('');TC.send({cmd:'desel'});if(TK.side!=side){TK.side=side;TK.sl='';TK.tp=''}if(TK.ty!='mkt')tDefPx();tPaint();TC.lines()}
 /* Precio inicial de una orden pendiente: a 0.5% del precio, del lado correcto */
 function tDefPx(){const a=TSY(TSEL),p=ptPx(TSEL),low=(TK.ty=='lmt')==(TK.side=='buy');TK.px=Number.isFinite(p)?tFix(a,p*(low?.995:1.005)):''}
 function tTy(t){if(TK.ty==t)return;TK.ty=t;TK.sl='';TK.tp='';if(t!='mkt')tDefPx();tPaint()}
@@ -340,8 +340,36 @@ function tEdit(id){const x=ptS().o.find(z=>z.id==id);if(!x)return;const a=TSY(x.
  sheetHtml(L('SL y TP · #','SL and TP · #')+id,'<p class="mu sm" style="margin:4px 0 10px">'+ptSideN(x)+' '+a.lb+' · '+(x.st=='open'?L('entrada ','entry ')+fmtP(x.s,x.ep):ptTyN(x)+' '+fmtP(x.s,x.px))+L(' · precio actual ',' · current price ')+fmtP(x.s,ptPx(x.s))+'</p><label>Stop Loss</label><input id="te-sl" type="number" inputmode="decimal" step="any" value="'+(x.sl||'')+'" placeholder="'+L('Vacío = sin Stop Loss','Empty = no Stop Loss')+'"><label>Take Profit</label><input id="te-tp" type="number" inputmode="decimal" step="any" value="'+(x.tp||'')+'" placeholder="'+L('Vacío = sin Take Profit','Empty = no Take Profit')+'"><button class="btn" onclick="tEditSave('+id+')">'+L('Guardar','Save')+'</button>')}
 function tEditSave(id){const x=ptS().o.find(z=>z.id==id);if(!x)return;const sl=+(($('#te-sl')||{}).value)||0,tp=+(($('#te-tp')||{}).value)||0,b=tBad(x,sl,tp);if(b)return toast(b);
  x.sl=sl;x.tp=tp;TED=null;save();document.querySelectorAll('.sh').forEach(z=>z.remove());render();toast(L('SL y TP actualizados','SL and TP updated'))}
+/* ----- Herramientas de dibujo e indicadores ----- */
+let TTL='',TDS=null,TUND=0;/* herramienta activa, dibujo elegido y cuántos pasos se pueden deshacer */
+const TCOL=['#5a95ff','#2ecc71','#ff5a6e','#ffb020','#c56bff','#ffffff'];
+function tInd(){const pt=ptS(),d={sma:{on:0,n:20},ema:{on:0,n:50},rsi:{on:0,n:14},vol:{on:0}};if(!pt.ind)pt.ind=d;Object.keys(d).forEach(k=>{if(!pt.ind[k])pt.ind[k]=d[k]});return pt.ind}
+function tDrEv(d){if(d.ev=='draw'){if(TSY(d.sym)&&Array.isArray(d.list)){const pt=ptS();pt.dr=pt.dr||{};if(d.list.length)pt.dr[d.sym]=d.list.slice(0,40);else delete pt.dr[d.sym];save()}TUND=+d.undo||0;tTools();return 1}
+ if(d.ev=='undo'){TUND=+d.n||0;tTools();return 1}
+ if(d.ev=='toolDone'){TTL='';clearTimeout(TIT);tInfo('');tTools();return 1}
+ if(d.ev=='sel'){TDS=d.d||null;tTools();return 1}
+ if(d.ev=='askText'){tText();return 1}
+ if(d.ev=='full'){TTL='';TC.send({cmd:'tool',tool:''});tTools();toast(L('Máximo 40 dibujos por activo.','Maximum 40 drawings per asset.'));return 1}return 0}
+const tTL=()=>[['','cur',L('Cursor','Cursor')],['tl','tln',L('Línea de tendencia','Trend line')],['hl','hln',L('Línea horizontal','Horizontal line')],['vl','vln',L('Línea vertical','Vertical line')],['re','rct',L('Rectángulo','Rectangle')],['fi','fib','Fibonacci'],['tx','txt',L('Texto','Text')],['me','rul',L('Regla de medición','Measuring ruler')]];
+function tTool(k){const pt=ptS();if(k&&pt.dl)return toast(L('Los dibujos están bloqueados. Toca el candado.','Drawings are locked. Tap the padlock.'));TTL=TTL==k?'':k;TC.send({cmd:'tool',tool:TTL});tTools();
+ if(TTL)tInfoFor(tTL().find(x=>x[0]==TTL)[2]+': '+({tl:1,re:1,fi:1,me:1}[TTL]?L('arrastra de un punto a otro, o toca dos puntos.','drag from one point to another, or tap two points.'):L('toca la gráfica.','tap the chart.')))}
+let TIT=0;function tInfoFor(t){clearTimeout(TIT);tInfo(t);TIT=setTimeout(()=>tInfo(''),3200)}
+function tDOpt(k){const pt=ptS();pt[k]=pt[k]?0:1;save();if(k=='dl'&&pt.dl&&TTL){TTL='';TC.send({cmd:'tool',tool:''})}TC.send({cmd:'dopt',en:S.lang=='en',mag:pt.dm,lock:pt.dl});tTools();toast(k=='dm'?(pt.dm?L('Imán activado: se pega a los precios de la vela','Magnet on: snaps to candle prices'):L('Imán desactivado','Magnet off')):(pt.dl?L('Dibujos bloqueados','Drawings locked'):L('Dibujos desbloqueados','Drawings unlocked')))}
+function tDel(){if(TDS)return TC.send({cmd:'del'});const n=((ptS().dr||{})[TSEL]||[]).length;if(!n)return toast(L('No hay dibujos que borrar.','No drawings to delete.'));if(ptS().dl)return toast(L('Los dibujos están bloqueados. Toca el candado.','Drawings are locked. Tap the padlock.'));if(confirm(L('¿Borrar los dibujos de ','Delete the drawings on ')+TSY(TSEL).lb+' ('+n+')?'))TC.send({cmd:'clear'})}
+function tText(){sheetHtml(L('Texto en la gráfica','Text on the chart'),'<input id="tdx" maxlength="60" value="'+escH((TDS||{}).x||'')+'" onfocus="this.select()"><button class="btn" onclick="tTextOk()">'+L('Guardar','Save')+'</button>');const e=document.getElementById('tdx');if(e)e.focus()}
+function tTextOk(){const v=(document.getElementById('tdx')||{}).value||'';document.querySelectorAll('.sh').forEach(z=>z.remove());TC.send({cmd:'edit',x:v})}
+function tSide(){const pt=ptS();pt.ds=pt.ds?0:1;save();if(!pt.ds&&TTL){TTL='';TC.send({cmd:'tool',tool:''})}tPaint()}
+/* Barra lateral y opciones del dibujo elegido */
+function tTools(){const e=document.getElementById('tf-s'),b=document.getElementById('tf-d'),pt=ptS();if(!e||!b)return;const on=pt.ds&&!TKO;e.style.display=on?'':'none';
+ const t=(o,i,l,f,x)=>'<button class="'+(o?'on':'')+'" '+(x||'')+' aria-label="'+l+'" aria-pressed="'+!!o+'" onclick="'+f+'">{i:'+i+'}</button>',y=e.scrollTop;
+ if(on){e.innerHTML=tr(tTL().map(x=>t(TTL==x[0],x[1],x[2],"tTool('"+x[0]+"')")).join('')+'<hr>'+t(pt.dm,'mag',L('Imán','Magnet'),"tDOpt('dm')")+t(pt.dl,'lock',L('Bloquear','Lock'),"tDOpt('dl')")+t(0,'und',L('Deshacer','Undo'),"TC.send({cmd:'undo'})",TUND?'':'disabled')+t(0,'bin',L('Borrar','Delete'),'tDel()'));e.scrollTop=y}
+ b.style.display=TDS&&!TKO?'flex':'none';if(TDS&&!TKO)b.innerHTML=tr((TDS.k=='me'?'':TCOL.map(c=>'<button class="tc'+(c==TDS.c?' on':'')+'" aria-label="'+L('Color','Color')+' '+c+'" onclick="TC.send({cmd:\'edit\',c:\''+c+'\'})"><i style="background:'+c+'"></i></button>').join(''))+(TDS.k=='tx'?t(0,'txt',L('Cambiar texto','Change text'),'tText()'):'')+t(0,'bin',L('Borrar','Delete'),'tDel()')+'<button aria-label="'+L('Listo','Done')+'" onclick="TC.send({cmd:\'desel\'})">✓</button>')}
+function tInds(){const I=tInd(),r=(k,n,d)=>'<div class="card"><div class="row"><span><b>'+n+'</b><br><span class="mu sm">'+d+'</span></span><button class="tsw '+(I[k].on?'on':'')+'" role="switch" aria-checked="'+!!I[k].on+'" aria-label="'+n+'" onclick="tIndT(\''+k+'\')"><i></i></button></div>'+(I[k].on&&k!='vol'?'<label class="row" style="margin-top:8px">'+L('Periodo (velas)','Period (candles)')+'<input type="number" inputmode="numeric" min="2" max="400" value="'+I[k].n+'" style="width:96px;text-align:center" onchange="tIndN(\''+k+'\',this.value)"></label>':'')+'</div>';
+ sheetHtml(L('Indicadores','Indicators'),r('sma',L('Media móvil (MA)','Moving average (MA)'),L('Precio promedio de las últimas velas','Average price of the latest candles'))+r('ema','EMA',L('Media que da más peso a lo reciente','Average that gives more weight to recent prices'))+r('rsi','RSI',L('Fuerza del movimiento: sobre 70 alto, bajo 30 bajo','Strength of the move: above 70 high, below 30 low'))+r('vol',L('Volumen','Volume'),TSY(TSEL).cat=='fx'||TSY(TSEL).cat=='cm'?L('Este mercado no publica volumen','This market publishes no volume'):L('Cuánto se negoció en cada vela','How much was traded in each candle')))}
+function tIndT(k){const I=tInd();I[k].on=I[k].on?0:1;save();TC.send({cmd:'inds',cfg:I});tInds()}
+function tIndN(k,v){const I=tInd();I[k].n=Math.max(2,Math.min(400,parseInt(v)||I[k].n));save();TC.send({cmd:'inds',cfg:I});tInds()}
 /* ----- Barra superior ----- */
-function tPick(s){if(!TSY(s))return;document.querySelectorAll('.sh').forEach(z=>z.remove());if(s!=TSEL){TSEL=s;TCAT=TSY(s).cat;TK.px='';TK.sl='';TK.tp='';TK.l='';TK.rk=0;TK.ty='mkt';TKO=0;TED=null}render()}
+function tPick(s){if(!TSY(s))return;document.querySelectorAll('.sh').forEach(z=>z.remove());if(s!=TSEL){TSEL=s;TCAT=TSY(s).cat;TK.px='';TK.sl='';TK.tp='';TK.l='';TK.rk=0;TK.ty='mkt';TKO=0;TED=null;TTL='';TDS=null}render()}
 function tTf(i){TRG=0;TIL=i;ptS().tf=i;render()}
 function tType(){const pt=ptS();pt.ct=TCT[(TCT.indexOf(pt.ct||'candle')+1)%TCT.length];save();TC.send({cmd:'type',type:pt.ct});tPaint();toast({candle:L('Velas','Candles'),bar:L('Barras','Bars'),line:L('Línea','Line'),area:L('Área','Area')}[pt.ct])}
 function tRot(){TROT=TROT?0:1;if(TROT)TKO=0;tPaint()}
@@ -350,16 +378,16 @@ function tSyms(){sheetHtml(L('Elegir activo','Choose asset'),'<input type="searc
 function tMenu(){const pt=ptS();sheetHtml(L('Opciones','Options'),'<div class="card"><div class="row"><b>'+L('Modo "Un toque"','"One tap" mode')+'</b><button class="tsw '+(pt.o1?'on':'')+'" role="switch" aria-checked="'+!!pt.o1+'" aria-label="'+L('Modo Un toque','One tap mode')+'" onclick="tOne()"><i></i></button></div><p class="mu sm" style="margin-top:8px">'+L('Al tocar Compra o Venta se abre la operación al instante, sin confirmación ni código y sin Stop Loss, con el último monto que usaste','Tapping Buy or Sell opens the position instantly, without confirmation, code or Stop Loss, using your last amount')+(pt.oa?' ('+m(pt.oa)+')':'')+'.</p></div><button class="btn s" onclick="document.querySelectorAll(\'.sh\').forEach(z=>z.remove());IT=\'cta\';go(\'inv\')">'+L('Ver mis órdenes','See my orders')+'</button>'+(BET.ok?'<button class="btn s" onclick="document.querySelectorAll(\'.sh\').forEach(z=>z.remove());bugSheet()">'+L('Reportar un problema','Report a problem')+'</button>':'')+'<p class="mu sm" style="margin-top:12px">'+L('Práctica con dinero simulado y precios reales (cripto: Binance; lo demás: Twelve Data). Las órdenes se revisan mientras estás en Inversiones y se ponen al día al volver. Comisión simulada 0.1% al abrir y al cerrar. No es asesoría financiera. Gráficas: TradingView Lightweight Charts.','Practice with simulated money and real prices (crypto: Binance; the rest: Twelve Data). Orders are checked while you are in Investments and catch up when you come back. Simulated 0.1% fee on open and close. Not financial advice. Charts: TradingView Lightweight Charts.')+'</p>')}
 function tOne(){const pt=ptS();if(!pt.o1&&!confirm(L('Con "Un toque", un toque accidental abre una operación. ¿Activarlo?','With "One tap", an accidental tap opens a position. Turn it on?')))return;pt.o1=pt.o1?0:1;save();tMenu();tPaint()}
 /* Botón atrás del teléfono: primero cierra el ticket o la vista horizontal */
-function tBack(){if(TED){tEdNo();return true}if(TKO){tOpen(0);return true}if(TROT){tRot();return true}return false}
+function tBack(){if(TTL){tTool('');return true}if(TDS){TC.send({cmd:'desel'});return true}if(TED){tEdNo();return true}if(TKO){tOpen(0);return true}if(TROT){tRot();return true}return false}
 /* ----- Dibujo ----- */
-function tradeScr(){const pt=ptS();if(TINT.some(x=>x[0]==pt.tf))TIL=pt.tf;TKO=0;TED=null;TROT=0;setTimeout(tPaint,0);
- return '<div class="tf" id="tf"><div id="tf-h"></div><div class="tf-c"><iframe id="tcf" src="chart.html?v=3" title="'+L('Gráfica de precios','Price chart')+'"></iframe><div id="tinfo"></div></div><div id="tf-b"></div></div>'}
+function tradeScr(){const pt=ptS();if(TINT.some(x=>x[0]==pt.tf))TIL=pt.tf;TKO=0;TED=null;TROT=0;TTL='';TDS=null;TUND=0;setTimeout(tPaint,0);
+ return '<div class="tf" id="tf"><div id="tf-h"></div><div class="tf-m"><div class="tf-t" id="tf-s"></div><div class="tf-c"><iframe id="tcf" src="chart.html?v=4" title="'+L('Gráfica de precios','Price chart')+'"></iframe><div id="tinfo"></div><div class="tf-d" id="tf-d"></div></div></div><div id="tf-b"></div></div>'}
 /* Redibuja barra y panel sin tocar la gráfica (así no se recarga ni pierde el zoom) */
 function tPaint(){const R=document.getElementById('tf'),H=document.getElementById('tf-h'),B=document.getElementById('tf-b');if(!R||!H||!B)return;const a=TSY(TSEL),pt=ptS();
  R.className='tf'+(TROT&&innerHeight>innerWidth?' rot':'')+(TKO?' tk':'');
  H.innerHTML=tr('<div class="tf-1"><button class="tf-i" aria-label="'+L('Volver','Back')+'" onclick="goBack()">{i:back}</button><button class="tf-s" onclick="tSyms()">'+iGl(a.s)+'<span><b>'+a.lb+' ▾</b><span class="mu sm" id="tst"></span></span></button><button class="tf-e" onclick="tMenu()"><span class="mu sm">'+L('Práctica','Practice')+(pt.o1?' ⚡':'')+'</span><b id="teq"></b></button></div>'+
-  '<div class="tf-2"><div class="tf-p">'+TINT.map(x=>'<button class="'+(TIL==x[0]?'on':'')+'" onclick="tTf(\''+x[0]+'\')">'+x[0]+'</button>').join('')+'</div><button class="tf-i" aria-label="'+L('Tipo de gráfica','Chart type')+'" onclick="tType()">{i:'+({line:'trend',area:'trend',bar:'bars'}[pt.ct]||'candle')+'}</button><button class="tf-i" style="font-size:12px" onclick="tRngs()">'+L('Rango','Range')+'</button><button class="tf-i" aria-label="'+L('Girar pantalla','Rotate screen')+'" onclick="tRot()">{i:rot}</button><button class="tf-i" aria-label="'+L('Opciones','Options')+'" onclick="tMenu()">{i:gear}</button></div>');
- const y=(B.querySelector('.tkt')||{}).scrollTop||0;B.innerHTML=tr(TED?tEdBar():TKO?tTicket(a):tBtns(a));const t=B.querySelector('.tkt');if(t)t.scrollTop=y;tLive();TC.lines()}
+  '<div class="tf-2"><button class="tf-tf" aria-label="'+L('Temporalidad y rango','Timeframe and range')+'" onclick="tRngs()">'+TIL+' ▾</button><button class="tf-i" aria-label="'+L('Tipo de gráfica','Chart type')+'" onclick="tType()">{i:'+({line:'trend',area:'trend',bar:'bars'}[pt.ct]||'candle')+'}</button><button class="tf-i" aria-label="'+L('Indicadores','Indicators')+'" onclick="tInds()">{i:fx}</button><button class="tf-i'+(pt.ds?' on':'')+'" aria-label="'+L('Herramientas de dibujo','Drawing tools')+'" onclick="tSide()">{i:pen}</button><button class="tf-i" aria-label="'+L('Girar pantalla','Rotate screen')+'" onclick="tRot()">{i:rot}</button><button class="tf-i" aria-label="'+L('Opciones','Options')+'" onclick="tMenu()">{i:gear}</button></div>');
+ const y=(B.querySelector('.tkt')||{}).scrollTop||0;B.innerHTML=tr(TED?tEdBar():TKO?tTicket(a):tBtns(a));const t=B.querySelector('.tkt');if(t)t.scrollTop=y;tTools();tLive();TC.lines()}
 function tBtns(){const it=ptS().o.filter(x=>x.s==TSEL),n=it.filter(x=>x.st=='open').length,p=it.length-n,nk=(MDS.st[TSEL]||{}).k=='nokey';
  return(nk?'<div class="sm" style="padding:0 0 8px">{i:warn} '+L('Este activo tendrá precio cuando se conecte Twelve Data.','This asset will have a price once Twelve Data is connected.')+'</div>':'')+(it.length?'<div class="row sm" style="padding:0 2px 8px"><span class="mu">'+[n?n+' '+L(n>1?'abiertas':'abierta','open'):'',p?p+' '+L(p>1?'pendientes':'pendiente','pending'):''].filter(Boolean).join(' · ')+'</span>'+(n?'<b id="tflt"></b>':'')+'</div>':'')+
  '<div class="tf-g"><button class="v" onclick="tOpen(\'sell\')">'+L('Venta','Sell')+'<b id="tps">—</b></button><button class="c" onclick="tOpen(\'buy\')">'+L('Compra','Buy')+'<b id="tpb">—</b></button></div>'}

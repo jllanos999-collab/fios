@@ -1,6 +1,6 @@
 Novedades de esta versión:
-- Gráfica a pantalla completa, también en horizontal, con velas, barras, línea o área y nuevo intervalo de 4 horas.
-- Historial de hasta 4 años: desliza la gráfica hacia atrás o elige un rango (de 1 día a 4 años).
-- Mueve el Stop Loss y el Take Profit con el dedo desde la gráfica y mira cuánto ganarías o perderías.
-- Ticket de orden nuevo: por monto o lotes, basado en riesgo y con atajos de riesgo/beneficio.
-- Las órdenes Límite y Stop también se mueven con el dedo.
+- Dibuja en la gráfica: línea de tendencia, horizontal, vertical, rectángulo, Fibonacci, texto y regla de medición.
+- Los dibujos se mueven con el dedo, cambian de color y quedan guardados en cada activo.
+- Imán, bloqueo, deshacer y borrar.
+- Indicadores: media móvil, EMA, RSI y volumen, con el periodo que prefieras.
+- Más espacio en la barra: la temporalidad y el rango ahora están en un solo botón.
