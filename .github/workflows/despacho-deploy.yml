@@ -55,6 +55,11 @@ jobs:
         run: npm ci --omit=dev
       - name: Regenerar prompts empaquetados
         run: node dev/generar-prompts.mjs
+      - name: Comprobar el almacén de fotos (sube, lee y borra una imagen de prueba)
+        env:
+          KEY: ${{ secrets.DESPACHO_SUPABASE_SERVICE_KEY }}
+          SB_URL: ${{ vars.DESPACHO_SUPABASE_URL || 'https://etjlxjtifsghdfhxznii.supabase.co' }}
+        run: node dev/probar-fotos.mjs
       - name: Publicar Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
