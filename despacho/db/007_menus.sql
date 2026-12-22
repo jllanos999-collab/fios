@@ -46,3 +46,4 @@ returns jsonb language sql stable set search_path = public, pg_temp as $$
 $$;
 revoke all on function fn_search_all(text, uuid, text) from public, anon, authenticated;
 grant execute on function fn_search_all(text, uuid, text) to service_role;
+grant all on merchant_menus to service_role;   -- el Worker entra con este rol

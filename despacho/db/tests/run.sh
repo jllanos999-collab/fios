@@ -13,6 +13,7 @@ $P -d despacho_test -f ../003_endurecer.sql && $P -d despacho_test -f ../003_end
 $P -d despacho_test -f ../004_zona_socios.sql && $P -d despacho_test -f ../004_zona_socios.sql && echo "zona y socios re-ejecutable: OK"
 $P -d despacho_test -f ../006_fotos.sql && $P -d despacho_test -f ../006_fotos.sql && echo "fotos re-ejecutable: OK"
 $P -d despacho_test -f ../007_menus.sql && $P -d despacho_test -f ../007_menus.sql && echo "menús re-ejecutable: OK"
+$P -d despacho_test -f 05_permisos.sql && echo "permisos del Worker: OK"
 $P -d despacho_test -f 10_flujo_completo.sql
 PSQL="psql -U ${PGUSER:-postgres} -d despacho_test" ./race.sh
 $P -d despacho_test -f 20_post_carrera.sql
