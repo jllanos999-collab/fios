@@ -35,6 +35,14 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      # Librerías de Android guardadas entre compilaciones: el servidor de Maven a veces limita las descargas (error 429)
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('app/package.json') }}-${{ github.run_id }}
+          restore-keys: gradle-
       # Siempre la misma firma: así Android instala cada APK nueva encima de la anterior,
       # sin desinstalar y sin borrar los datos. Ver .github/scripts/firma-apk.sh
       - name: Firma fija de la APK
@@ -129,7 +137,14 @@ jobs:
         working-directory: app/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          # Solo se reintenta si el servidor de librerías está saturado; un error de código falla a la primera
+          set -o pipefail
+          for n in 1 2 3 4; do
+            if ./gradlew assembleDebug 2>&1 | tee /tmp/gradle.log; then break; fi
+            if [ $n = 4 ] || ! grep -qE 'status code (429|5[0-9][0-9])' /tmp/gradle.log; then exit 1; fi
+            echo "Servidor de librerías saturado: reintento $n en $((n*60)) s"; sleep $((n*60))
+          done
+          set +o pipefail
           cp app/build/outputs/apk/debug/app-debug.apk ../../FiOS-demo.apk
           BT="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
           CERT="$("${BT}apksigner" verify --print-certs ../../FiOS-demo.apk | grep -m1 'certificate SHA-256 digest' | awk '{print $NF}')"
