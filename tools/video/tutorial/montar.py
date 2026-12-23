@@ -192,6 +192,8 @@ def audio():
 def video():
     fr = os.path.join(OUT, 'frames'); final = os.path.join(OUT, f'FiOS-{VIDEO}-Fia3D.mp4')
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-framerate', str(TL['fps']), '-i', os.path.join(fr, '%05d.jpg'), '-i', os.path.join(OUT, 'audio.wav'),
+                    # los JPG usan la matriz de color antigua (bt601): se pasa a bt709, la que esperan los teléfonos en HD
+                    '-vf', 'scale=in_color_matrix=bt601:out_color_matrix=bt709:in_range=pc:out_range=tv,format=yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
                     '-c:v', 'libx264', '-preset', 'slow', '-crf', '19', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-shortest', '-movflags', '+faststart', final], check=True)
     print('VIDEO', final)
     cd = os.path.join(OUT, 'clips'); os.makedirs(cd, exist_ok=True)
