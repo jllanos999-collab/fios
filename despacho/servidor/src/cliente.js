@@ -300,8 +300,10 @@ function resumenParaIA(d) {
 }
 
 // ---------------------------------------------------------------- aplicar al borrador
+const PROMETE_RESUMEN = /(te|le) (preparo|mando|env[ií]o|dejo|paso|hago|armo)[^.!?\n]{0,25}resumen/iu;
 export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegida = null) {
   let d = await borrador(ctx, conv);
+  let reabierto = false;
   const faltabaAntes = d ? faltantes(d).length : null;
   const f = salida.order_fields ?? {};
   const ops = salida.cart_ops ?? [];
@@ -344,6 +346,7 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
   if (d) {
     if (d.status === 'awaiting_customer_confirmation' && (ops.length || Object.keys(f).length)) {
       await ctx.db.rpc('fn_transition_order', { p_order: d.id, p_to: 'draft', p_actor: 'ai', p_actor_id: null, p_reason: 'cliente cambia' });
+      reabierto = true;
     }
     for (const op of ops) {
       if (op._repetida) continue;   // ya se aplicó cuando el cliente lo dijo
@@ -397,6 +400,9 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
   // Con este mensaje se completó lo que faltaba (aunque la IA no lo diga): va el resumen para confirmar
   if (d && d.status === 'draft' && faltabaAntes > 0 && !faltantes(d).length && ['build_order', 'modify_order', 'other'].includes(salida.intent) &&
       !/\?/.test(textoCliente)) return intentarResumen(ctx, conv, d, salida.reply);
+  // Cambió algo después del resumen, o la IA dijo que lo preparaba: el resumen sale en este mismo turno
+  if (d && d.status === 'draft' && d.shipping_mode !== 'intercity' && !/\?/.test(salida.reply ?? '') && !/\?/.test(textoCliente) &&
+      ((reabierto && !faltantes(d).length) || PROMETE_RESUMEN.test(salida.reply ?? ''))) return intentarResumen(ctx, conv, d, salida.reply);
   if (d && !d.dropoff_reference && /referencia/i.test(salida.reply ?? '') && conv.state?.pide_ref !== d.id) await guardarEstado(ctx, conv, { pide_ref: d.id });
   const tasa = salida.show_rate ? await tasaActual(ctx) : null;
   const lineaTasa = tasa ? `\n\n💵 Tasa de hoy: US$1 = ${formatear(Math.round(tasa * 100), 'DOP')}. Puedes pagar en pesos o en dólares.` : '';

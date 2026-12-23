@@ -147,6 +147,7 @@ export function detalleRepartidor(o) {
   const l = [`✅ *${o.code} es tuyo*`];
   if (o.merchant) l.push(`Retiro: ${o.merchant.name}${o.merchant.address_text ? ' · ' + o.merchant.address_text : ''}`);
   else if (o.pickup_text) l.push(`Retiro: ${o.pickup_text}`);
+  else if (o.kind !== 'parcel') l.push('Retiro: el cliente no dijo en qué negocio');
   for (const it of o.items) l.push(`• ${Number(it.qty)} × ${it.description}`);
   l.push(`Cliente: ${o.customer_name_snapshot || o.customer?.name || 'cliente'}`);
   if (o.dropoff_reference) l.push(`Referencia: ${o.dropoff_reference}`);

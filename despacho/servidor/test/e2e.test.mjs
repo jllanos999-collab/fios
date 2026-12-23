@@ -859,3 +859,59 @@ t('32. menús en foto: varios por comercio, el bot los envía y toma el pedido s
   for (const m of await menusDe(ctx, DON_BETO)) await quitarMenu(ctx, m.id);
   assert.equal(ctx.fotos.archivos.size, 0);
 });
+
+t('33. despacho: nunca a quien hizo el pedido; primero repartidores y el dueño de último recurso', async () => {
+  const JEFE = '18095559999', CARLOS = '18095550003', ZOE = '18297770034';
+  await db.pool.query(`update riders set status = 'paused' where wa_id <> $1`, [JEFE]);
+  await db.pool.query(`update admin_users set alert_wa_id = $1 where role = 'owner'`, [JEFE]);
+  await db.pool.query(`insert into riders(wa_id, full_name) values ($1, 'Dueño') on conflict do nothing`, [JEFE]);
+  await db.pool.query(`update orders set status = 'cancelled' where status in ('no_rider', 'assigned', 'at_pickup', 'picked_up', 'at_dropoff')`);   // lo que dejaron abiertas las pruebas anteriores
+  const limpiar = () => db.pool.query('delete from sim_outbox');
+  const ofertas = async (o) => (await db.pool.query(`select r.wa_id, d.wave, d.status, d.id from dispatch_offers d join riders r on r.id = d.rider_id where d.order_id = $1 order by d.sent_at`, [o.id])).rows;
+  const vencer = async (o) => { await db.pool.query(`update dispatch_offers set expires_at = now() - interval '1 second' where order_id = $1 and status = 'sent'`, [o.id]); await alTemporizador(ctx, o.id); };
+  const confirmar = async (wa) => { await pedirPollo(wa); const o = await pedidoDe(wa); await limpiar(); await boton(wa, 'ped:conf:' + o.id); return o; };
+
+  // ANA está de cliente y figura disponible, igual que Beto: solo Beto recibe la oferta, y el dueño (fuera de turno) todavía no
+  await db.pool.query(`update conversations set state = state || '{"rol_forzado":"customer"}', role = 'customer' where wa_id = $1`, [ANA]);
+  await db.pool.query(`update riders set status = 'available' where wa_id = any($1)`, [[ANA, BETO]]);
+  let o = await confirmar(ANA);
+  assert.deepEqual((await ofertas(o)).map((x) => x.wa_id), [BETO]);
+  // Beto no responde → le toca al dueño, y solo a él
+  await vencer(o);
+  let of = await ofertas(o);
+  assert.deepEqual(of.map((x) => x.wa_id), [BETO, JEFE]);
+  assert.match(textos(await bandeja(JEFE)), /Ningún repartidor lo ha tomado/);
+  // Aunque alguien le hiciera llegar una oferta de su propio pedido, no puede tomarla
+  const propia = await uno(`insert into dispatch_offers(order_id, rider_id, wave, round, expires_at) select $1, id, 9, 9, now() + interval '1 minute' from riders where wa_id = $2 returning id`, [o.id, ANA]);
+  assert.equal((await uno('select fn_claim_offer($1, $2) r', [propia.id, ANA])).r.result, 'own_order');
+  // El dueño acepta estando fuera de turno
+  await boton(JEFE, 'of:si:' + of[1].id);
+  assert.equal((await pedidoDe(ANA)).status, 'assigned');
+  const jefe = await riderPorWa(JEFE);
+  assert.equal(jefe.status, 'busy');
+  assert.equal((await pedidoDe(ANA)).rider_id, jefe.id);
+  assert.ok((await pedidoDe(ANA)).shift_id, 'el pedido queda en un turno');
+
+  // Sin nadie más: el dueño ocupado no recibe otro y a quien pidió no se le pregunta si puede llevarlo
+  await db.pool.query(`update riders set status = 'paused' where wa_id = $1`, [BETO]);
+  await db.pool.query(`update orders set status = 'cancelled' where id = $1`, [o.id]);
+  await db.pool.query(`update riders set status = 'paused' where wa_id = $1`, [JEFE]);
+  o = await confirmar(ANA);
+  assert.equal((await pedidoDe(ANA)).status, 'no_rider');
+  assert.deepEqual(await ofertas(o), []);
+  assert.doesNotMatch(textos(await bandeja(ANA)), /Puedes tomar un pedido/);
+  assert.match(textos(await bandeja(BETO)), /Puedes tomar un pedido/);
+  await db.pool.query(`update orders set status = 'cancelled' where id = $1`, [o.id]);
+  await db.pool.query(`update riders set status = 'off_shift' where wa_id = $1`, [JEFE]);
+});
+
+t('34. cambiar algo después del resumen: sale el resumen nuevo, no queda parado', async () => {
+  const C = '18297770035';
+  await pedirPollo(C);
+  await bandeja(C);
+  guion('cliente', cli({ intent: 'modify_order', reply: '¡Perfecto! Te preparo el resumen actualizado para que lo confirmes.', order_fields: { dropoff_reference: 'casa azul' } }));
+  await texto(C, 'mejor ponle casa azul');
+  const ms = await bandeja(C);
+  assert.match(textos(ms), /Resumen de tu pedido[\s\S]*casa azul/);
+  assert.equal((await pedidoDe(C)).status, 'awaiting_customer_confirmation');
+});

@@ -101,7 +101,7 @@ async function cambiarEstado(ctx, conv, rider, { a, fuente = 'button', confianza
   const txt = { available: '🟢 Quedaste *disponible*. Te aviso cuando haya un pedido.', paused: '⏸️ En *pausa*. Avísame cuando vuelvas.' }[r.status]
     ?? `Estado: ${r.status}`;
   await enviar(ctx, conv, { texto: txt, botones: r.status === 'paused' ? [{ id: 'est:available', titulo: 'Volví, disponible' }] : undefined });
-  if (r.status === 'available') await reintentarSinRepartidor(ctx);
+  if (r.status === 'available') await reintentarSinRepartidor(ctx, rider.wa_id);
 }
 
 async function cerrarTurno(ctx, conv, rider) {
@@ -132,6 +132,7 @@ async function aceptarOferta(ctx, conv, rider, offerId) {
       return notificar(ctx, r.order_id, 'assigned');
     case 'already_taken': return enviar(ctx, conv, { texto: `El pedido ${r.order_code} ya fue tomado por un compañero 🙌` });
     case 'expired': return enviar(ctx, conv, { texto: `La oferta del ${r.order_code} ya venció.` });
+    case 'own_order': return enviar(ctx, conv, { texto: `El ${r.order_code} es tu propio pedido: lo lleva otra persona 🙌` });
     case 'not_eligible': return enviar(ctx, conv, { texto: 'Ahora no puedes tomarlo (tienes un pedido activo o estás en pausa).' });
     default: return enviar(ctx, conv, { texto: 'Esa oferta no es válida.' });
   }

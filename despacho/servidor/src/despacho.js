@@ -22,15 +22,17 @@ async function lanzarOla(ctx, orderId, nuevaRonda = false) {
   const ultimaOla = previas.filter((x) => x.round === ronda).reduce((m, x) => Math.max(m, x.wave), 0);
   const ranking = await ctx.db.rpc('fn_rank_riders', { p_order: orderId, p_round: ronda });
 
-  for (let ola = ultimaOla + 1; ola <= olas.length; ola++) {
-    const final = ola === olas.length;
-    const candidatos = ranking.filter((r) => final || r.status !== 'unconfirmed').slice(0, olas[ola - 1]);
+  // Primero todas las olas de repartidores; el dueño va solo en una ola extra, si ninguno lo tomó
+  const repartidores = ranking.filter((r) => !r.breakdown?.dueno), duenos = ranking.filter((r) => r.breakdown?.dueno);
+  for (let ola = ultimaOla + 1; ola <= olas.length + 1; ola++) {
+    const ultimoRecurso = ola === olas.length + 1, final = ola === olas.length;
+    const candidatos = ultimoRecurso ? duenos : repartidores.filter((r) => final || r.status !== 'unconfirmed').slice(0, olas[ola - 1]);
     if (!candidatos.length) continue;
     const vence = new Date(Date.parse(ahoraIso(ctx)) + ttl * 1000).toISOString();
     for (const c of candidatos) {
       const [of] = await ctx.db.insert('dispatch_offers', { order_id: orderId, rider_id: c.rider_id, wave: ola, round: ronda, score: c.score,
         score_breakdown: c.breakdown, expires_at: vence }, { ignorarDuplicados: 'order_id,rider_id,round' });
-      if (of) await enviarA(ctx, c.wa_id, textoOferta(o, of.id, c), orderId);
+      if (of) await enviarA(ctx, c.wa_id, textoOferta(o, of.id, c, ultimoRecurso), orderId);
     }
     await ctx.programar(orderId, Date.parse(vence) + 500);
     return { ola, enviados: candidatos.map((c) => c.full_name) };
@@ -41,18 +43,21 @@ async function lanzarOla(ctx, orderId, nuevaRonda = false) {
   await crearIncidente(ctx, { severidad: 'critical', tipo: 'no_rider', orderId, resumen: `${o.code}: ningún repartidor aceptó` });
   await enviarA(ctx, o.customer.wa_id, { texto: `Estamos buscando repartidor para tu pedido ${o.code}. Te aviso apenas alguien lo tome 🙏` }, orderId);
   const enTurno = await ctx.db.select('riders', { where: { is_active: true, status: ['in', ['paused', 'unconfirmed', 'busy']] } });
+  const numerosDueno = new Set((await ctx.db.select('admin_users', { where: { role: 'owner' }, columns: 'alert_wa_id' })).map((a) => a.alert_wa_id));
   for (const r of enTurno) {
+    if (r.wa_id === o.customer.wa_id || numerosDueno.has(r.wa_id)) continue;   // ni a quien pidió, ni al dueño (ya tiene la alarma)
     await enviarA(ctx, r.wa_id, { texto: '¿Puedes tomar un pedido ahora?',
       botones: [{ id: 'est:available', titulo: 'Sí, disponible' }, { id: 'est:pause', titulo: 'Ahora no' }] });
   }
   return { estado: 'no_rider' };
 }
 
-function textoOferta(o, offerId, c) {
+function textoOferta(o, offerId, c, ultimoRecurso) {
   const km = c.breakdown?.km != null ? ` (estás a ~${Number(c.breakdown.km).toFixed(1)} km)` : '';
   return {
-    texto: [`🛵 *Nuevo pedido ${o.code}*`,
-      `Retiro: ${o.merchant?.name ?? o.pickup_text ?? '-'}${km}`,
+    texto: [`🛵 *Nuevo pedido ${o.code}*`, ...(ultimoRecurso ? ['⚠️ Ningún repartidor lo ha tomado. ¿Lo llevas tú?'] : []),
+      `Retiro: ${o.merchant?.name ?? o.pickup_text ?? 'el cliente no dijo en qué negocio'}${km}`,
+      ...(o.merchant ? [] : o.items.map((i) => `• ${Number(i.qty)} × ${i.description}`)),
       `Entrega: ${o.delivery_quote?.km ? Number(o.delivery_quote.km).toFixed(1) + ' km del retiro' : 'ver al aceptar'}`,
       `Cobrar: ${textoPago(o, total(o))}`,
       `Tu ganancia: ${formatear(gananciaRepartidor(o), o.currency)}`].join('\n'),
@@ -71,8 +76,11 @@ export async function alTemporizador(ctx, orderId) {
 }
 
 // Un repartidor quedó disponible: si hay pedidos sin repartidor, se vuelven a ofrecer
-export async function reintentarSinRepartidor(ctx) {
+export async function reintentarSinRepartidor(ctx, wa) {
   const pendientes = await ctx.db.select('orders', { where: { status: 'no_rider' }, order: 'created_at.asc', limit: 5 });
-  for (const p of pendientes) await iniciarDespacho(ctx, p.id);
+  for (const p of pendientes) {
+    const [c] = await ctx.db.select('customers', { where: { id: p.customer_id }, limit: 1 });
+    if (c?.wa_id !== wa) await iniciarDespacho(ctx, p.id);   // su propio pedido no se le ofrece a él
+  }
   return pendientes.length;
 }
