@@ -1,7 +1,6 @@
-// API privada del panel del dueño + simulador. Sin framework: Request → Response (Worker y Node 18+).
+// API privada del panel del dueño. Sin framework: Request → Response (Worker y Node 18+).
 // Todas las rutas exigen un administrador (admin_users). Las escrituras de dinero/ajustes pasan por
 // funciones SQL que vuelven a verificar el rol (el dueño) y dejan rastro.
-import { procesarEntrada } from './orquestador.js';
 import { cargarPedido, transicionar } from './pedido.js';
 import { enviar, ahoraIso } from './base.js';
 import { iniciarDespacho } from './despacho.js';
@@ -66,30 +65,6 @@ async function ruta(ctx, admin, metodo, p, q, b) {
   if (SOLO_DUENO.test(R) && admin.role !== 'owner') throw new Error('ONLY_OWNER');
   switch (R) {
     case 'GET api/yo': return admin;
-
-    // ---------------- simulador (un "WhatsApp" de prueba dentro del panel)
-    case 'POST sim/entrada': {
-      if (!b.wa_id || !/^\d{8,15}$/.test(b.wa_id)) throw new Error('BAD_WA_ID');
-      const m = { canal: 'sim', id_externo: b.id_externo ?? crypto.randomUUID(), wa_id: b.wa_id, nombre: b.nombre, tipo: b.tipo ?? 'text',
-        texto: b.texto, boton_id: b.boton_id, boton_titulo: b.boton_titulo, lat: b.lat, lng: b.lng, media: b.media };
-      return ctx.entrada ? ctx.entrada(m) : procesarEntrada(ctx, m);
-    }
-    case 'GET sim/bandeja':
-      return db.select('sim_outbox', { where: { id: ['gt', entero(q.get('desde') ?? 0, 'desde')] }, order: 'id.asc', limit: 200 });
-    case 'GET sim/historial': {   // la conversación completa de un número (entrantes y salientes), como en el teléfono
-      const [c] = await db.select('conversations', { where: { wa_id: String(q.get('wa_id') ?? ''), line: 'principal' }, limit: 1 });
-      if (!c) return { mensajes: [] };
-      const ms = await db.select('messages', { where: { conversation_id: c.id }, order: 'created_at.desc', limit: 80,
-        columns: 'id,direction,type,body,payload,created_at' });
-      return { rol: c.role, modo: c.mode, mensajes: ms.reverse() };
-    }
-    case 'GET sim/telefonos': {
-      const riders = await db.select('riders', { where: { is_active: true }, columns: 'wa_id,full_name,status' });
-      const clientes = await db.select('customers', { order: 'created_at.desc', limit: 10, columns: 'wa_id,name' });
-      const socios = await db.select('partner_contacts', { limit: 20, columns: 'wa_id,contact_name,partner_id' });
-      const ps = socios.length ? await db.select('partners', { where: { id: ['in', [...new Set(socios.map((x) => x.partner_id))]] }, columns: 'id,name' }) : [];
-      return { riders, clientes, socios: socios.map((x) => ({ wa_id: x.wa_id, name: ps.find((p) => p.id === x.partner_id)?.name ?? x.contact_name })) };
-    }
 
     // ---------------- tablero y pedidos
     case 'GET api/tablero': return db.rpc('fn_dashboard');

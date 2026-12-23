@@ -3,9 +3,11 @@
   "appName": "Despacho",
   "webDir": "www",
   "server": {
-    "androidScheme": "https"
+    "androidScheme": "https",
+    "errorPath": "index.html",
+    "allowNavigation": ["despacho.manueljllanos999.workers.dev"]
   },
-  "backgroundColor": "#0f3d3e",
+  "backgroundColor": "#080D0D",
   "plugins": {
     "SystemBars": {
       "insetsHandling": "css",

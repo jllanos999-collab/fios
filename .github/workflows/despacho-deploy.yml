@@ -2,7 +2,7 @@ name: Despacho · publicar
 # Manual (Actions → Despacho · publicar → Run workflow). Aplica el esquema en Supabase y publica el Worker.
 # Secretos (Settings → Secrets → Actions): CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, DESPACHO_DB_URL,
 #   DESPACHO_SUPABASE_SERVICE_KEY, GEMINI_API_KEY, ANTHROPIC_API_KEY (respaldo con Claude Haiku si Gemini se cae) y, cuando llegue Meta: DESPACHO_WA_TOKEN, DESPACHO_WA_VERIFY_TOKEN, DESPACHO_WA_APP_SECRET.
-# Variables opcionales (Settings → Variables → Actions): DESPACHO_CANAL (sim|whatsapp), DESPACHO_WA_PHONE_ID. La URL y la clave pública de Supabase están en servidor/wrangler.jsonc.
+# Variable (Settings → Variables → Actions): DESPACHO_WA_PHONE_ID. La URL y la clave pública de Supabase están en servidor/wrangler.jsonc.
 # También se publica al cambiar despacho/PUBLICAR en una rama (el botón manual solo aparece cuando el archivo está en main).
 on:
   push:
@@ -26,16 +26,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Comprobar secretos mínimos
+      - name: Comprobar secretos y número de WhatsApp
         env:
           T: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           A: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           S: ${{ secrets.DESPACHO_SUPABASE_SERVICE_KEY }}
+          P: ${{ vars.DESPACHO_WA_PHONE_ID }}
         run: |
           falta=""
           [ -z "$T" ] && falta="$falta CLOUDFLARE_API_TOKEN"
           [ -z "$A" ] && falta="$falta CLOUDFLARE_ACCOUNT_ID"
           [ -z "$S" ] && falta="$falta DESPACHO_SUPABASE_SERVICE_KEY"
+          [ -z "$P" ] && falta="$falta DESPACHO_WA_PHONE_ID(variable)"   # sin el número, el bot quedaría mudo
           if [ -n "$falta" ]; then echo "Faltan:$falta"; echo "### Faltan:$falta" >> "$GITHUB_STEP_SUMMARY"; exit 1; fi
       - name: Aplicar esquema en Supabase
         if: ${{ inputs.aplicar_esquema }}
@@ -68,15 +70,13 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           SB_URL: ${{ vars.DESPACHO_SUPABASE_URL }}
           SB_ANON: ${{ vars.DESPACHO_SUPABASE_ANON_KEY }}
-          CANAL: ${{ vars.DESPACHO_CANAL }}
           PHONE: ${{ vars.DESPACHO_WA_PHONE_ID }}
         run: |
           # Lo que no esté como variable de GitHub se toma de wrangler.jsonc (ahí ya están la URL y la clave pública de Supabase)
           set -o pipefail
-          args=()
+          args=(--var "VERSION:$(tr -dc 0-9 < ../PUBLICAR)")   # el panel abierto se da cuenta de que hay otra versión
           [ -n "$SB_URL" ] && args+=(--var "SUPABASE_URL:$SB_URL")
           [ -n "$SB_ANON" ] && args+=(--var "SUPABASE_ANON_KEY:$SB_ANON")
-          [ -n "$CANAL" ] && args+=(--var "CANAL:$CANAL")
           [ -n "$PHONE" ] && args+=(--var "WA_PHONE_ID:$PHONE")
           npx --yes wrangler@4 deploy "${args[@]}" 2>&1 | tee /tmp/deploy.log
           url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' /tmp/deploy.log | head -1)

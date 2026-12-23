@@ -1,10 +1,10 @@
-// Punta a punta: Postgres real (local), IA simulada por guion, canal del simulador.
+// Punta a punta: Postgres real (local), IA simulada por guion, canal de pruebas.
 // Requiere el Postgres de pruebas (PGHOST/PGPORT). Si no hay, la prueba se salta.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { prepararDb } from '../dev/preparar-db.mjs';
 import { crearDbPg } from '../dev/pg-db.mjs';
-import { crearCanalSim } from '../src/canal/sim.js';
+import { crearCanalSim } from '../dev/canal-prueba.mjs';
 import { procesarEntrada, procesarLote } from '../src/orquestador.js';
 import { alTemporizador } from '../src/despacho.js';
 import { enviarResumenAprobado } from '../src/cliente.js';

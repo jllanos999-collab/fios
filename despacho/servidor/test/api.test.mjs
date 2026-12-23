@@ -1,10 +1,11 @@
-// API del panel contra Postgres local: autorización, simulador, ajustes del dueño, errores legibles.
+// API del panel contra Postgres local: autorización, ajustes del dueño, errores legibles.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { prepararDb, configPg } from '../dev/preparar-db.mjs';
 import { crearDbPg } from '../dev/pg-db.mjs';
-import { crearCanalSim } from '../src/canal/sim.js';
+import { crearCanalSim } from '../dev/canal-prueba.mjs';
 import { manejarApi } from '../src/api.js';
+import { procesarEntrada } from '../src/orquestador.js';
 import { crearAuthDev } from '../src/auth.js';
 import { leerWebhook, firmaValida } from '../src/canal/whatsapp.js';
 
@@ -51,16 +52,13 @@ t('tablero con repartidores, tasa, tarifa y comisión', async () => {
   assert.equal(Number(cuerpo.tarifa.per_km_minor), 3000);
 });
 
-t('simulador: botón de repartidor entra y la respuesta aparece en la bandeja', async () => {
-  const r = await api('POST', '/sim/entrada', { wa_id: '18095550001', tipo: 'button', boton_id: 'est:available' });
-  assert.deepEqual(r.cuerpo, { ok: true });
-  const b = await api('GET', '/sim/bandeja?desde=0');
-  assert.ok(b.cuerpo.some((x) => x.wa_id === '18095550001' && /disponible/.test(x.payload.texto)));
-  assert.equal((await api('POST', '/sim/entrada', { wa_id: 'abc', texto: 'hola' })).cuerpo.error, 'BAD_WA_ID');
+t('el simulador ya no existe en la API: ni siquiera con sesión de dueño', async () => {
+  for (const [m, r] of [['POST', '/sim/entrada'], ['GET', '/sim/bandeja'], ['GET', '/sim/historial'], ['GET', '/sim/telefonos']])
+    assert.equal((await api(m, r, m === 'POST' ? { wa_id: '18095550001', texto: 'hola' } : null)).cuerpo.error, 'NOT_FOUND');
 });
 
 t('sin IA: el texto de un cliente se escala con alarma (nunca se inventa respuesta)', async () => {
-  await api('POST', '/sim/entrada', { wa_id: '18097779999', texto: 'hola, quiero pollo' });
+  await procesarEntrada(ctx, { canal: 'sim', id_externo: 'api-1', wa_id: '18097779999', tipo: 'text', texto: 'hola, quiero pollo' });
   const inc = await api('GET', '/api/incidentes');
   assert.ok(inc.cuerpo.some((i) => i.severity === 'critical' && /18097779999/.test(i.summary)));
 });
@@ -112,7 +110,6 @@ t('socios: se guardan con sus números normalizados; un número de repartidor se
   assert.deepEqual(ls.find((x) => x.id === r.cuerpo.id).numeros, [{ wa_id: '18095557777', contact_name: 'Taquilla' }]);
   assert.equal((await db.rpc('fn_identify_contact', { p_wa_id: '18095557777' })).role, 'partner');
   assert.equal((await api('POST', '/api/socios', { name: 'X', numeros: [{ wa_id: '18095550001' }] })).cuerpo.error, 'WA_ID_IS_RIDER');
-  assert.equal((await api('GET', '/sim/telefonos')).cuerpo.socios[0].name, 'Expreso Higüey');
 });
 
 t('envío fuera de zona: solo el dueño aprueba; sin aprobación pendiente → error claro', async () => {

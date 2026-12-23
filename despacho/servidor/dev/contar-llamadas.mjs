@@ -3,7 +3,7 @@
 // Uso: node dev/contar-llamadas.mjs   (requiere el Postgres de pruebas)
 import { prepararDb, configPg } from './preparar-db.mjs';
 import { crearDbPg } from './pg-db.mjs';
-import { crearCanalSim } from '../src/canal/sim.js';
+import { crearCanalSim } from './canal-prueba.mjs';
 import { procesarEntrada } from '../src/orquestador.js';
 
 await prepararDb('despacho_conteo');

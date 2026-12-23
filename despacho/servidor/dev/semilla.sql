@@ -1,4 +1,4 @@
--- Datos de demostración (Higüey) para el servidor local, el simulador y la prueba de punta a punta.
+-- Datos de demostración (Higüey) para el servidor local y la prueba de punta a punta.
 -- Idempotente: ids fijos + on conflict do nothing.
 insert into admin_users(user_id, role, display_name) values
   ('00000000-0000-0000-0000-00000000f001', 'owner', 'Dueño (demo)')

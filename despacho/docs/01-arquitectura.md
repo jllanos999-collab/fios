@@ -1,13 +1,12 @@
 # 01 · Arquitectura end-to-end
 
-**Contexto real (decidido):** República Dominicana · pesos (DOP) y dólares (USD) · ~30–50 pedidos/día · ~6 repartidores · comisión del 60% del delivery para el repartidor · catálogos cargados por el dueño desde el panel · **validación primero con Gemini y un simulador**, después WhatsApp Cloud API de Meta · **un solo número** al inicio.
+**Contexto real (decidido):** República Dominicana · pesos (DOP) y dólares (USD) · ~30–50 pedidos/día · ~6 repartidores · comisión del 60% del delivery para el repartidor · catálogos cargados por el dueño desde el panel · WhatsApp Cloud API de Meta con **un solo número** al inicio.
 
 ## 1. Stack
 
 | Pieza | Elección | Por qué |
 |---|---|---|
-| Canal (ahora) | **Simulador web** dentro del panel: varios "teléfonos" (cliente, Ana, Beto…) en una pantalla | Prueban el flujo completo, con botones y audios, sin depender de Meta ni pagar mensajes |
-| Canal (después) | **WhatsApp Cloud API de Meta, directa** | Se cambia el adaptador `Canal`; el resto del sistema no cambia |
+| Canal | **WhatsApp Cloud API de Meta, directa** | Detrás del adaptador `Canal`: las pruebas automáticas usan otro que no sale a WhatsApp |
 | Orquestación | **Cloudflare Worker + Durable Objects** | Ya lo usas en Fi.OS. Un objeto por conversación (orden y agrupación de ráfagas) y uno por pedido (temporizadores de ofertas). A este volumen no hacen falta colas |
 | Base de datos | **Supabase Postgres** (proyecto nuevo) | Bloqueos reales para dinero y carreras, RLS, Realtime para el panel, Storage para audios y fotos de tickets |
 | IA | **Gemini con salida JSON por esquema**, detrás del adaptador `LLM` | Ya tienes claves y la cascada de modelos en `worker.js` |
@@ -23,10 +22,9 @@
 ```mermaid
 flowchart LR
   subgraph Canales[Adaptador Canal]
-    SIM[Simulador web<br/>fase de validación]
-    WA[WhatsApp Cloud API<br/>producción]
+    WA[WhatsApp Cloud API]
   end
-  SIM & WA --> IN[Worker /inbound<br/>firma, idempotencia, 200 rápido]
+  WA --> IN[Worker /webhook/whatsapp<br/>firma, idempotencia, 200 rápido]
   IN --> CONV[DO ConversationActor<br/>uno por teléfono<br/>orden + ráfagas de 2,5 s]
   CONV --> ROLE{¿Quién escribe?}
   ROLE -->|está en riders| AR[Agente repartidor]
@@ -38,7 +36,7 @@ flowchart LR
   G -->|escalate| INC[Incidente + alarma]
   DB --> DISP[DO OrderDispatcher<br/>uno por pedido<br/>oleadas con alarm]
   DISP -->|fn_claim_offer| DB
-  DB -- Realtime --> PANEL[Panel del dueño<br/>+ simulador]
+  DB -- Realtime --> PANEL[Panel del dueño<br/>web y app]
   PANEL -- acciones --> API[Worker /admin<br/>JWT admin + auditoría] --> DB
 ```
 
@@ -47,12 +45,12 @@ flowchart LR
 - Si un repartidor quiere pedir comida para sí mismo, escribe `/cliente` y la conversación queda en modo cliente hasta `/repartidor` o 2 h de inactividad.
 - La tabla `conversations.line` ya acepta `principal`, `clientes` y `repartidores`. Pasar a dos números es solo configuración.
 
-### Adaptador `Canal` (lo que hace posible validar sin Meta)
+### Adaptador `Canal`
 ```
 recibir(evento) → MensajeNormalizado {wa_id, tipo: text|audio|image|location|button, texto?, media?, boton_id?, lat?, lng?}
 enviar(wa_id, Salida {texto, botones[≤3]?, lista?, imagen?, plantilla?})
 ```
-- **Simulador:** cada "teléfono" de la pantalla llama a `/inbound` con el mismo formato; las salidas van a una tabla `sim_outbox` y llegan por Realtime. Permite grabar audio con el micrófono y enviar un pin en un mapa.
+- **Pruebas** (`servidor/dev/canal-prueba.mjs`): los mensajes entran con el mismo formato y las salidas van a la tabla `sim_outbox`. Solo existe en local y en las pruebas automáticas; en producción no hay simulador.
 - **Meta:** traduce del y al formato de la Cloud API, valida `X-Hub-Signature-256` y maneja la ventana de 24 h (plantillas fuera de ventana).
 - Ambos guardan en `webhook_events` con su id externo único, así que un reintento nunca se procesa dos veces.
 
@@ -150,7 +148,6 @@ flowchart TD
 - Secretos solo en Cloudflare: `GEMINI_API_KEY`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, y más adelante `WA_TOKEN` y `WA_APP_SECRET`.
 - El panel solo lee (RLS: dueño y operadores). Toda escritura pasa por el Worker con auditoría. Las funciones que mueven dinero están revocadas para el navegador.
 - Audios y teléfonos son datos personales: los audios se borran a los 90 días, salvo los de pedidos con incidente.
-- El simulador solo funciona con sesión de administrador y escribe con `channel = 'sim'`, para no mezclar pruebas con la operación real (Fase 3).
 
 ## Código (fase 3)
 | Archivo | Qué hace |
@@ -161,7 +158,8 @@ flowchart TD
 | `servidor/src/botones.js` | Ids de botón (`ped:`, `of:`, `est:`, `rp:`, `pa:`) y respuestas cortas (“sí”, “pesos”) |
 | `servidor/src/despacho.js` | Oleadas (top 2 → todos), rondas cuando un pedido quedó sin repartidor, temporizador |
 | `servidor/src/barrido.js` | Cada minuto: temporizadores perdidos, preguntas vencidas, alarmas críticas sin atender (se repiten) |
-| `servidor/src/api.js` | API privada del panel (dueño/operador) y simulador |
+| `servidor/src/api.js` | API privada del panel (dueño/operador) |
 | `servidor/src/worker.js` | Cloudflare: webhook de Meta con firma, `ConversationActor` (un mensaje a la vez por número), `OrderDispatcher` (alarma por pedido), cron |
 | `servidor/dev/servidor-local.mjs` | Lo mismo sin nube: Postgres local + panel |
-| `panel/` | Panel del dueño (PWA/APK) con simulador de WhatsApp |
+| `panel/` | Panel del dueño (web y app) |
+| `apk/` | App de Android: marco que abre el panel publicado |

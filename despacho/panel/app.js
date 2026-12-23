@@ -1,5 +1,5 @@
 // Despacho · Chamaquito Express — panel de administración.
-// Inicio, Pedidos, Finanzas, Reportes y Más (gestión, configuración, auditoría IA, simulador).
+// Inicio, Pedidos, Finanzas, Reportes y Más (gestión, configuración, auditoría IA).
 // Sin dependencias ni compilación. Todo texto que viene de la base se escapa antes de pintarlo.
 // Las cifras de dinero salen del libro contable (servidor): aquí solo se muestran, nunca se recalculan reglas.
 const CFG = window.DESPACHO_CONFIG ?? {};
@@ -57,7 +57,6 @@ const IC = {
   campana: '<path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/>',
   campanaNo: '<path d="M6 8a6 6 0 0 1 9.5-4.9M18 8c0 7 3 8 3 8H8"/><path d="M10 20a2 2 0 0 0 4 0"/><path d="M3 3l18 18"/>',
   escudo: '<path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><path d="M9 12l2 2 4-4"/>',
-  telefono: '<rect x="6" y="3" width="12" height="18" rx="2"/><path d="M10 18h4"/>',
   candado: '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
   atras: '<path d="M15 18l-6-6 6-6"/>',
   descargar: '<path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/>',
@@ -104,6 +103,8 @@ async function api(metodo, ruta, body) {
   if (!s) { mostrarLogin(); throw new Error('Sesión vencida'); }
   const r = await fetch(API + ruta, { method: metodo, headers: { Authorization: 'Bearer ' + s.token, 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined });
+  const publicada = r.headers.get('X-Version');
+  if (publicada && CFG.version && publicada !== CFG.version) otraVersion = true;
   const j = await r.json().catch(() => ({}));
   if (r.status === 401) { sesion.borrar(); mostrarLogin(); throw new Error('Sesión vencida'); }
   if (!r.ok) throw new Error(ERRORES[j.error] ?? (j.detalle || j.error || 'Error ' + r.status));
@@ -129,6 +130,19 @@ $('#form-login').addEventListener('submit', async (e) => {
 $('#btn-salir').addEventListener('click', () => dialogo(h`<h2>¿Cerrar sesión?</h2><p class="sutil">Tendrás que volver a escribir tu correo y contraseña.</p>
   <div class="acciones"><button data-cerrar>Cancelar</button><button class="primario" id="si-salir">Cerrar sesión</button></div>`)
   || ($('#si-salir').onclick = () => { sesion.borrar(); location.reload(); }));
+
+// ---------------------------------------------------------------- versiones
+// El panel es siempre el último publicado (también en la app: el APK solo lo abre). Si se publica otro mientras está
+// abierto, se carga solo al tocar una pestaña: nunca a mitad de un formulario ni con la pantalla sola.
+let otraVersion = false;
+// Número del APK instalado (0 = navegador). Cuando hay uno más nuevo se ofrece descargarlo: se instala encima, sin borrar nada.
+const APP = Number(/DespachoApp\/(\d+)/.exec(navigator.userAgent)?.[1] ?? 0);
+if (APP && CFG.supabaseUrl) (async () => {
+  const carpeta = `${CFG.supabaseUrl}/storage/v1/object/public/app/`;
+  const ultima = await fetch(carpeta + 'version.json', { cache: 'no-store' }).then((r) => r.json()).catch(() => null);
+  const v = Number(ultima?.version);
+  if (v > APP) { const a = $('#app-nueva'); a.href = `${carpeta}Despacho.apk?download=Despacho.apk&v=${v}`; a.hidden = false; }
+})();
 
 // ---------------------------------------------------------------- alarma sonora
 const alarma = { activa: localStorage.getItem('despacho.sonido') === '1', ctx: null, pendientes: 0, timer: null };
@@ -173,7 +187,7 @@ const PESTANAS = [
   { id: 'inicio', nombre: 'Inicio' }, { id: 'pedidos', nombre: 'Pedidos' },
   { id: 'finanzas', nombre: 'Finanzas', dueno: true }, { id: 'reportes', nombre: 'Reportes', dueno: true }, { id: 'mas', nombre: 'Más' },
 ];
-const PADRE = { repartidores: 'mas', catalogo: 'mas', socios: 'mas', ajustes: 'mas', auditoria: 'mas', simulador: 'mas' };
+const PADRE = { repartidores: 'mas', catalogo: 'mas', socios: 'mas', ajustes: 'mas', auditoria: 'mas' };
 let vistaActual = 'inicio';
 const VISTAS = {};
 function pintarNav() {
@@ -184,13 +198,17 @@ async function ir(v) {
   vistaActual = v;
   const tab = PADRE[v] ?? v;
   document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.ir === tab));
-  clearInterval(sim.poll);
   const main = $('#vista');
   main.innerHTML = '<p class="vacio">Cargando…</p>';
   scrollTo(0, 0);
   try { main.innerHTML = await VISTAS[v](); VISTAS[v].despues?.(); } catch (e) { main.innerHTML = h`<div class="tarjeta"><p class="error">${e.message}</p><button data-ir="${v}">Reintentar</button></div>`; }
 }
-document.addEventListener('click', (e) => { const b = e.target.closest('[data-ir]'); if (b) { e.preventDefault(); ir(b.dataset.ir); } });
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-ir]');
+  if (!b) return;
+  e.preventDefault();
+  if (otraVersion && b.closest('#nav')) { sessionStorage.setItem('despacho.ir', b.dataset.ir); location.reload(); } else ir(b.dataset.ir);
+});
 const volver = (a = 'mas', txt = 'Más') => crudo(h`<button class="enlace volver" data-ir="${a}">${crudo(icono('atras', 'chico'))} ${txt}</button>`);
 
 // Acciones por delegación: <button data-acc="nombre" data-x="...">
@@ -618,93 +636,10 @@ VISTAS.mas = async () => {
     <h3>Supervisión</h3>
     <section class="tarjeta menu">
       ${opcion('auditoria', 'escudo', 'Auditoría IA', 'Qué decidió el bot y por qué')}
-      ${opcion('simulador', 'telefono', 'Simulador', 'Probar el bot como cliente o repartidor')}
     </section>
-    <p class="sutil" style="text-align:center">Sesión: ${(yo.display_name ?? yo.nombre) ?? ''} · ${esDueno() ? 'Dueño' : 'Operador'}</p>`;
+    <p class="sutil" style="text-align:center">Sesión: ${(yo.display_name ?? yo.nombre) ?? ''} · ${esDueno() ? 'Dueño' : 'Operador'}
+      ${CFG.version ? crudo(h`<br>Versión ${CFG.version}${APP ? ` · app ${APP}` : ''}`) : ''}</p>`;
 };
-
-// ---------------------------------------------------------------- SIMULADOR
-const sim = { activo: null, historial: null, firma: '', extra: JSON.parse(localStorage.getItem('despacho.simtel') || '[]'), poll: null, telefonos: null };
-const LUGARES = [['Higüey centro', 18.6160, -68.7080], ['Higüey norte', 18.6300, -68.7080], ['Higüey oeste', 18.6160, -68.7300], ['La Otra Banda', 18.6502, -68.6628],
-  ['Bávaro (fuera)', 18.6880, -68.4510], ['Santo Domingo (fuera)', 18.4861, -69.9312]];
-async function leerHistorial() {
-  if (!sim.activo) return false;
-  const r = await GET('/sim/historial?wa_id=' + encodeURIComponent(sim.activo));
-  const firma = r.mensajes.length + ':' + (r.mensajes.at(-1)?.id ?? '') + ':' + r.modo;
-  if (firma === sim.firma) return false;
-  sim.firma = firma; sim.historial = r;
-  return true;
-}
-VISTAS.simulador = async () => {
-  sim.telefonos = await GET('/sim/telefonos');
-  const tels = [...sim.telefonos.riders.map((r) => ({ wa: r.wa_id, nombre: r.full_name, tipo: 'Repartidor', estado: r.status })),
-    ...(sim.telefonos.socios ?? []).map((x) => ({ wa: x.wa_id, nombre: x.name, tipo: 'Socio' })),
-    ...sim.telefonos.clientes.filter((c) => !(sim.telefonos.socios ?? []).some((x) => x.wa_id === c.wa_id)).map((c) => ({ wa: c.wa_id, nombre: c.name ?? 'Cliente', tipo: 'Cliente' })),
-    ...sim.extra.filter((w) => !sim.telefonos.clientes.some((c) => c.wa_id === w) && !(sim.telefonos.socios ?? []).some((x) => x.wa_id === w)).map((w) => ({ wa: w, nombre: 'Cliente nuevo', tipo: 'Cliente' }))];
-  sim.activo ??= tels.find((x) => x.tipo === 'Cliente')?.wa ?? tels[0]?.wa;
-  sim.firma = ''; await leerHistorial();
-  return h`${volver()}<div class="cabeza"><div><h1>Simulador</h1><p class="sutil">Escribe como si fueras el cliente, el repartidor o un socio. En un solo número de prueba: <b>/cliente</b> y <b>/repartidor</b> cambian el papel.</p></div></div>
-    <div class="sim">
-    <section class="tarjeta telefonos"><div class="cabeza"><h2>Teléfonos</h2></div><div class="lista">
-      ${tels.map((x) => crudo(h`<div class="item ${x.wa === sim.activo ? 'activo' : ''}" data-acc="tel" data-wa="${x.wa}"><div class="t">${x.nombre} ${x.estado ? crudo(chipRider(x.estado)) : ''}</div>
-        <div class="s">${x.tipo} · ${x.wa}</div></div>`))}</div>
-      <form id="nuevo-tel" class="fila" style="margin-top:10px;flex-wrap:nowrap"><input name="wa" placeholder="Nuevo número (18097771234)" inputmode="numeric"><button class="chico">Agregar</button></form>
-    </section>
-    <div class="telefono"><header><strong>${tels.find((x) => x.wa === sim.activo)?.nombre ?? ''}</strong><span style="color:#cfe">${sim.activo ?? ''}</span><span class="espacio"></span><span id="modo"></span></header>
-      <div class="chat" id="chat"></div>
-      <form class="redactar" id="redactar">
-        <select id="lugar" title="Enviar ubicación" style="width:auto;min-height:38px;padding:6px"><option value="">📍</option>${LUGARES.map(([n], i) => crudo(h`<option value="${i}">${n}</option>`))}</select>
-        <label title="Enviar audio" style="display:block;cursor:pointer;font-size:1.2rem">🎤<input type="file" id="audio" accept="audio/*" hidden></label>
-        <input type="text" name="texto" placeholder="Mensaje" autocomplete="off"><button class="primario">Enviar</button></form></div></div>`;
-};
-VISTAS.simulador.despues = () => {
-  pintarChat();
-  $('#redactar').onsubmit = async (e) => { e.preventDefault(); const t = e.target.texto.value.trim(); if (!t) return; e.target.texto.value = ''; await simEnviar({ tipo: 'text', texto: t }); };
-  $('#lugar').onchange = async (e) => { const l = LUGARES[e.target.value]; e.target.value = ''; if (l) await simEnviar({ tipo: 'location', lat: l[1], lng: l[2] }); };
-  $('#audio').onchange = async (e) => {
-    const f = e.target.files[0]; if (!f) return;
-    const b64 = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.readAsDataURL(f); });
-    await simEnviar({ tipo: 'audio', media: { mime: f.type || 'audio/ogg', base64: b64 } });
-  };
-  $('#nuevo-tel').onsubmit = (e) => { e.preventDefault(); const w = e.target.wa.value.replace(/\D/g, ''); if (w.length < 8) return; sim.extra = [...new Set([...sim.extra, w])];
-    localStorage.setItem('despacho.simtel', JSON.stringify(sim.extra)); sim.activo = w; recargar(); };
-  sim.poll = setInterval(async () => { if (await leerHistorial().catch(() => false)) pintarChat(); }, 1500);
-};
-// Formato de WhatsApp (*negrita*, _cursiva_) sobre texto YA escapado
-const formatoWa = (escapado) => escapado.replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/(^|\s)_([^_\n]+)_/g, '$1<i>$2</i>');
-function cuerpoMensaje(m, titulos) {
-  const p = m.payload ?? {};
-  if (m.direction === 'in') {
-    if (m.type === 'interactive') return '🔘 ' + (titulos.get(p.boton_id) ?? (p.boton_titulo && p.boton_titulo !== p.boton_id ? p.boton_titulo : 'Botón'));
-    if (m.type === 'location') return `📍 Ubicación (${Number(p.lat).toFixed(4)}, ${Number(p.lng).toFixed(4)})`;
-    if (m.type === 'audio') return '🎤 ' + (m.body ? '“' + m.body + '”' : 'Audio');
-    return m.body ?? '[' + m.type + ']';
-  }
-  if (p.ubicacion) return `📍 ${p.ubicacion.nombre ?? ''} (${Number(p.ubicacion.lat).toFixed(4)}, ${Number(p.ubicacion.lng).toFixed(4)})`;
-  return p.texto ?? m.body ?? '';
-}
-function pintarChat() {
-  const c = $('#chat'); if (!c) return;
-  const r = sim.historial ?? { mensajes: [] };
-  $('#modo').innerHTML = r.modo === 'human' ? '<span class="chip aviso">Atiende una persona</span>' : '';
-  const titulos = new Map(r.mensajes.flatMap((m) => (m.direction === 'out' ? m.payload?.botones ?? [] : []).map((b) => [b.id, b.titulo])));
-  const ultimoConBotones = [...r.mensajes].reverse().find((m) => m.direction === 'out' && m.payload?.botones?.length)?.id;
-  c.innerHTML = r.mensajes.length ? r.mensajes.map((m) => {
-    const botones = m.direction === 'out' ? m.payload?.botones ?? [] : [];
-    return h`<div class="burbuja ${m.direction === 'in' ? 'entra' : 'sale'}">${m.direction === 'out' && m.payload?.imagen ? crudo(h`<img src="${m.payload.imagen.url}" alt="Foto enviada">`) : ''}${crudo(formatoWa(esc(cuerpoMensaje(m, titulos))))}${botones.length ? crudo(h`<div class="botones">${botones.map((b) =>
-      crudo(h`<button type="button" data-acc="simboton" data-id="${b.id}" data-t="${b.titulo}" ${m.id === ultimoConBotones ? '' : 'class="viejo"'}>${b.titulo}</button>`))}</div>`) : ''}<span class="hora">${hora(m.created_at)}</span></div>`;
-  }).join('') : '<p class="vacio">Sin mensajes. Escribe “Hola” para empezar.</p>';
-  c.scrollTop = c.scrollHeight;
-}
-async function simEnviar(m) {
-  const boton = $('#redactar button'); boton.disabled = true;
-  const r = await intentar(() => POST('/sim/entrada', { wa_id: sim.activo, ...m }));
-  boton.disabled = false;
-  if (r && r.ok === false) avisar('El sistema registró un error: ' + r.error, true);
-  if (await leerHistorial()) pintarChat();
-}
-ACC.tel = ({ wa }) => { sim.activo = wa; recargar(); };
-ACC.simboton = ({ id, t }) => simEnviar({ tipo: 'button', boton_id: id, boton_titulo: t });
 
 // ---------------------------------------------------------------- REPARTIDORES
 let buscarRider = '';
@@ -924,6 +859,9 @@ ACC.socio = ({ id }) => {
 };
 
 // ---------------------------------------------------------------- CONFIGURACIÓN (por secciones; solo el dueño)
+// Lugares de ejemplo para probar la tarifa y la zona
+const LUGARES = [['Higüey centro', 18.6160, -68.7080], ['Higüey norte', 18.6300, -68.7080], ['Higüey oeste', 18.6160, -68.7300], ['La Otra Banda', 18.6502, -68.6628],
+  ['Bávaro (fuera)', 18.6880, -68.4510], ['Santo Domingo (fuera)', 18.4861, -69.9312]];
 let ajSec = 'tarifa';
 const AJ_SECCIONES = { tarifa: 'Tarifas y zona', tasa: 'Tasa del dólar y comisión', alarmas: 'Alarmas y encargados' };
 ACC['aj-sec'] = ({ s }) => { ajSec = s; };   // el data-ir del mismo botón abre la vista
@@ -1052,7 +990,10 @@ function iniciar(datos) {
   $('#login').hidden = true; $('#app').hidden = false;
   pintarNav(); pintarBotonSonido();
   if (alarma.activa) alarma.ctx ??= new AudioContext();
-  ir('inicio');
+  ir(sessionStorage.getItem('despacho.ir') ?? 'inicio'); sessionStorage.removeItem('despacho.ir');
+  const antes = localStorage.getItem('despacho.version');
+  if (CFG.version) localStorage.setItem('despacho.version', CFG.version);
+  if (CFG.version && antes && antes !== CFG.version) avisar('Actualizado a la versión ' + CFG.version);
   clearInterval(iniciar.t); iniciar.t = setInterval(vigilarAlarmas, 10000);
 }
 if (sesion.get()) GET('/api/yo').then(iniciar).catch(mostrarLogin); else mostrarLogin();

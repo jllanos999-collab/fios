@@ -1,4 +1,4 @@
-// Punto de entrada de TODO mensaje entrante (simulador hoy, WhatsApp Cloud API después).
+// Punto de entrada de TODO mensaje entrante (WhatsApp; en las pruebas, el canal de dev/canal-prueba.mjs).
 // m = { canal, id_externo, wa_id, nombre?, tipo: 'text'|'audio'|'location'|'button'|'image',
 //       texto?, boton_id?, boton_titulo?, lat?, lng?, media?: {mime, base64} }
 // ctx = { db, llm, canal, programar(orderId, ms), reloj?, alAlertar? }

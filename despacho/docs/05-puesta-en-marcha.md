@@ -23,7 +23,7 @@ Los secretos `CLOUDFLARE_API_TOKEN` y `CLOUDFLARE_ACCOUNT_ID` del Fi.OS sirven s
 insert into admin_users(user_id, role, display_name, alert_wa_id)
 values ('PEGA-AQUI-EL-UID', 'owner', 'Tu nombre', '1809XXXXXXX');
 ```
-`alert_wa_id` es el WhatsApp donde te llegan las alarmas críticas (con el simulador, aparecen en ese “teléfono”). Para un operador de confianza usa `'operator'`: puede atender pedidos y alarmas pero **no** cambiar tarifa, tasa ni comisión.
+`alert_wa_id` es el WhatsApp donde te llegan las alarmas críticas. Para un operador de confianza usa `'operator'`: puede atender pedidos y alarmas pero **no** cambiar tarifa, tasa ni comisión.
 
 ## 5. Primer uso del panel
 1. Entra con tu correo → **Ajustes**: tasa del día, tarifa por distancia (prueba con “Cotizar”) y comisión (60%).
@@ -40,11 +40,13 @@ values ('PEGA-AQUI-EL-UID', 'owner', 'Tu nombre', '1809XXXXXXX');
 ### Socios
 Al escribir, un socio recibe su menú: **Pedido listo** (avisa al repartidor asignado), **Pedir repartidor** (te llega una alarma y le respondes desde el chat) y **Hablar con encargado**. También pueden escribir “P-1023 listo”. Todo lo demás te llega como aviso. El teléfono de un comercio del catálogo también se reconoce como socio.
 
-## 6. Probar con el simulador
-**Simulador** → elige un teléfono. Como repartidor toca “Disponible”; como cliente (agrega un número nuevo) escribe “Hola, quiero…”, manda el 📍 y di cómo pagas. Verás el resumen con botones, las ofertas a los repartidores, la carrera, el cobro y la liquidación. Todo queda en **Pedidos**, **Cuentas** y **Auditoría IA**.
+## 6. Probar
+Desde WhatsApp, con el número del negocio: un repartidor escribe y toca “Disponible”; otro teléfono escribe como cliente “Hola, quiero…”, manda el 📍 y dice cómo paga. Todo queda en **Pedidos**, **Finanzas** y **Auditoría IA**.
 
-## 7. APK del panel
-Ya apunta a `https://despacho.manueljllanos999.workers.dev`; se genera solo con cada cambio del panel (**Actions → Despacho · APK del panel**). El APK se descarga en *Artifacts* (`Despacho-Panel-apk`).
+## 7. App de Android
+- **El panel se actualiza solo.** La app solo es el marco: abre el panel publicado en `https://despacho.manueljllanos999.workers.dev`. Al publicar (subir el número de `despacho/PUBLICAR`), la app abierta carga la versión nueva en cuanto se toca una pestaña. La versión se ve al final de **Más**.
+- **Instalador:** `https://etjlxjtifsghdfhxznii.supabase.co/storage/v1/object/public/app/Despacho.apk`. Solo se hace otro cuando cambia `despacho/apk` (ícono, permisos, arranque). El flujo **Despacho · APK del panel** lo firma, lo instala encima del anterior en un teléfono virtual, comprueba que abre y lo publica. La app instalada avisa y se actualiza encima, sin desinstalar.
+- **La firma es siempre la misma.** La llave está en el almacén privado `firma` de Supabase (la crea el flujo la primera vez; nadie la ve ni está en el repositorio). `despacho/apk/huella.txt` es su huella pública: si no coincide, el flujo se detiene. **No borrar ese almacén:** sin esa llave habría que desinstalar la app en cada teléfono.
 
 ## 8. WhatsApp real (Meta) — fase 4
 1. En Meta for Developers crea la app de WhatsApp Business y obtén el **Phone number ID** y un **token permanente**.
@@ -66,7 +68,8 @@ WhatsApp solo deja mandar mensajes libres a quien escribió en las últimas 24 h
 | API del panel y permisos (dueño vs operador) | Probado (CI) |
 | Prompts contra Gemini real con cascada de modelos | Evaluación 12/12 (CI con tu clave) |
 | Zona de reparto, envíos fuera de zona con aprobación del dueño, socios | Probado de punta a punta y en la API (CI); 2 casos nuevos en la evaluación con Gemini |
-| Panel y simulador | Revisado en navegador (escritorio y móvil) |
+| Panel | Revisado en navegador (escritorio y móvil) |
+| App de Android | Cada instalador se prueba en un teléfono virtual: instalado encima del anterior y abriendo el panel |
 | Worker en Cloudflare + Supabase | Empaqueta bien y el adaptador está probado con respuestas simuladas; **la primera corrida real es el paso 3** |
 | WhatsApp de Meta | Firma y lectura del webhook probadas; el envío real se prueba en la fase 4 |
 | Fotos de tickets | Se guardan en el pedido; no se leen automáticamente (el monto se confirma con botones) |

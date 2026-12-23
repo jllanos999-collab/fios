@@ -1,4 +1,4 @@
-// Canal WhatsApp Cloud API (Meta). Misma interfaz que el simulador: enviar(wa_id, salida).
+// Canal WhatsApp Cloud API (Meta). Misma interfaz que el canal de pruebas (dev/canal-prueba.mjs): enviar(wa_id, salida).
 // Además: verificación de firma del webhook, traducción del webhook a mensajes internos y descarga de audios.
 const GRAPH = 'https://graph.facebook.com/v21.0';
 const corta = (s, n) => (String(s).length > n ? String(s).slice(0, n - 1) + '…' : String(s));

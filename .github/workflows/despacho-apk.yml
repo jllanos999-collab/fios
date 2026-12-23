@@ -1,20 +1,26 @@
 name: Despacho · APK del panel
-# Empaqueta despacho/panel como app Android (Capacitor). Se descarga desde la pestaña Actions → Artifacts.
-# Dirección del servidor y Supabase (públicas) ya puestas por defecto; las variables DESPACHO_API_URL, DESPACHO_SUPABASE_URL y DESPACHO_SUPABASE_ANON_KEY las reemplazan si existen.
+# La app de Android. Solo es el marco: abre el panel publicado, que siempre es el último, así que NO hay que hacer otra app cuando
+# cambia el panel. Se construye al cambiar despacho/apk (ícono, permisos, arranque), se firma siempre con la misma llave, se prueba
+# instalándola encima de la publicada en un teléfono virtual y se publica en un enlace fijo; la app instalada avisa que hay otra.
+# El número de versión es el de la corrida de este flujo (siempre sube): no cambiar el nombre de este archivo.
 on:
   workflow_dispatch:
   push:
     paths:
-      - 'despacho/panel/**'
       - 'despacho/apk/**'
       - '.github/workflows/despacho-apk.yml'
 permissions:
   contents: read
+concurrency:
+  group: despacho-apk
 defaults:
   run:
-    working-directory: despacho/apk
+    shell: bash   # con pipefail: si falla la firma o la publicación, el flujo se detiene aunque la salida pase por tee
+env:
+  VERSION: ${{ github.run_number }}
+  SB_URL: ${{ vars.DESPACHO_SUPABASE_URL || 'https://etjlxjtifsghdfhxznii.supabase.co' }}
 jobs:
-  apk:
+  construir:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,59 +31,54 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - name: Preparar la web con la dirección del servidor
-        env:
-          API: ${{ vars.DESPACHO_API_URL || 'https://despacho.manueljllanos999.workers.dev' }}
-          SB_URL: ${{ vars.DESPACHO_SUPABASE_URL || 'https://etjlxjtifsghdfhxznii.supabase.co' }}
-          SB_ANON: ${{ vars.DESPACHO_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV0amx4anRpZnNnaGRmaHh6bmlpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc1NzIzMTksImV4cCI6MjExMzE0ODMxOX0.0_N4gvEjTCWBsB-2f9DICFp_Hz5eFUUnFqNzxZQglK8' }}
-        run: |
-          mkdir -p www
-          cp -r ../panel/. www/
-          python3 - <<'PY'
-          import json, os
-          cfg = {'api': os.environ.get('API', ''), 'supabaseUrl': os.environ.get('SB_URL', ''), 'supabaseAnonKey': os.environ.get('SB_ANON', '')}
-          open('www/config.js', 'w', encoding='utf8').write('window.DESPACHO_CONFIG = ' + json.dumps(cfg) + ';\n')
-          print('API:', cfg['api'] or '(vacía: configura la variable DESPACHO_API_URL)')
-          PY
-      - name: Instalar dependencias
-        run: npm install
-      - name: Crear proyecto Android
-        run: |
-          npx cap add android
-          npx cap sync android
-      - name: Aplicar icono
+      - name: Construir
         run: |
           python3 -m pip install pillow --break-system-packages || python3 -m pip install pillow
-          python3 - <<'PY'
-          import os, glob
-          from PIL import Image, ImageDraw
-          src = Image.open('../panel/icono-512.png').convert('RGBA')
-          frente = Image.open('../panel/icono-frente.png').convert('RGBA')   # logo dentro de la zona segura del ícono adaptable
-          res = 'android/app/src/main/res'
-          for d, (s, f) in {'mdpi': (48, 108), 'hdpi': (72, 162), 'xhdpi': (96, 216), 'xxhdpi': (144, 324), 'xxxhdpi': (192, 432)}.items():
-              dd = res + '/mipmap-' + d
-              os.makedirs(dd, exist_ok=True)
-              a = src.resize((s, s), Image.LANCZOS)
-              a.save(dd + '/ic_launcher.png')
-              m = Image.new('L', (s, s), 0)
-              ImageDraw.Draw(m).ellipse((0, 0, s - 1, s - 1), fill=255)
-              r = a.copy(); r.putalpha(m); r.save(dd + '/ic_launcher_round.png')
-              frente.resize((f, f), Image.LANCZOS).save(dd + '/ic_launcher_foreground.png')
-          for x in glob.glob(res + '/drawable*/ic_launcher_foreground.xml'):
-              os.remove(x)
-          os.makedirs(res + '/values', exist_ok=True)
-          open(res + '/values/ic_launcher_background.xml', 'w').write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#080D0D</color>\n</resources>\n')
-          os.makedirs(res + '/mipmap-anydpi-v26', exist_ok=True)
-          for n in ('ic_launcher', 'ic_launcher_round'):
-              open(res + '/mipmap-anydpi-v26/' + n + '.xml', 'w').write('<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/ic_launcher_background"/>\n    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n</adaptive-icon>\n')
-          PY
-      - name: Compilar APK
-        working-directory: despacho/apk/android
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk ../../../Despacho-Panel.apk
+          despacho/apk/construir.sh
+      - name: Firmar con la llave de siempre
+        env:
+          KEY: ${{ secrets.DESPACHO_SUPABASE_SERVICE_KEY }}
+        run: node despacho/apk/firmar.mjs despacho/apk/sin-firmar.apk Despacho-Panel.apk | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: Despacho-Panel-apk
           path: Despacho-Panel.apk
+  probar:
+    needs: construir
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Despacho-Panel-apk
+      - name: Encender un teléfono virtual
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          IMG="system-images;android-34;google_apis;x86_64"; SDK=$ANDROID_HOME/cmdline-tools/latest/bin
+          (yes || true) | $SDK/sdkmanager --install emulator platform-tools "$IMG" > /dev/null
+          echo no | $SDK/avdmanager create avd -n tel -k "$IMG" -d pixel_6
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          $ANDROID_HOME/emulator/emulator -avd tel -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulador.log 2>&1 &
+          timeout 300 $ANDROID_HOME/platform-tools/adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+      - name: Instalar encima de la publicada y abrir
+        run: despacho/apk/probar.sh Despacho-Panel.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas-app
+          path: |
+            captura-*.png
+            emulador.log
+  publicar:
+    needs: probar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Despacho-Panel-apk
+      - name: Publicar en el enlace fijo
+        env:
+          KEY: ${{ secrets.DESPACHO_SUPABASE_SERVICE_KEY }}
+        run: node despacho/apk/publicar.mjs Despacho-Panel.apk "$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"

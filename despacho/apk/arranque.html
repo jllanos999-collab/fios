@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<!-- Lo único que va dentro del APK. Comprueba que hay conexión y abre el panel publicado, que siempre es el último:
+     por eso los cambios del panel llegan solos, sin instalar nada. Si el panel no carga, Capacitor vuelve aquí (server.errorPath). -->
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Despacho</title>
+  <style>
+    html, body { height: 100%; margin: 0; }
+    body { display: grid; place-items: center; background: radial-gradient(120% 80% at 50% 0%, #12302D 0%, #080D0D 60%) #080D0D; color: #A9BDB9;
+      font: 16px/1.45 system-ui, Roboto, sans-serif; text-align: center; }
+    main { display: grid; gap: 18px; justify-items: center; padding: 24px; }
+    img { width: 240px; height: 240px; }
+    p { margin: 0; min-height: 3em; max-width: 300px; }
+    button { font: 600 1rem system-ui, Roboto, sans-serif; min-height: 48px; padding: 0 28px; border: 0; border-radius: 8px; background: #00BFA5; color: #080D0D; }
+    [hidden] { visibility: hidden; display: block; }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="logo.svg" alt="Chamaquito Express">
+    <p id="estado" role="status">Abriendo…</p>
+    <button id="otra" hidden>Reintentar</button>
+  </main>
+  <script>
+    var PANEL = 'https://despacho.manueljllanos999.workers.dev/';
+    var estado = document.getElementById('estado'), otra = document.getElementById('otra'), espera;
+    function esperar(texto) { estado.textContent = texto; otra.hidden = false; clearTimeout(espera); espera = setTimeout(abrir, 5000); }
+    function abrir() {
+      clearTimeout(espera); otra.hidden = true; estado.textContent = 'Abriendo…';
+      // Primero se pregunta si el servidor responde: así nunca se ve la pantalla de error del navegador
+      var tarde = new Promise(function (_, no) { setTimeout(no, 10000); });
+      Promise.race([fetch(PANEL + 'salud', { mode: 'no-cors', cache: 'no-store' }), tarde]).then(function () {
+        sessionStorage.setItem('intento', Date.now());
+        location.replace(PANEL);
+      }, function () { esperar(navigator.onLine ? 'La conexión está muy lenta o se cayó. Probando otra vez…' : 'No hay internet. Revisa el WiFi o los datos.'); });
+    }
+    otra.onclick = abrir;
+    addEventListener('online', abrir);
+    // Si acaba de intentarlo y volvió aquí, el panel no cargó: se espera un poco en vez de insistir sin parar
+    if (Date.now() - Number(sessionStorage.getItem('intento') || 0) < 15000) esperar('El sistema no responde. Probando otra vez…'); else abrir();
+  </script>
+</body>
+</html>

@@ -4,7 +4,7 @@
   "main": "src/worker.js",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
-  "assets": { "directory": "../panel", "binding": "ASSETS", "run_worker_first": ["/config.js", "/api/*", "/sim/*", "/webhook/*"] },
+  "assets": { "directory": "../panel", "binding": "ASSETS", "run_worker_first": ["/config.js", "/api/*", "/webhook/*"] },
   "triggers": { "crons": ["* * * * *"] },
   "durable_objects": {
     "bindings": [
@@ -17,11 +17,11 @@
     // URL del proyecto Supabase y su clave pública (anon). Ninguna de las dos es secreta.
     "SUPABASE_URL": "https://etjlxjtifsghdfhxznii.supabase.co",
     "SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV0amx4anRpZnNnaGRmaHh6bmlpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc1NzIzMTksImV4cCI6MjExMzE0ODMxOX0.0_N4gvEjTCWBsB-2f9DICFp_Hz5eFUUnFqNzxZQglK8",
-    // 'sim' = simulador del panel; 'whatsapp' = Meta Cloud API
-    "CANAL": "sim",
+    // Número de WhatsApp (Phone number ID de Meta): lo pone el flujo de publicación
     "WA_PHONE_ID": "",
-    "SIMULADOR": "si",
-    // Orígenes que pueden llamar la API (panel web y APK de Capacitor)
+    // Número de despacho/PUBLICAR: lo pone el flujo de publicación. El panel abierto lo compara con el suyo para saber si hay otra versión
+    "VERSION": "",
+    // Orígenes que pueden llamar la API además del propio Worker (la app anterior llevaba el panel dentro y llamaba desde https://localhost)
     "PANEL_ORIGENES": "https://localhost,capacitor://localhost"
   }
 }
