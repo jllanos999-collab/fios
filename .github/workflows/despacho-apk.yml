@@ -56,12 +56,19 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           IMG="system-images;android-34;google_apis;x86_64"; SDK=$ANDROID_HOME/cmdline-tools/latest/bin
+          export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p "$ANDROID_AVD_HOME"   # sin esto, avdmanager lo crea en un sitio y el emulador lo busca en otro
           (yes || true) | $SDK/sdkmanager --install emulator platform-tools "$IMG" > /dev/null
           echo no | $SDK/avdmanager create avd -n tel -k "$IMG" -d pixel_6
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          $ANDROID_HOME/emulator/emulator -avd tel -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulador.log 2>&1 &
-          timeout 300 $ANDROID_HOME/platform-tools/adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
-      - name: Instalar encima de la publicada y abrir
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"; PATH=$ANDROID_HOME/platform-tools:$PATH
+          nohup $ANDROID_HOME/emulator/emulator -avd tel -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulador.log 2>&1 &
+          emulador=$!
+          for _ in $(seq 120); do   # hasta 4 minutos; si el emulador se cae, se sabe enseguida
+            kill -0 $emulador 2>/dev/null || { echo "El emulador se cerró:"; cat emulador.log; exit 1; }
+            if [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then echo "Encendido"; exit 0; fi
+            sleep 2
+          done
+          echo "No terminó de encender:"; tail -40 emulador.log; exit 1
+      - name: Instalar encima de la publicada, abrir y probar sin internet
         run: despacho/apk/probar.sh Despacho-Panel.apk
       - uses: actions/upload-artifact@v4
         if: always()
