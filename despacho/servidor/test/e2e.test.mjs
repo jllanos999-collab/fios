@@ -935,3 +935,31 @@ t('35. "una pizza de tres y medio" es UNA pizza de 350 pesos aunque la IA ponga 
   assert.equal(o.product_amount_estimated_minor, null);
   await bandeja(C);
 });
+
+t('provincias: con dos abiertas, el bot pregunta/usa la del cliente, cobra su precio y ofrece solo a sus repartidores', async () => {
+  const zona = { nombre: 'La Romana', centro: { lat: 18.42332, lng: -68.96635 }, radio_km: 8, dentro: ['La Romana'], fuera: [] };
+  const id = await db.rpc('fn_create_area', { p_actor: OWNER, p_name: 'La Romana', p_zona: zona });
+  await db.rpc('fn_set_delivery_tariff', { p_actor: OWNER, p_category: null, p_currency: 'DOP', p_base: 77500, p_included_km: 15, p_per_km: 0, p_min: 0, p_max_km: 15, p_road_factor: 1.35, p_round_to: 2500, p_area: id });
+  await db.rpc('fn_update_area', { p_actor: OWNER, p_id: id, p_accion: 'abrir' });
+  const [m] = await db.insert('merchants', { name: 'Pica Pollo Romano', category_id: 'comida', lat: 18.424, lng: -68.966, area_id: id });
+  const [it] = await db.insert('catalog_items', { merchant_id: m.id, name: 'Pollo romano', price_minor: 30000 });
+  const [r] = await db.insert('riders', { wa_id: '18095557701', full_name: 'Rosa', status: 'available', area_id: id });
+  const wa = '18097778801';
+  guion('cliente',
+    (u) => { assert.equal(u.zona, null, 'no se sabe dónde está'); assert.equal(u.otras_zonas.length, 2);
+      return cli({ action: 'tools', intent: 'browse', reply: '', area: 'La Romana', tool_requests: [{ tool: 'search_catalog', query: 'pollo' }] }); },
+    (u) => { assert.equal(u.zona.area, 'La Romana'); assert.deepEqual(u.resultados_herramientas[0].result.map((x) => x.id), [it.id], 'solo lo de su provincia');
+      return cli({ intent: 'build_order', reply: 'Anotado, mándame tu ubicación', cart_ops: [{ op: 'add', catalog_item_id: it.id, qty: 1, evidence: 'un pollo' }],
+        order_fields: { category: 'comida', merchant_id: m.id, dropoff_reference: 'frente al parque', payment_method: 'cash' } }); });
+  await texto(wa, 'Estoy en La Romana, quiero un pollo, frente al parque, pago en efectivo');
+  assert.equal((await pedidoDe(wa)).area_id, id);
+  await llega(wa, { tipo: 'location', lat: 18.6140, lng: -68.7490 });
+  assert.match(textos(await bandeja(wa)), /fuera de nuestra zona de reparto \(\*La Romana\*\)/, 'comercio en una provincia y entrega en otra');
+  await llega(wa, { tipo: 'location', lat: 18.43, lng: -68.97 });
+  const o = await pedidoDe(wa);
+  assert.equal(o.status, 'awaiting_customer_confirmation');
+  assert.equal(Number(o.delivery_fee_minor), 77500, 'precio de su provincia');
+  await boton(wa, `ped:conf:${o.id}`);
+  assert.deepEqual((await db.select('dispatch_offers', { where: { order_id: o.id } })).map((x) => x.rider_id), [r.id]);
+  await db.rpc('fn_update_area', { p_actor: OWNER, p_id: id, p_accion: 'cerrar' });
+});

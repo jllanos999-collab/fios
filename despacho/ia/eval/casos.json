@@ -876,6 +876,55 @@
         "cart_min": 1,
         "item": "2[.,]5|dos (libras )?y media"
       }
+    },
+    {
+      "id": "p1",
+      "agente": "cliente",
+      "mensaje": "Hola, estoy en La Romana, quiero comprar dos fundas de hielo en el colmado",
+      "contexto": {
+        "otras_zonas": [
+          {
+            "area": "La Romana",
+            "nombre": "La Romana",
+            "dentro": [
+              "La Romana"
+            ]
+          }
+        ]
+      },
+      "espera": {
+        "area": "La Romana",
+        "reply_no_incluye": "no repartimos|fuera de"
+      }
+    },
+    {
+      "id": "p2",
+      "agente": "cliente",
+      "mensaje": "Buenas, necesito que me compren un hielo",
+      "contexto": {
+        "zona": null,
+        "otras_zonas": [
+          {
+            "area": "La Altagracia",
+            "nombre": "Higüey hasta La Otra Banda",
+            "dentro": [
+              "Higüey",
+              "La Otra Banda"
+            ]
+          },
+          {
+            "area": "La Romana",
+            "nombre": "La Romana",
+            "dentro": [
+              "La Romana"
+            ]
+          }
+        ]
+      },
+      "espera": {
+        "area": "",
+        "reply_incluye": "d[oó]nde|pueblo|ubicaci|zona|Higüey"
+      }
     }
   ],
   "fotos": [

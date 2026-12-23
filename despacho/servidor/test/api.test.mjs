@@ -210,3 +210,40 @@ t('foto del catálogo: subir, cambiar el nombre la vuelve a mirar, aprobar y qui
   assert.equal(r.image_status, null); assert.equal(r.image_url, null);
   ctx.llm = antes;
 });
+
+t('provincias: el dueño agrega una, con sus precios, repartidores y comercios; un operador no', async () => {
+  const datos = { name: 'La Romana', nombre: 'La Romana', lat: 18.42332, lng: -68.96635, radio_km: 8, dentro: 'La Romana, Romana', fuera: '' };
+  assert.equal((await api('POST', '/api/areas', datos, { a: authOperador })).cuerpo.error, 'ONLY_OWNER');
+  const principal = (await api('GET', '/api/yo')).cuerpo.areas[0];
+  const antes = (await api('GET', '/api/ajustes')).cuerpo;
+  const id = (await api('POST', '/api/areas', datos)).cuerpo.id;
+  assert.equal((await api('POST', '/api/areas', datos)).cuerpo.error, 'AREA_DUPLICATE');
+  const de = async (x) => (await api('GET', '/api/areas')).cuerpo.find((a) => a.id === x);
+  assert.equal((await de(id)).is_active, false, 'nace cerrada');
+  assert.equal(Number((await de(id)).tarifa.base_minor), Number(antes.tarifa.base_minor), 'empieza con los precios vigentes');
+  assert.equal((await api('POST', '/api/ajustes/tarifa', { base_minor: 90000, included_km: 1, per_km_minor: 5000, min_minor: 90000, max_km: 10, area_id: id })).status, 200);
+  assert.equal((await api('POST', '/api/ajustes/comision', { bps: 7000, area_id: id })).status, 200);
+  assert.equal(Number((await de(id)).tarifa.base_minor), 90000);
+  assert.equal((await de(principal.id)).comision_bps, antes.comision_bps, 'la otra provincia no cambió');
+  assert.equal(Number((await api('GET', '/api/ajustes')).cuerpo.tarifa.base_minor), Number(antes.tarifa.base_minor));
+  const r = await api('POST', '/api/repartidores', { full_name: 'Rosa Romana', wa_id: '18095559901', area_id: id });
+  assert.equal(r.cuerpo.area_id, id);
+  assert.equal((await api('POST', '/api/repartidores', { full_name: 'Sin Decir', wa_id: '18095559902' })).cuerpo.area_id, principal.id);
+  assert.deepEqual((await api('GET', '/api/repartidores?area=' + id)).cuerpo.map((x) => x.full_name), ['Rosa Romana']);
+  assert.equal((await api('GET', '/api/comercios?area=' + id)).cuerpo.length, 0);
+  for (const x of ['tablero', 'inicio', 'pedidos', 'finanzas', 'reportes', 'ajustes']) assert.equal((await api('GET', `/api/${x}?area=${id}`)).status, 200, x);
+  assert.equal((await api('POST', '/api/areas/' + principal.id, { accion: 'cerrar' })).cuerpo.error, 'AREA_LAST_ACTIVE');
+  assert.equal((await api('POST', '/api/areas/' + id, { accion: 'borrar' })).cuerpo.error, 'AREA_NOT_EMPTY');
+  assert.equal((await api('POST', '/api/areas/' + id, { accion: 'abrir' })).status, 200);
+  assert.equal((await api('POST', '/api/ajustes/zona/probar', { lat: 18.42, lng: -68.97 })).cuerpo.area, 'La Romana');
+  assert.equal((await api('POST', '/api/areas/' + id, { accion: 'cerrar' })).status, 200);
+});
+
+t('encargados por provincia: la alarma llega a los suyos y a los de todas', async () => {
+  const { encargados } = await import('../src/alertas.js');
+  const [a, b] = (await api('GET', '/api/yo')).cuerpo.areas;
+  await api('POST', '/api/ajustes/encargados', { encargados: [{ wa_id: '8095550101', nombre: 'Todas' }, { wa_id: '8095550102', nombre: 'A', area_id: a.id }, { wa_id: '8095550103', nombre: 'B', area_id: b.id }] });
+  const n = async (x) => (await encargados(db, x)).map((e) => e.nombre).filter((e) => ['Todas', 'A', 'B'].includes(e));
+  assert.deepEqual(await n(b.id), ['Todas', 'B']);
+  assert.deepEqual(await n(null), ['Todas', 'A', 'B']);
+});

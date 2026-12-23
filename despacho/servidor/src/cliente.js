@@ -1,5 +1,5 @@
 // Turno de un CLIENTE: herramientas de solo lectura → salida JSON → guardas → aplicar/confirmar/escalar.
-import { verificarTurnoCliente } from '../../ia/lib/guardas.js';
+import { verificarTurnoCliente, yaLoDijo } from '../../ia/lib/guardas.js';
 import { equivalente } from '../../ia/lib/numeros.js';
 import { esquemaDe } from './llm.js';
 import { ajuste, ahoraIso, crearIncidente, enviar, escalar, guardarEstado, historial, obtenerConversacion, registrarIA, tasaActual, formatear } from './base.js';
@@ -48,15 +48,16 @@ async function pedidoEnCurso(ctx, cliente) {
 }
 
 // ---------------------------------------------------------------- herramientas (solo lectura)
-async function herramienta(ctx, conv, cliente, t, vistos) {
+async function herramienta(ctx, conv, cliente, t, vistos, area) {
+  const p_area = await areaParaBuscar(ctx, area);
   switch (t.tool) {
     case 'list_merchants': {
-      const r = await ctx.db.rpc('fn_list_merchants', { p_category: t.category ?? null });
+      const r = await ctx.db.rpc('fn_list_merchants', { p_category: t.category ?? null, p_area });
       r.forEach((m) => vistos.merchants.add(m.id));
       return r;
     }
     case 'search_catalog': case 'get_merchant': {
-      const { items: r, menus } = await ctx.db.rpc('fn_search_all', { p_query: t.query ?? '', p_merchant: uuidONull(t.merchant_id), p_category: t.category ?? null });
+      const { items: r, menus } = await ctx.db.rpc('fn_search_all', { p_query: t.query ?? '', p_merchant: uuidONull(t.merchant_id), p_category: t.category ?? null, p_area });
       menus.forEach((m) => vistos.merchants.add(m.merchant_id));
       r.forEach((i) => { vistos.items.add(i.id); vistos.merchants.add(i.merchant_id); });
       if (menus.length) return { items: r, menus };
@@ -64,7 +65,7 @@ async function herramienta(ctx, conv, cliente, t, vistos) {
       return r;
     }
     case 'lookup_business':
-      return buscarNegocio(ctx, conv, t.query, (await zona(ctx))?.nombre);
+      return buscarNegocio(ctx, conv, t.query, area?.zona?.nombre);
     case 'get_saved_addresses':
       return (await ctx.db.select('customer_addresses', { where: { customer_id: cliente.id }, order: 'last_used_at.desc', limit: 5 }))
         .map((a) => ({ id: a.id, label: a.label, reference: a.reference }));
@@ -77,8 +78,8 @@ async function herramienta(ctx, conv, cliente, t, vistos) {
       if (!d?.merchant || d.dropoff_lat == null) return { ok: false, falta: 'ubicacion_o_comercio' };
       try {
         const q = await ctx.db.rpc('fn_quote_delivery', { p_category: d.category_id, p_from_lat: d.merchant.lat, p_from_lng: d.merchant.lng,
-          p_to_lat: d.dropoff_lat, p_to_lng: d.dropoff_lng });
-        const z = await ctx.db.rpc('fn_zone_check', { p_lat: d.dropoff_lat, p_lng: d.dropoff_lng });
+          p_to_lat: d.dropoff_lat, p_to_lng: d.dropoff_lng, p_area: d.area_id });
+        const z = await revisarZona(ctx, d.dropoff_lat, d.dropoff_lng, d.area_id);
         return { ok: q.ok && z.ok, cobertura: q.ok && z.ok ? 'si' : 'no', dentro_de_la_zona: z.ok };   // sin precio: lo da el resumen
       } catch (e) { return { ok: false, error: String(e.message).split(':')[0] }; }
     }
@@ -87,16 +88,17 @@ async function herramienta(ctx, conv, cliente, t, vistos) {
 }
 // Búsqueda de respaldo: cada palabra con sentido del mensaje por separado (la búsqueda exige todas las palabras juntas)
 const VACIAS = new Set('que qué tienen tienes tiene hay venden ofrecen como cómo cuanto cuánto estan están esta está para precio precios menu menú quiero dame mandame mándame favor oye hola buenas carta cual cuál cuales cuáles algo los las unos unas del por con más mas ahora todos todas foto fotos imagen imagenes imágenes enseñame enséñame muestrame muéstrame enviame envíame pasame pásame puedes'.split(' '));
-async function busquedaDelSistema(ctx, texto, draft, vistos) {
+async function busquedaDelSistema(ctx, texto, draft, vistos, area) {
+  const p_area = await areaParaBuscar(ctx, area);
   const palabras = [...new Set(String(texto).toLowerCase().normalize('NFC').match(/\p{L}{4,}/gu) ?? [])].filter((w) => !VACIAS.has(w)).slice(0, 4);
   const vistosIds = new Set(), salida = [], menus = new Map();
   for (const w of palabras.length ? palabras : ['']) {
-    const { items: r, menus: mm } = await ctx.db.rpc('fn_search_all', { p_query: w, p_merchant: draft?.merchant_id ?? null, p_category: null });
+    const { items: r, menus: mm } = await ctx.db.rpc('fn_search_all', { p_query: w, p_merchant: draft?.merchant_id ?? null, p_category: null, p_area });
     mm.forEach((m) => { menus.set(m.menu_id, m); vistos.merchants.add(m.merchant_id); });
     for (const i of r) if (!vistosIds.has(i.id)) { vistosIds.add(i.id); salida.push(i); }
   }
   if (!salida.length && !menus.size) {   // nada con esas palabras: lo que hay abierto, para ofrecer alternativas reales
-    for (const m of (await ctx.db.rpc('fn_list_merchants', { p_category: null })).slice(0, 3)) {
+    for (const m of (await ctx.db.rpc('fn_list_merchants', { p_category: null, p_area })).slice(0, 3)) {
       for (const i of await ctx.db.rpc('fn_search_catalog', { p_query: '', p_merchant: m.id, p_category: null })) if (!vistosIds.has(i.id)) { vistosIds.add(i.id); salida.push(i); }
     }
   }
@@ -115,7 +117,7 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
   const resultados = [];
   let draft = await borrador(ctx, conv);
   let r, salida, v, nota = null, reintento = false, fotos = [], menus = [];
-  const z = await zona(ctx);
+  let area = await areaDe(ctx, conv, draft, cliente);
   // Mensajes anteriores del cliente (sin el actual): una cita de ahí es real, no inventada
   const previos = (await historial(ctx, conv, 12)).filter((x) => x.autor === 'cliente').map((x) => x.texto);
   if (previos.at(-1) === texto) previos.pop();
@@ -125,11 +127,12 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
   const negocio = await ajuste(ctx, 'business_name', 'Chamaquito Express');
   const enCurso = draft ? null : await pedidoEnCurso(ctx, cliente).then((o) => (o ? { code: o.code, status: o.status } : null));
   for (let paso = 0; paso < 5; paso++) {
+    const { z, otras } = await zonaParaIA(ctx, area);
     const ctxModelo = {
       negocio: negocio ?? 'Chamaquito Express',
       primer_mensaje: mensajes.length <= 1,
       cliente: { nombre: cliente.name },
-      zona: z ? { nombre: z.nombre, dentro: z.dentro, fuera: z.fuera, envios_fuera: z.envios_fuera } : null,
+      zona: z, ...(otras ? { otras_zonas: otras } : {}),
       borrador: draft ? resumenParaIA(draft) : null,
       ...(!draft && conv.state?.pin ? { ubicacion_recibida: true } : {}),
       hora_local: horaLocal(ahoraIso(ctx)),
@@ -143,11 +146,12 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
       return escalar(ctx, conv, { motivo: 'IA no disponible: ' + r.error, orderId: draft?.id });
     }
     salida = r.salida;
+    if (salida?.area) area = await fijarArea(ctx, conv, draft, salida.area, [texto, ...previos]) ?? area;
     if (salida?.action === 'tools' && salida.tool_requests?.length && paso < 3) {
       for (const t of salida.tool_requests) {
         // la misma búsqueda dos veces no trae nada nuevo
         const igual = resultados.find((x) => x.tool === t.tool && (x.args.query ?? '') === (t.query ?? '') && (x.args.merchant_id ?? '') === (t.merchant_id ?? ''));
-        resultados.push({ tool: t.tool, args: t, result: igual ? { repetida: true, nota: 'Ya hiciste esta búsqueda; usa ese resultado.' } : await herramienta(ctx, conv, cliente, t, vistos) });
+        resultados.push({ tool: t.tool, args: t, result: igual ? { repetida: true, nota: 'Ya hiciste esta búsqueda; usa ese resultado.' } : await herramienta(ctx, conv, cliente, t, vistos, area) });
       }
       await registrarIA(ctx, { conv, orderId: draft?.id, agente: 'cliente', r, motivos: ['tools'] });
       continue;
@@ -163,23 +167,27 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
     if (!reintento && paso < 3) {
       const yaBusco = resultados.some((x) => BUSQUEDAS.includes(x.tool));
       const promete = salida?.action !== 'tools' && !yaBusco && PROMETE_BUSCAR.test(salida?.reply ?? '');
+      const repregunta = yaLoDijo(salida, texto);
+      const enOtra = await zonaNuestra(ctx, area, salida);   // lo dio por fuera, pero es otra provincia que sí atendemos
       const escalaPorPrecio = (salida?.action === 'escalate' || salida?.need_human) && salida?.need_human_reason === 'unverified_price';
-      if (promete || escalaPorPrecio) {
+      if (promete || escalaPorPrecio || repregunta || enOtra) {
         reintento = true;
-        nota = promete
+        nota = enOtra ? `Ese lugar SÍ lo atendemos: pertenece a "${enOtra}". Pon area: "${enOtra}" y sigue con el pedido normal (si es llevar algo de una zona nuestra a otra, regla 13).`
+          : repregunta ? 'El cliente YA dijo lo que quiere en este mensaje. No se lo vuelvas a preguntar: anótalo en cart_ops (con evidence) y order_fields, y pide solo lo que falta.'
+          : promete
           ? 'Dijiste que ibas a buscar pero no pediste herramientas. Pide search_catalog o list_merchants ahora (action "tools").'
           : 'No escales por precios ni por el menú: pide search_catalog y pon los ids en show_items; el sistema muestra los precios reales.';
-        await registrarIA(ctx, { conv, orderId: draft?.id, agente: 'cliente', r, motivos: [promete ? 'promete_buscar_sin_herramienta' : 'escala_por_precio'], valida: false });
+        await registrarIA(ctx, { conv, orderId: draft?.id, agente: 'cliente', r, motivos: [enOtra ? 'zona_nuestra' : repregunta ? 'ya_lo_dijo' : promete ? 'promete_buscar_sin_herramienta' : 'escala_por_precio'], valida: false });
         continue;
       }
     }
-    v = await verificar(ctx, salida, texto, draft, vistos, resultados.some((x) => BUSQUEDAS.includes(x.tool)), previos);
+    v = await verificar(ctx, salida, texto, draft, vistos, resultados.some((x) => BUSQUEDAS.includes(x.tool)), previos, area);
     await registrarIA(ctx, { conv, orderId: draft?.id, agente: 'cliente', r, motivos: v.motivos,
       valida: v.decision !== 'retry', escalada: v.decision === 'escalate' });
     // No buscó en el catálogo antes de hablar del menú: el sistema busca por las palabras del cliente y se lo da
     if (v.decision === 'retry' && v.motivos.some((x) => x.startsWith('debe_buscar')) && paso < 4) {
       resultados.push({ tool: 'search_catalog', args: { tool: 'search_catalog', query: texto, por: 'sistema' },
-        result: await busquedaDelSistema(ctx, texto, draft, vistos) });
+        result: await busquedaDelSistema(ctx, texto, draft, vistos, area) });
       nota = 'El sistema ya buscó en el catálogo por ti (resultados_herramientas). Responde con esos resultados: pon los ids en show_items; si no hay, dilo y ofrece lo que sí hay.';
       continue;
     }
@@ -276,7 +284,7 @@ async function textoMenu(ctx, ids) {
   return '\n\n' + bloques.join('\n\n') + (hayViejo ? '\n\n* precio de referencia, se confirma en el resumen' : '') + '\n\n_El delivery se calcula con tu ubicación._';
 }
 
-async function verificar(ctx, salida, texto, draft, vistos, buscoCatalogo = false, previos = []) {
+async function verificar(ctx, salida, texto, draft, vistos, buscoCatalogo = false, previos = [], area = null) {
   const ids = [...vistos.items];
   const items = ids.length ? await ctx.db.select('catalog_items', { where: { id: ['in', ids] } }) : [];
   const mids = [...vistos.merchants, ...(draft?.merchant_id ? [draft.merchant_id] : [])];
@@ -287,7 +295,7 @@ async function verificar(ctx, salida, texto, draft, vistos, buscoCatalogo = fals
     ? (await menusEnviables(ctx, mio, new Set(mids))).map((m) => m.texto).join(' | ') : '';
   return verificarTurnoCliente(salida, SCHEMA(), {
     menuTexto, texto, buscoCatalogo, pideFoto: pideFoto(texto), textosPrevios: previos, ahora: new Date(ahoraIso(ctx)), precioViejoDias: Number(await ajuste(ctx, 'price_stale_days', 7)),
-    categoria: salida?.order_fields?.category ?? draft?.category_id, merchantActual: draft?.merchant_id, envioMarcado: draft?.shipping_mode === 'intercity', lugaresFuera: (await zona(ctx))?.fuera ?? [],
+    categoria: salida?.order_fields?.category ?? draft?.category_id, merchantActual: draft?.merchant_id, envioMarcado: draft?.shipping_mode === 'intercity', lugaresFuera: (await zonaParaIA(ctx, area)).z?.fuera ?? [],
     catalogo: new Map(items.map((i) => [i.id, i])), comercios: new Map(comercios.map((m) => [m.id, m])),
   });
 }
@@ -329,7 +337,7 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
   if (!interurbano && (salida.intent === 'out_of_zone' || f.out_of_zone_place)) {
     // Un borrador local sin nada todavía (ni productos ni pines) era para esto mismo: no sirve, se descarta
     if (d && !d.items.length && d.pickup_lat == null && d.dropoff_lat == null) { await descartarBorrador(ctx, conv, d, 'el pedido era fuera de la zona'); d = null; }
-    const lugar = f.out_of_zone_place || (await zona(ctx))?.fuera?.find((x) => sinTilde(v?.texto ?? salida._texto).includes(sinTilde(x))) || 'sin especificar';
+    const lugar = f.out_of_zone_place || (await areaDe(ctx, conv, d, cliente))?.zona?.fuera?.find((x) => sinTilde(v?.texto ?? salida._texto).includes(sinTilde(x))) || 'sin especificar';
     await alertaFueraDeZona(ctx, conv, { lugar, respuesta: salida.reply, orderId: d?.id });
     return enviar(ctx, conv, { texto: salida.reply }, d?.id);
   }
@@ -338,7 +346,8 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
     const [cat] = await ctx.db.select('categories', { where: { id: categoria }, limit: 1 });
     const pin = conv.state?.pin;
     const [nuevo] = await ctx.db.insert('orders', { kind: cat.default_order_kind, category_id: categoria, customer_id: cliente.id,
-      customer_name_snapshot: cliente.name, merchant_id: merchantId, dropoff_lat: pin?.lat ?? null, dropoff_lng: pin?.lng ?? null });
+      customer_name_snapshot: cliente.name, merchant_id: merchantId, dropoff_lat: pin?.lat ?? null, dropoff_lng: pin?.lng ?? null,
+      ...(conv.state?.area_id ? { area_id: conv.state.area_id } : {}) });   // la base decide: comercio → pin → esta
     await guardarEstado(ctx, conv, { draft_order_id: nuevo.id, pin: null });
     d = await cargarPedido(ctx, nuevo.id);
   }
@@ -453,20 +462,20 @@ export async function intentarResumen(ctx, conv, d, replyIA) {
   }
   const plan = d.payment_plan || {};
 
-  const z = await ctx.db.rpc('fn_zone_check', { p_lat: d.dropoff_lat, p_lng: d.dropoff_lng });
+  const z = await revisarZona(ctx, d.dropoff_lat, d.dropoff_lng, d.area_id);
   if (!z.ok) return fueraDeZonaPorPin(ctx, conv, z, d.id);
 
   let origen = d.merchant ? { lat: d.merchant.lat, lng: d.merchant.lng } : { lat: d.pickup_lat, lng: d.pickup_lng };
   let origenAprox = false;
   if (origen.lat == null && !d.merchant) {   // mandado a un negocio sin pin: se cotiza desde el centro de la zona (aprox.)
-    const zz = await zona(ctx);
+    const zz = (await areaDe(ctx, conv, d))?.zona;
     if (zz?.centro?.lat != null) { origen = { lat: zz.centro.lat, lng: zz.centro.lng }; origenAprox = true; }
   }
   if (origen.lat == null) return escalar(ctx, conv, { motivo: 'el comercio no tiene ubicación cargada', orderId: d.id });
   let q;
   try {
     q = await ctx.db.rpc('fn_quote_delivery', { p_category: d.category_id, p_from_lat: origen.lat, p_from_lng: origen.lng,
-      p_to_lat: d.dropoff_lat, p_to_lng: d.dropoff_lng });
+      p_to_lat: d.dropoff_lat, p_to_lng: d.dropoff_lng, p_area: d.area_id });
   } catch (e) { return escalar(ctx, conv, { motivo: 'no se pudo cotizar: ' + String(e.message).split(':')[0], orderId: d.id }); }
   if (!q.ok) return escalar(ctx, conv, { motivo: `fuera de cobertura (${q.km} km)`, orderId: d.id,
     aviso: 'Esa dirección queda fuera de nuestra zona normal. Te comunico con una persona del equipo para ver si podemos ayudarte 🙏' });
@@ -495,7 +504,52 @@ export async function intentarResumen(ctx, conv, d, replyIA) {
 const botonesResumen = (d) => [{ id: `ped:conf:${d.id}`, titulo: 'Confirmar' }, { id: `ped:camb:${d.id}`, titulo: 'Cambiar algo' }, { id: `ped:canc:${d.id}`, titulo: 'Cancelar' }];
 
 // ---------------------------------------------------------------- zona de reparto
-export const zona = (ctx) => ajuste(ctx, 'service_area', null);
+// Provincias abiertas. Con una sola todo es como siempre; con varias hay que saber en cuál está el cliente.
+async function areasAbiertas(ctx) {
+  const leer = () => ctx.db.select('areas', { where: { is_active: true }, order: 'created_at.asc' });
+  return ctx._turno ? (ctx._turno.areas ??= leer()) : leer();
+}
+// La del pedido → la que dijo o la de su pin → la de su último pedido → null (varias abiertas y no se sabe)
+async function areaDe(ctx, conv, d, cliente) {
+  const as = await areasAbiertas(ctx);
+  if (as.length <= 1) return as[0] ?? null;
+  for (const id of [d?.area_id, conv?.state?.area_id, cliente?.area_id]) { const a = id && as.find((x) => x.id === id); if (a) return a; }
+  return null;
+}
+const areaParaBuscar = async (ctx, area) => ((await areasAbiertas(ctx)).length > 1 ? area?.id ?? null : null);
+const lugaresDe = (a) => [a.name, a.zona?.nombre, ...(a.zona?.dentro ?? [])].filter(Boolean).map(sinTilde);
+const esDe = (a, lugar) => { const l = sinTilde(lugar).trim(); return !!l && lugaresDe(a).some((x) => x === l || x.startsWith(l + ' ') || l.startsWith(x + ' ')); };
+// Lo que ve la IA: la zona del cliente (null = preguntar) y, si hay más provincias abiertas, cuáles son
+async function zonaParaIA(ctx, area) {
+  const as = await areasAbiertas(ctx), z = area?.zona;
+  if (as.length <= 1) return { z: z ? { nombre: z.nombre, dentro: z.dentro, fuera: z.fuera, envios_fuera: z.envios_fuera } : null };
+  const otras = as.filter((a) => a.id !== area?.id);
+  return { otras: otras.map((a) => ({ area: a.name, nombre: a.zona.nombre, dentro: a.zona.dentro })),
+    z: z ? { area: area.name, nombre: z.nombre, dentro: z.dentro, fuera: (z.fuera ?? []).filter((l) => !otras.some((a) => esDe(a, l))), envios_fuera: z.envios_fuera } : null };
+}
+// La IA dice en qué provincia está el cliente: vale si existe y el cliente la nombró (o un lugar de ahí).
+// Con comercio o punto de recogida ya puesto manda el pedido.
+async function fijarArea(ctx, conv, d, nombre, textos) {
+  const as = await areasAbiertas(ctx);
+  if (as.length <= 1) return null;
+  const a = as.find((x) => esDe(x, nombre)), dicho = sinTilde(textos.join(' | '));
+  if (!a || !lugaresDe(a).some((l) => dicho.includes(l.replace(/ \(.*$/, '')))) return null;
+  if (d && (d.merchant_id || d.pickup_lat != null || d.dropoff_lat != null)) return null;
+  if (conv.state?.area_id !== a.id) await guardarEstado(ctx, conv, { area_id: a.id });
+  if (d && d.area_id !== a.id) { await ctx.db.update('orders', { id: d.id }, { area_id: a.id }); d.area_id = a.id; }
+  return a;
+}
+async function zonaNuestra(ctx, area, salida) {
+  const lugar = salida?.order_fields?.out_of_zone_place;
+  if (!lugar || salida.order_fields.shipping_mode === 'intercity') return null;
+  const as = await areasAbiertas(ctx);
+  return as.length > 1 ? as.find((a) => a.id !== area?.id && esDe(a, lugar))?.name ?? null : null;
+}
+// Un punto en una provincia cerrada cuenta como fuera
+async function revisarZona(ctx, lat, lng, area = null) {
+  const z = await ctx.db.rpc('fn_zone_check', { p_lat: lat, p_lng: lng, p_area: area });
+  return { ...z, ok: z.ok && z.abierta !== false };
+}
 
 // Alarma al dueño (una cada 30 min por conversación) para que revise si la IA respondió bien
 async function alertaFueraDeZona(ctx, conv, { lugar, km = null, respuesta = null, orderId = null }) {
@@ -525,7 +579,7 @@ async function pedirAprobacionEnvio(ctx, conv, d, replyIA) {
   if (!(d.payment_plan || {}).method) falta.push('cómo pagas (efectivo o transferencia)');
   if (falta.length) return enviar(ctx, conv, { texto: 'Para pasarle tu envío al encargado me falta:\n• ' + falta.join('\n• ') }, d.id);
   if (d.pickup_lat != null) {
-    const z = await ctx.db.rpc('fn_zone_check', { p_lat: d.pickup_lat, p_lng: d.pickup_lng });
+    const z = await revisarZona(ctx, d.pickup_lat, d.pickup_lng, d.area_id);
     if (!z.ok) return fueraDeZonaPorPin(ctx, conv, z, d.id);
   }
   const estado = d.owner_approval?.status;
@@ -557,7 +611,10 @@ export async function enviarResumenAprobado(ctx, orderId) {
 // silencioso: llegó junto con un texto (mismo lote): se guarda sin contestar; el turno del texto responde por los dos
 export async function ubicacionCliente(ctx, conv, lat, lng, { silencioso = false } = {}) {
   const d = await borrador(ctx, conv);
-  const z = await ctx.db.rpc('fn_zone_check', { p_lat: lat, p_lng: lng });
+  // Si ya se sabe de dónde sale (comercio o recogida), el punto tiene que ser de esa misma provincia
+  const recoge = d && (d.shipping_mode === 'intercity' || (d.kind === 'parcel' && d.pickup_lat == null));
+  const z = await revisarZona(ctx, lat, lng, d && (d.merchant_id || (!recoge && d.pickup_lat != null)) ? d.area_id : null);
+  if (z.ok && z.area_id && !d?.merchant_id && conv.state?.area_id !== z.area_id && (await areasAbiertas(ctx)).length > 1) await guardarEstado(ctx, conv, { area_id: z.area_id });
   const enviarSi = (salida, orderId) => (silencioso ? null : enviar(ctx, conv, salida, orderId));
   if (!d) {
     await guardarEstado(ctx, conv, { pin: { lat, lng } });

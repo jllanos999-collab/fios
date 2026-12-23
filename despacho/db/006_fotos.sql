@@ -11,6 +11,7 @@ alter table catalog_items add constraint catalog_items_image_status_check
 create index if not exists catalog_items_foto_pendiente on catalog_items (image_checked_at) where image_status = 'pendiente';
 
 -- Igual que en 002, más la foto: la IA sabe si hay foto enviable y qué se ve en ella
+drop function if exists fn_search_catalog(text, uuid, text, uuid);   -- la de 009: con las dos a la vez, la llamada de 007 sería ambigua
 create or replace function fn_search_catalog(p_query text, p_merchant uuid default null, p_category text default null)
 returns jsonb language sql stable set search_path = public, pg_temp as $$
   with q as (select nullif(trim(coalesce(p_query, '')), '') as t),

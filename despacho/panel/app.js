@@ -73,6 +73,8 @@ const ERRORES = {
   TARIFF_ONLY_OWNER: 'Solo el dueño puede cambiar la tarifa.', FX_RATE_OUT_OF_RANGE: 'Esa tasa no parece real (30–150).',
   MERCHANT_OVERPAY: 'Ese pago supera lo que se le debe al comercio.', ORDER_BAD_TRANSITION: 'Ese cambio de estado no está permitido.',
   RIDER_HAS_ACTIVE_ORDERS: 'El repartidor tiene pedidos activos.', SETTLE_NEEDS_ACTOR: 'Falta el responsable.', no_autorizado: 'Sesión vencida.',
+  AREA_DUPLICATE: 'Ya tienes una provincia con ese nombre.', AREA_LAST_ACTIVE: 'Tiene que quedar al menos una provincia abierta.', AREA_NAME_REQUIRED: 'Falta el nombre de la provincia.',
+  AREA_NOT_EMPTY: 'Ya tiene repartidores, comercios o pedidos: no se puede borrar, pero sí cerrar.', ZONE_NAME_REQUIRED: 'Falta el nombre de la zona.',
   ONLY_OWNER: 'Solo el dueño puede ver o cambiar esto.', FX_ONLY_OWNER: 'Solo el dueño cambia la tasa.', FX_BAD_DISCOUNT: 'El descuento debe estar entre 0 y 20 pesos.', BAD_PHONE: 'Hay un número que no parece válido (ej.: 809-555-1234).',
   ZONE_ONLY_OWNER: 'Solo el dueño puede cambiar la zona.', ZONE_BAD_CENTER: 'El centro no parece estar en RD.', ZONE_BAD_RADIUS: 'Radio entre 0.5 y 80 km.',
   APPROVAL_ONLY_OWNER: 'Solo el dueño aprueba envíos.', APPROVAL_NOT_PENDING: 'Ese envío ya no espera aprobación.', APPROVAL_NEEDS_DESTINATION: 'Falta a dónde lleva el paquete el repartidor.',
@@ -111,6 +113,21 @@ async function api(metodo, ruta, body) {
   return j;
 }
 const GET = (r) => api('GET', r), POST = (r, b = {}) => api('POST', r, b);
+
+// Provincias: con una sola no se ve nada de esto; con varias se elige arriba cuál mirar (vacío = todas)
+let areas = [], areaSel = localStorage.getItem('despacho.area') ?? '';
+const varias = () => areas.length > 1;
+const nombreArea = (id) => (varias() ? areas.find((a) => a.id === id)?.name ?? '' : '');
+const chipArea = (id) => (nombreArea(id) ? crudo(h` <span class="chip turq">${nombreArea(id)}</span>`) : '');
+const conArea = (ruta) => (varias() && areaSel ? `${ruta}${ruta.includes('?') ? '&' : '?'}area=${areaSel}` : ruta);
+const campoArea = (id) => (varias() ? crudo(h`<label class="ancho">Provincia <select name="area_id">${areas.map((a) => crudo(h`<option value="${a.id}" ${a.id === (id ?? (areaSel || areas[0].id)) ? 'selected' : ''}>${a.name}</option>`))}</select></label>`) : '');
+function pintarAreas(lista) {
+  areas = lista ?? [];
+  if (!areas.some((a) => a.id === areaSel)) areaSel = '';
+  $('#area-sel').hidden = !varias(); $('#marca-txt').hidden = varias();
+  $('#area-sel').innerHTML = h`<option value="">Todas las provincias</option>${areas.map((a) => crudo(h`<option value="${a.id}" ${a.id === areaSel ? 'selected' : ''}>${a.name}${a.is_active ? '' : ' (cerrada)'}</option>`))}`;
+}
+$('#area-sel').addEventListener('change', (e) => { areaSel = e.target.value; localStorage.setItem('despacho.area', areaSel); comercioSel = null; Object.assign(filtroPed, { comercio: '', repartidor: '' }); recargar(); });
 async function intentar(fn, ok) { try { const r = await fn(); if (ok) avisar(ok); return r; } catch (e) { avisar(e.message, true); return null; } }
 
 function mostrarLogin() {
@@ -187,7 +204,7 @@ const PESTANAS = [
   { id: 'inicio', nombre: 'Inicio' }, { id: 'pedidos', nombre: 'Pedidos' },
   { id: 'finanzas', nombre: 'Finanzas', dueno: true }, { id: 'reportes', nombre: 'Reportes', dueno: true }, { id: 'mas', nombre: 'Más' },
 ];
-const PADRE = { repartidores: 'mas', catalogo: 'mas', socios: 'mas', ajustes: 'mas', auditoria: 'mas' };
+const PADRE = { repartidores: 'mas', catalogo: 'mas', socios: 'mas', ajustes: 'mas', auditoria: 'mas', provincias: 'mas', provincia: 'mas' };
 let vistaActual = 'inicio';
 const VISTAS = {};
 function pintarNav() {
@@ -252,7 +269,7 @@ function grafico(puntos, { resaltarUltima = true } = {}) {
 
 // ---------------------------------------------------------------- INICIO
 VISTAS.inicio = async () => {
-  const [d, incidentes, ini] = await Promise.all([GET('/api/tablero'), GET('/api/incidentes'), GET('/api/inicio')]);
+  const [d, incidentes, ini] = await Promise.all([GET(conArea('/api/tablero')), GET('/api/incidentes'), GET(conArea('/api/inicio'))]);
   actualizarAlarma(incidentes.filter((i) => i.severity === 'critical' && i.status === 'open').length);
   const gan = Object.fromEntries((d.ganancias_hoy ?? []).map((g) => [g.currency, g]));
   const activos = Object.values(d.pedidos_activos ?? {}).reduce((a, b) => a + Number(b), 0);
@@ -302,7 +319,7 @@ const saldoRider = (minor) => (Number(minor) > 0 ? h`<div class="m verde">${dine
 function tarjetaIncidente(i) {
   return crudo(h`<div class="alerta ${i.severity}"><div class="sev"></div><div>
     <p><b>${i.summary}</b></p>
-    <p class="sutil">${hace(i.created_at)} · ${i.kind}${i.status === 'acknowledged' ? ' · reconocida' : ''}</p>
+    <p class="sutil">${nombreArea(i.area_id) ? nombreArea(i.area_id) + ' · ' : ''}${hace(i.created_at)} · ${i.kind}${i.status === 'acknowledged' ? ' · reconocida' : ''}</p>
     <div class="acciones izq">
       ${i.conversation_id ? crudo(h`<button class="chico primario" data-acc="conversacion" data-id="${i.conversation_id}">Abrir chat</button>`) : ''}
       ${i.order_id ? crudo(h`<button class="chico" data-acc="pedido" data-id="${i.order_id}">Ver pedido</button>`) : ''}
@@ -338,7 +355,7 @@ VISTAS.pedidos = async () => {
   const qs = new URLSearchParams({ limite: '200' });
   if (f) qs.set('estado', f);
   for (const k of ['comercio', 'repartidor', 'desde']) if (filtroPed[k]) qs.set(k, filtroPed[k]);
-  const [ps, cs, rs] = await Promise.all([GET('/api/pedidos?' + qs), GET('/api/comercios'), GET('/api/repartidores')]);
+  const [ps, cs, rs] = await Promise.all([GET(conArea('/api/pedidos?' + qs)), GET(conArea('/api/comercios')), GET(conArea('/api/repartidores'))]);
   const comercio = new Map(cs.map((c) => [c.id, c.name])), rider = new Map(rs.map((r) => [r.id, r.full_name]));
   window.__ped = { ps, comercio, rider, cs, rs };
   const extra = [filtroPed.comercio && comercio.get(filtroPed.comercio), filtroPed.repartidor && rider.get(filtroPed.repartidor), filtroPed.desde && 'desde ' + fechaLarga(filtroPed.desde)].filter(Boolean);
@@ -356,7 +373,7 @@ VISTAS.pedidos.despues = () => {
     const vis = ps.filter((p) => !q || [p.code, p.customer_name_snapshot, comercio.get(p.merchant_id), p.pickup_text].some((x) => String(x ?? '').toLowerCase().includes(q)));
     $('#ped-cuenta').textContent = `${vis.length} pedido${vis.length === 1 ? '' : 's'}${ps.length === 200 ? ' (los 200 más recientes)' : ''}`;
     $('#ped-lista').innerHTML = vis.length ? vis.map((p) => h`<div class="item toque" data-acc="pedido" data-id="${p.id}">
-      <div class="t">${p.code} ${crudo(chipEstadoPedido(p.status))}</div>
+      <div class="t">${p.code} ${crudo(chipEstadoPedido(p.status))}${areaSel ? '' : chipArea(p.area_id)}</div>
       <div class="s">${comercio.get(p.merchant_id) ?? p.pickup_text ?? NOMBRE_RUBRO[p.category_id] ?? p.category_id}${p.customer_name_snapshot ? ' → ' + p.customer_name_snapshot : ''}${p.rider_id ? ' · ' + (rider.get(p.rider_id) ?? '') : ''}</div>
       <div class="m">${dinero(p.delivery_fee_minor, p.currency)}<small>${p.delivered_at ? 'entregado ' + hora(p.delivered_at) : hace(p.created_at)}</small></div></div>`).join('')
       : '<p class="vacio">Sin pedidos con esos filtros</p>';
@@ -432,7 +449,7 @@ ACC['fijar-ticket'] = ({ id }) => dialogo(h`<form class="form"><h2 class="ancho"
 let pestFin = 'deudas';
 const PEST_FIN = { deudas: 'Deudas', fondos: 'Fondos', liquidaciones: 'Liquidaciones', movimientos: 'Movimientos' };
 VISTAS.finanzas = async () => {
-  const f = await GET('/api/finanzas');
+  const f = await GET(conArea('/api/finanzas'));
   window.__fin = f;
   const saldo = (r, cur) => Number(r.saldos.find((x) => x.currency === cur)?.balance_minor ?? 0);
   const deben = f.repartidores.filter((r) => saldo(r, 'DOP') > 0 || saldo(r, 'USD') > 0);
@@ -566,7 +583,7 @@ const PERIODOS = {
 const periodo = { clave: 'd7', desde: null, hasta: null };
 VISTAS.reportes = async () => {
   const [desde, hasta] = periodo.clave === 'rango' ? [periodo.desde, periodo.hasta] : PERIODOS[periodo.clave][1]();
-  const r = await GET(`/api/reportes?desde=${desde}&hasta=${hasta}`);
+  const r = await GET(conArea(`/api/reportes?desde=${desde}&hasta=${hasta}`));
   window.__rep = r;
   const d = r.dinero.DOP, a = r.dinero_anterior.DOP;
   const deliveryProm = d.entregados ? Math.round((d.casa + d.repartidores) / d.entregados) : null;
@@ -629,8 +646,8 @@ VISTAS.mas = async () => {
       ${opcion('socios', 'socio', 'Socios', 'Comercios aliados, mensajerías y guaguas')}
     </section>
     ${esDueno() ? crudo(h`<h3>Configuración</h3><section class="tarjeta menu">
-      ${opcion('ajustes', 'mapa', 'Tarifas y zona', 'Precio por km y zona de reparto', 'tarifa')}
-      ${opcion('ajustes', 'moneda', 'Tasa del dólar y comisión', 'Tasa del día y % del repartidor', 'tasa')}
+      ${opcion('provincias', 'mapa', 'Provincias', 'Dónde trabajas: zona, precios y comisión de cada una')}
+      ${opcion('ajustes', 'moneda', 'Tasa del dólar', 'Tasa del día, igual en todas partes', 'tasa')}
       ${opcion('ajustes', 'campana', 'Alarmas y encargados', 'Quién recibe los avisos por WhatsApp', 'alarmas')}
     </section>`) : ''}
     <h3>Supervisión</h3>
@@ -644,7 +661,7 @@ VISTAS.mas = async () => {
 // ---------------------------------------------------------------- REPARTIDORES
 let buscarRider = '';
 VISTAS.repartidores = async () => {
-  const rs = await GET('/api/repartidores');
+  const rs = await GET(conArea('/api/repartidores'));
   window.__riders = rs;
   const s = (r, cur) => Number(r.saldos.find((x) => x.currency === cur)?.balance_minor ?? 0);
   const disp = rs.filter((r) => r.is_active && r.status === 'available').length;
@@ -654,7 +671,7 @@ VISTAS.repartidores = async () => {
     ${esDueno() ? crudo('<p class="nota">Saldo en verde = el repartidor le debe a la casa. En rojo = la casa le debe a él.</p>') : ''}
     <section class="tarjeta"><div class="lista" id="rider-lista">
     ${rs.map((r) => crudo(h`<div class="item" data-buscar="${(r.full_name + ' ' + r.wa_id).toLowerCase()}">
-      <div class="t">${r.full_name} ${crudo(chipRider(r.status))}${r.is_active ? '' : crudo(' <span class="chip">Desactivado</span>')}${r.turno?.status === 'closing' ? crudo(' <span class="chip aviso">Por liquidar</span>') : ''}</div>
+      <div class="t">${r.full_name} ${crudo(chipRider(r.status))}${r.is_active ? '' : crudo(' <span class="chip">Desactivado</span>')}${r.turno?.status === 'closing' ? crudo(' <span class="chip aviso">Por liquidar</span>') : ''}${areaSel ? '' : chipArea(r.area_id)}</div>
       <div class="s">${r.wa_id} · ${(r.skills ?? []).map((k) => NOMBRE_RUBRO[k] ?? k).join(', ') || 'sin rubros'} · ${r.stats?.delivered ?? 0} entregas (30 días)${r.stats?.offers_ignored ? ` · ${r.stats.offers_ignored} ofertas ignoradas` : ''}</div>
       ${esDueno() ? crudo(h`<div class="m ${s(r, 'DOP') > 0 ? 'verde' : s(r, 'DOP') < 0 ? 'rojo' : ''}">${dinero(Math.abs(s(r, 'DOP')))}${s(r, 'USD') ? crudo(h`<small>${dinero(s(r, 'USD'), 'USD')}</small>`) : ''}<small>${s(r, 'DOP') > 0 ? 'debe a la casa' : s(r, 'DOP') < 0 ? 'la casa le debe' : 'al día'}</small></div>`) : ''}
       <div class="acciones izq">
@@ -674,12 +691,13 @@ ACC['rider-editar'] = ({ id }) => {
   dialogo(h`<form class="form"><h2 class="ancho">${x.id ? 'Editar' : 'Nuevo'} repartidor</h2>
     <label>Nombre <input name="full_name" value="${x.full_name ?? ''}" required></label>
     <label>WhatsApp <input name="wa_id" value="${x.wa_id ?? ''}" inputmode="numeric" placeholder="1809…" required></label>
+    ${campoArea(x.area_id)}
     <label>Pedidos a la vez <input name="max_concurrent" type="number" min="1" max="4" value="${x.max_concurrent}"></label>
     <label>Vehículo <input name="vehicle" value="${x.vehicle ?? ''}"></label>
     <fieldset class="ancho fila" style="border:0;padding:0;margin:0"><legend class="sutil" style="margin-bottom:4px">Rubros que atiende</legend>${RUBROS.map((k) => crudo(h`<label class="check"><input type="checkbox" name="sk_${k}" ${x.skills?.includes(k) ? 'checked' : ''}>${NOMBRE_RUBRO[k]}</label>`))}</fieldset>
     <label class="ancho check"><input type="checkbox" name="is_active" ${x.is_active ? 'checked' : ''}> Activo</label>
     ${crudo(botonesDialogo())}</form>`,
-  async (v) => { const r2 = await intentar(() => POST('/api/repartidores', { id: x.id, full_name: v.full_name, wa_id: v.wa_id, max_concurrent: Number(v.max_concurrent), vehicle: v.vehicle,
+  async (v) => { const r2 = await intentar(() => POST('/api/repartidores', { id: x.id, full_name: v.full_name, wa_id: v.wa_id, max_concurrent: Number(v.max_concurrent), vehicle: v.vehicle, area_id: v.area_id,
     skills: RUBROS.filter((k) => v['sk_' + k]), is_active: !!v.is_active }), 'Guardado'); if (r2) recargar(); return !!r2; });
 };
 ACC['rider-estado'] = ({ id }) => dialogo(h`<form class="form"><h2 class="ancho">Cambiar estado</h2>
@@ -695,9 +713,9 @@ ACC['rider-adelanto'] = ({ id, n }) => dialogo(h`<form class="form"><h2 class="a
 // ---------------------------------------------------------------- COMERCIOS Y CATÁLOGO
 let comercioSel = null;
 VISTAS.catalogo = async () => {
-  const cs = await GET('/api/comercios');
+  const cs = await GET(conArea('/api/comercios'));
   window.__comercios = cs;
-  comercioSel ??= cs[0]?.id;
+  if (!cs.some((c) => c.id === comercioSel)) comercioSel = cs[0]?.id ?? null;
   const [items, menus] = comercioSel ? await Promise.all([GET('/api/catalogo?comercio=' + comercioSel), GET(`/api/comercios/${comercioSel}/menus`)]) : [[], []];
   window.__items = items; window.__menus = menus;
   const viejo = (t) => (Date.now() - new Date(t)) / 864e5 > 7;
@@ -706,7 +724,7 @@ VISTAS.catalogo = async () => {
     <div class="dos">
     <section class="tarjeta"><div class="cabeza"><h2>Comercios</h2><button class="chico primario" data-acc="comercio">+ Nuevo</button></div>
       <div class="lista">${cs.length ? cs.map((c) => crudo(h`<div class="item toque ${c.id === comercioSel ? 'activo' : ''}" data-acc="sel-comercio" data-id="${c.id}">
-        <div class="t">${c.name}${c.is_active ? '' : crudo(' <span class="chip">Inactivo</span>')}${c.lat == null ? crudo(' <span class="chip aviso">Sin ubicación</span>') : ''}</div>
+        <div class="t">${c.name}${c.is_active ? '' : crudo(' <span class="chip">Inactivo</span>')}${c.lat == null ? crudo(' <span class="chip aviso">Sin ubicación</span>') : ''}${areaSel ? '' : chipArea(c.area_id)}</div>
         <div class="s">${NOMBRE_RUBRO[c.category_id] ?? c.category_id}${c.phone ? ' · ' + c.phone : ''}</div></div>`)) : crudo('<p class="vacio">Sin comercios todavía</p>')}</div></section>
     <section class="tarjeta"><div class="cabeza"><div><h2>${sel?.name ?? 'Productos'}</h2>${sel ? crudo(h`<p class="sutil">${sel.address_text ?? ''}${sel.default_payer === 'owner' ? ' · le paga el dueño' : ' · le paga el repartidor'}</p>`) : ''}</div>
       ${sel ? crudo(h`<div class="fila"><button class="chico" data-acc="comercio" data-id="${sel.id}">Editar comercio</button><button class="chico primario" data-acc="item">+ Producto</button></div>`) : ''}</div>
@@ -755,6 +773,7 @@ ACC.comercio = ({ id }) => {
     <label class="ancho">Nombre <input name="name" value="${x.name ?? ''}" required></label>
     <label>Rubro <select name="category_id">${RUBROS.map((k) => crudo(h`<option value="${k}" ${k === x.category_id ? 'selected' : ''}>${NOMBRE_RUBRO[k]}</option>`))}</select></label>
     <label>Teléfono <input name="phone" value="${x.phone ?? ''}"></label>
+    ${campoArea(x.area_id)}
     <label class="ancho">Dirección <input name="address_text" value="${x.address_text ?? ''}"></label>
     <label>Latitud <input name="lat" value="${x.lat ?? ''}" inputmode="decimal" placeholder="18.61…"></label>
     <label>Longitud <input name="lng" value="${x.lng ?? ''}" inputmode="decimal" placeholder="-68.70…"></label>
@@ -859,21 +878,96 @@ ACC.socio = ({ id }) => {
 };
 
 // ---------------------------------------------------------------- CONFIGURACIÓN (por secciones; solo el dueño)
-// Lugares de ejemplo para probar la tarifa y la zona
-const LUGARES = [['Higüey centro', 18.6160, -68.7080], ['Higüey norte', 18.6300, -68.7080], ['Higüey oeste', 18.6160, -68.7300], ['La Otra Banda', 18.6502, -68.6628],
-  ['Bávaro (fuera)', 18.6880, -68.4510], ['Santo Domingo (fuera)', 18.4861, -69.9312]];
-let ajSec = 'tarifa';
-const AJ_SECCIONES = { tarifa: 'Tarifas y zona', tasa: 'Tasa del dólar y comisión', alarmas: 'Alarmas y encargados' };
-ACC['aj-sec'] = ({ s }) => { ajSec = s; };   // el data-ir del mismo botón abre la vista
-VISTAS.ajustes = async () => {
-  const [a, cs, encs] = await Promise.all([GET('/api/ajustes'), GET('/api/comercios'), GET('/api/ajustes/encargados')]);
-  const extra = (a.ajustes ?? []).find((x) => x.key === 'alert_extra')?.value ?? [];
-  const pt = a.politica_tasa ?? {};
-  const t = a.tarifa ?? {};
-  const z = (a.ajustes ?? []).find((x) => x.key === 'service_area')?.value ?? {};
-  const rd = (x) => (x == null ? '' : (Number(x) / 100).toFixed(2));
-  const secciones = {
-    tarifa: () => h`<div class="dos">
+// ---------------------------------------------------------------- PROVINCIAS (áreas de trabajo; solo el dueño)
+// Pueblo cabecera de cada provincia (coordenadas de GeoNames): solo sirve para rellenar el formulario, todo se puede cambiar
+const PROVINCIAS = [
+  ['Azua', 'Azua', 18.4532, -70.7349],
+  ['Bahoruco', 'Neiba', 18.4898, -71.4189],
+  ['Barahona', 'Barahona', 18.2086, -71.1007],
+  ['Bávaro – Punta Cana', 'Bávaro, Punta Cana', 18.6391, -68.4192],
+  ['Dajabón', 'Dajabón', 19.5481, -71.7082],
+  ['Distrito Nacional', 'Santo Domingo', 18.4719, -69.8923],
+  ['Duarte', 'San Francisco de Macorís', 19.2938, -70.2529],
+  ['El Seibo', 'El Seibo', 18.7648, -69.0399],
+  ['Elías Piña', 'Comendador', 18.8776, -71.7032],
+  ['Espaillat', 'Moca', 19.3929, -70.5235],
+  ['Hato Mayor', 'Hato Mayor', 18.7658, -69.2558],
+  ['Hermanas Mirabal', 'Salcedo', 19.3777, -70.4172],
+  ['Independencia', 'Jimaní', 18.4878, -71.8515],
+  ['La Altagracia', 'Higüey', 18.615, -68.708],
+  ['La Romana', 'La Romana', 18.4233, -68.9664],
+  ['La Vega', 'La Vega', 19.2203, -70.531],
+  ['María Trinidad Sánchez', 'Nagua', 19.3832, -69.8474],
+  ['Monseñor Nouel', 'Bonao', 18.9415, -70.4111],
+  ['Monte Cristi', 'Monte Cristi', 19.848, -71.646],
+  ['Monte Plata', 'Monte Plata', 18.8075, -69.7843],
+  ['Pedernales', 'Pedernales', 18.0356, -71.7467],
+  ['Peravia', 'Baní', 18.2797, -70.3318],
+  ['Puerto Plata', 'Puerto Plata', 19.7934, -70.6884],
+  ['Samaná', 'Samaná', 19.204, -69.3341],
+  ['San Cristóbal', 'San Cristóbal', 18.4171, -70.1068],
+  ['San José de Ocoa', 'San José de Ocoa', 18.5469, -70.5069],
+  ['San Juan', 'San Juan de la Maguana', 18.8064, -71.2263],
+  ['San Pedro de Macorís', 'San Pedro de Macorís', 18.4539, -69.3086],
+  ['Sánchez Ramírez', 'Cotuí', 19.0539, -70.1512],
+  ['Santiago', 'Santiago', 19.4504, -70.6909],
+  ['Santiago Rodríguez', 'Sabaneta', 19.4784, -71.3393],
+  ['Santo Domingo', 'Santo Domingo Este', 18.4851, -69.8476],
+  ['Valverde', 'Mao', 19.5491, -71.0781],
+];
+const FUERA_COMUN = ['Santo Domingo', 'Santiago', 'La Romana', 'San Pedro de Macorís', 'Higüey', 'Bávaro', 'Punta Cana', 'Puerto Plata', 'La Vega', 'San Cristóbal', 'Samaná', 'Barahona'];
+const rd = (x) => (x == null ? '' : (Number(x) / 100).toFixed(2));
+let areaVer = null;
+const chipAbierta = (a) => crudo(a.is_active ? ' <span class="chip ok">Abierta</span>' : ' <span class="chip aviso">Cerrada</span>');
+VISTAS.provincias = async () => {
+  const as = await GET('/api/areas');
+  window.__areas = as;
+  return h`${volver()}<div class="cabeza"><div><h1>Provincias</h1><p class="sutil">Cada una con su zona, precios, comisión, repartidores y comercios. Agrega más según crezca el negocio.</p></div>
+      <button class="primario" data-acc="area-nueva">+ Agregar</button></div>
+    <section class="tarjeta"><div class="lista">${as.map((a) => crudo(h`<div class="item toque" data-acc="area-ver" data-id="${a.id}"><div class="t">${a.name}${chipAbierta(a)}</div>
+      <div class="s">${a.repartidores} repartidor(es) · ${a.comercios} comercio(s) · ${a.zona.nombre}, ${a.zona.radio_km} km</div>
+      <div class="m">${dineroCorto(a.tarifa?.base_minor)}<small>delivery base</small></div></div>`))}</div></section>`;
+};
+ACC['area-ver'] = ({ id }) => { areaVer = id; ir('provincia'); };
+const refrescarAreas = async () => { const d = await GET('/api/yo').catch(() => null); if (d) pintarAreas(d.areas); };
+ACC['area-nueva'] = () => {
+  const as = window.__areas, libres = PROVINCIAS.filter(([n]) => !as.some((a) => a.name.toLowerCase() === n.toLowerCase()));
+  dialogo(h`<form class="form"><h2 class="ancho">Agregar provincia</h2>
+    <label class="ancho">Provincia <select id="ap-cual">${libres.map(([n], i) => crudo(h`<option value="${i}">${n}</option>`))}<option value="">Otra zona…</option></select></label>
+    <label class="ancho">Nombre <input name="name" required maxlength="60"></label>
+    <label class="ancho">Hasta dónde repartes <input name="nombre" required></label>
+    <label>Centro: latitud <input name="lat" inputmode="decimal" required></label><label>Centro: longitud <input name="lng" inputmode="decimal" required></label>
+    <label>Radio (km) <input name="radio_km" inputmode="decimal" value="8" required></label>
+    <label>Copiar precios de <select name="copiar_de">${as.map((a) => crudo(h`<option value="${a.id}">${a.name}</option>`))}</select></label>
+    <p class="ancho nota">Empieza cerrada: el bot no la atiende hasta que la abras. Así te da tiempo de ponerle repartidores, comercios y precios.</p>
+    ${crudo(botonesDialogo('Agregar'))}</form>`,
+  async (v) => {
+    const r = await intentar(() => POST('/api/areas', { ...v, lat: Number(v.lat), lng: Number(v.lng), radio_km: Number(v.radio_km), dentro: v.nombre,
+      fuera: FUERA_COMUN.filter((x) => ![v.nombre, v.name].some((y) => y.toLowerCase().includes(x.toLowerCase()))) }), 'Provincia agregada');
+    if (r) { await refrescarAreas(); areaVer = r.id; ir('provincia'); } return !!r;
+  });
+  const f = $('#dialogo-cuerpo form'), poner = () => { const [n, pueblo, la, ln] = libres[$('#ap-cual').value] ?? ['', '', '', '']; f.elements.name.value = n; f.nombre.value = pueblo; f.lat.value = la; f.lng.value = ln; };
+  $('#ap-cual').onchange = poner; poner();
+};
+VISTAS.provincia = async () => {
+  const as = await GET('/api/areas');
+  window.__areas = as;
+  const p = as.find((x) => x.id === areaVer) ?? as[0];
+  areaVer = p.id;
+  const [a, cs] = await Promise.all([GET('/api/ajustes?area=' + p.id), GET('/api/comercios?area=' + p.id)]);
+  a.comision_bps = p.comision_bps;
+  const t = p.tarifa ?? {}, z = p.zona;
+  // Puntos para probar: a distintas distancias del centro (1° de latitud ≈ 111 km), más los conocidos si es la zona de Higüey
+  const lugares = [0, 2, 5, 10, 20].map((k) => [k ? `a ${k} km del centro` : 'el centro', (z.centro.lat + k / 111.2).toFixed(4), z.centro.lng])
+    .concat(Math.abs(z.centro.lat - 18.616) < 0.1 && Math.abs(z.centro.lng + 68.708) < 0.1 ? LUGARES : []);
+  const falta = [!p.repartidores && 'repartidores', !p.comercios && 'comercios'].filter(Boolean);
+  return h`${volver('provincias', 'Provincias')}<div class="cabeza"><div><h1>${p.name}${chipAbierta(p)}</h1><p class="sutil">${p.repartidores} repartidor(es) · ${p.comercios} comercio(s). Lo que cambies aquí no toca a las otras provincias.</p></div></div>
+    <div class="fila"><button class="${p.is_active ? '' : 'primario'}" data-acc="area-accion" data-a="${p.is_active ? 'cerrar' : 'abrir'}">${p.is_active ? 'Cerrar provincia' : 'Abrir provincia'}</button>
+      <button data-acc="area-renombrar">Cambiar nombre</button>
+      <button data-acc="area-ir" data-v="repartidores">Repartidores</button><button data-acc="area-ir" data-v="catalogo">Comercios</button>
+      ${p.vacia && as.length > 1 ? crudo('<button data-acc="area-accion" data-a="borrar">Borrar</button>') : ''}</div>
+    ${falta.length ? crudo(h`<p class="nota">Todavía no tiene ${falta.join(' ni ')}.</p>`) : ''}
+    <div class="dos">
       <form class="tarjeta form" id="f-tarifa"><h2 class="ancho">Delivery por distancia</h2>
         <p class="ancho sutil">Precio = base (incluye los primeros km) + precio por km extra. La distancia en línea recta se multiplica por el factor de calles. Se redondea hacia arriba.</p>
         <label>Base (RD$) <input name="base" inputmode="decimal" value="${rd(t.base_minor)}" required></label>
@@ -886,8 +980,8 @@ VISTAS.ajustes = async () => {
         <p class="ancho sutil">Más lejos del máximo de km, el pedido pasa a una persona.</p>
         <div class="acciones ancho"><button class="primario">Guardar tarifa</button></div>
         <div class="ancho seccion" style="border-top:1px solid var(--borde);padding-top:12px"><b>Probar la tarifa</b>
-          <select id="q-desde">${cs.filter((c) => c.lat != null).map((c) => crudo(h`<option value="${c.lat},${c.lng}">Desde: ${c.name}</option>`))}</select>
-          <select id="q-hasta">${LUGARES.map(([n, la, ln]) => crudo(h`<option value="${la},${ln}">Hasta: ${n}</option>`))}</select>
+          <select id="q-desde">${cs.filter((c) => c.lat != null).map((c) => crudo(h`<option value="${c.lat},${c.lng}">Desde: ${c.name}</option>`))}<option value="${z.centro.lat},${z.centro.lng}">Desde: el centro</option></select>
+          <select id="q-hasta">${lugares.map(([n, la, ln]) => crudo(h`<option value="${la},${ln}">Hasta: ${n}</option>`))}</select>
           <div class="fila"><button type="button" data-acc="cotizar">Cotizar</button><b id="q-res" class="num"></b></div></div>
       </form>
       <form class="tarjeta form" id="f-zona"><h2 class="ancho">Zona de reparto</h2>
@@ -900,12 +994,38 @@ VISTAS.ajustes = async () => {
         <label class="ancho">Lugares fuera (ejemplos, separados por coma) <textarea name="fuera" rows="2">${(z.fuera ?? []).join(', ')}</textarea></label>
         <div class="acciones ancho"><button class="primario">Guardar zona</button></div>
         <div class="ancho seccion" style="border-top:1px solid var(--borde);padding-top:12px"><b>Probar un lugar</b>
-          <select id="z-lugar">${LUGARES.map(([n, la, ln]) => crudo(h`<option value="${la},${ln}">${n}</option>`))}</select>
+          <select id="z-lugar">${lugares.map(([n, la, ln]) => crudo(h`<option value="${la},${ln}">${n}</option>`))}</select>
           <div class="fila"><button type="button" data-acc="probar-zona">Probar</button><b id="z-res"></b></div></div>
       </form></div>
+      <form class="tarjeta form" id="f-comision"><h2 class="ancho">Comisión del repartidor</h2>
+        <label class="ancho">% del delivery para el repartidor <input name="pct" inputmode="decimal" value="${(a.comision_bps ?? 6000) / 100}" required></label>
+        <p class="ancho sutil">La casa se queda con el resto. Aplica a pedidos que se confirmen desde ahora; los anteriores conservan la suya.</p>
+        <div class="acciones ancho"><button class="primario">Guardar comisión</button></div></form>
       <section class="tarjeta"><div class="cabeza"><h2>Historial de tarifas</h2></div><div class="lista">
         ${a.historial_tarifas.map((x) => crudo(h`<div class="item"><div class="t">Desde ${fechaHora(x.effective_from)}</div>
-          <div class="s">Base ${dinero(x.base_minor)} (${x.included_km} km) · ${dinero(x.per_km_minor)} por km · máx. ${x.max_km} km</div></div>`))}</div></section>`,
+          <div class="s">Base ${dinero(x.base_minor)} (${x.included_km} km) · ${dinero(x.per_km_minor)} por km · máx. ${x.max_km} km</div></div>`))}</div></section>`;
+};
+ACC['area-ir'] = ({ v }) => { if (varias()) { areaSel = areaVer; localStorage.setItem('despacho.area', areaSel); pintarAreas(areas); } ir(v); };
+ACC['area-accion'] = ({ a }) => {
+  const [titulo, texto] = { abrir: ['¿Abrir esta provincia?', 'El bot empieza a tomar pedidos ahí desde ahora.'], cerrar: ['¿Cerrar esta provincia?', 'El bot deja de tomar pedidos nuevos ahí. Los que ya están en camino siguen normal y no se borra nada.'],
+    borrar: ['¿Borrar esta provincia?', 'Se borran su zona y sus precios. No tiene repartidores, comercios ni pedidos.'] }[a];
+  dialogo(h`<h2>${titulo}</h2><p class="sutil">${texto}</p><div class="acciones"><button data-cerrar>Cancelar</button><button class="primario" id="si-area">Sí</button></div>`);
+  $('#si-area').onclick = async () => { $('#dialogo').close(); if (await intentar(() => POST('/api/areas/' + areaVer, { accion: a }), 'Listo')) { await refrescarAreas(); ir(a === 'borrar' ? 'provincias' : 'provincia'); } };
+};
+ACC['area-renombrar'] = () => dialogo(h`<form class="form"><h2 class="ancho">Cambiar nombre</h2><label class="ancho">Nombre <input name="name" value="${window.__areas.find((x) => x.id === areaVer).name}" required maxlength="60"></label>${crudo(botonesDialogo())}</form>`,
+  async (v) => { const r = await intentar(() => POST('/api/areas/' + areaVer, { accion: 'renombrar', name: v.name }), 'Guardado'); if (r) { await refrescarAreas(); recargar(); } return !!r; });
+
+// Lugares de ejemplo para probar la tarifa y la zona
+const LUGARES = [['Higüey centro', 18.6160, -68.7080], ['Higüey norte', 18.6300, -68.7080], ['Higüey oeste', 18.6160, -68.7300], ['La Otra Banda', 18.6502, -68.6628],
+  ['Bávaro (fuera)', 18.6880, -68.4510], ['Santo Domingo (fuera)', 18.4861, -69.9312]];
+let ajSec = 'tasa';
+const AJ_SECCIONES = { tasa: 'Tasa del dólar', alarmas: 'Alarmas y encargados' };
+ACC['aj-sec'] = ({ s }) => { ajSec = s; };   // el data-ir del mismo botón abre la vista
+VISTAS.ajustes = async () => {
+  const [a, encs] = await Promise.all([GET('/api/ajustes'), GET('/api/ajustes/encargados')]);
+  const extra = (a.ajustes ?? []).find((x) => x.key === 'alert_extra')?.value ?? [];
+  const pt = a.politica_tasa ?? {};
+  const secciones = {
     tasa: () => h`<div class="dos">
       <form class="tarjeta form" id="f-tasa"><h2 class="ancho">Tasa del dólar</h2>
         <p class="ancho"><b class="num" style="font-size:1.2rem">US$1 = RD$${a.tasa ?? '—'}</b>
@@ -916,15 +1036,11 @@ VISTAS.ajustes = async () => {
         <label class="ancho check"><input type="radio" name="modo" value="manual" ${pt.modo === 'manual' ? 'checked' : ''}> Fija a mano: RD$
           <input name="tasa" inputmode="decimal" value="${a.tasa ?? ''}" style="width:6rem"></label>
         <p class="ancho sutil">El bot solo da la tasa si el cliente pregunta. Cada pedido congela la tasa al mostrar el resumen.</p>
-        <div class="acciones ancho"><button class="primario">Guardar tasa</button></div></form>
-      <form class="tarjeta form" id="f-comision"><h2 class="ancho">Comisión del repartidor</h2>
-        <label class="ancho">% del delivery para el repartidor <input name="pct" inputmode="decimal" value="${(a.comision_bps ?? 6000) / 100}" required></label>
-        <p class="ancho sutil">La casa se queda con el resto. Aplica a pedidos que se confirmen desde ahora; los anteriores conservan la suya.</p>
-        <div class="acciones ancho"><button class="primario">Guardar comisión</button></div></form></div>`,
+        <div class="acciones ancho"><button class="primario">Guardar tasa</button></div></form></div>`,
     alarmas: () => h`<form class="tarjeta form" id="f-encargados"><h2 class="ancho">Quién recibe las alarmas</h2>
         <p class="ancho sutil">Además del dueño (${encs.filter((x) => !extra.some((e) => e.wa_id === x.wa_id)).map((x) => x.wa_id).join(', ') || 'sin número'}).
-          Pueden marcar una alarma como atendida o responderle al cliente desde su WhatsApp. Un número por línea: <code>número, nombre</code>.</p>
-        <label class="ancho">Encargados <textarea name="lista" rows="4" placeholder="809-555-1234, Pedro">${extra.map((x) => `${x.wa_id}, ${x.nombre}`).join('\n')}</textarea></label>
+          Pueden marcar una alarma como atendida o responderle al cliente desde su WhatsApp. Un número por línea: <code>número, nombre</code>.${varias() ? crudo(' Para que reciba solo las de una provincia, agrégala al final: <code>número, nombre, provincia</code>.') : ''}</p>
+        <label class="ancho">Encargados <textarea name="lista" rows="4" placeholder="809-555-1234, Pedro">${extra.map((x) => `${x.wa_id}, ${x.nombre}${nombreArea(x.area_id) ? ', ' + nombreArea(x.area_id) : ''}`).join('\n')}</textarea></label>
         <div class="acciones ancho"><button class="primario">Guardar encargados</button></div></form>`,
   };
   return h`${volver()}<div class="cabeza"><div><h1>${AJ_SECCIONES[ajSec]}</h1><p class="sutil">Configuración · los cambios quedan registrados</p></div></div>
@@ -933,32 +1049,38 @@ VISTAS.ajustes = async () => {
 };
 const confirmar = (texto, fn) => dialogo(h`<h2>¿Guardar el cambio?</h2><p class="sutil">${texto}</p><div class="acciones"><button data-cerrar>Cancelar</button><button class="primario" id="si-conf">Guardar</button></div>`)
   || ($('#si-conf').onclick = async () => { $('#dialogo').close(); await fn(); });
-VISTAS.ajustes.despues = () => {
-  const en = (id, fn) => { const f = $(id); if (f) f.onsubmit = (e) => { e.preventDefault(); fn(e.target, Object.fromEntries(new FormData(e.target))); }; };
+const en = (id, fn) => { const f = $(id); if (f) f.onsubmit = (e) => { e.preventDefault(); fn(e.target, Object.fromEntries(new FormData(e.target))); }; };
+VISTAS.provincia.despues = () => {
   en('#f-tarifa', (_, v) => confirmar('La nueva tarifa se usará en los próximos pedidos que se coticen.', async () => {
-    await intentar(() => POST('/api/ajustes/tarifa', { base_minor: aMinor(v.base), included_km: Number(v.included_km), per_km_minor: aMinor(v.per_km),
+    await intentar(() => POST('/api/ajustes/tarifa', { area_id: areaVer, base_minor: aMinor(v.base), included_km: Number(v.included_km), per_km_minor: aMinor(v.per_km),
       min_minor: v.min ? aMinor(v.min) : 0, max_km: Number(v.max_km), road_factor: Number(v.road_factor), round_to_minor: aMinor(v.round_to) }), 'Tarifa guardada'); recargar(); }));
   en('#f-zona', (_, v) => confirmar('El bot usará la nueva zona desde ahora.', async () => {
-    await intentar(() => POST('/api/ajustes/zona', { nombre: v.nombre, lat: Number(v.lat), lng: Number(v.lng), radio_km: Number(v.radio_km), dentro: v.dentro, fuera: v.fuera }), 'Zona guardada'); recargar(); }));
+    await intentar(() => POST('/api/ajustes/zona', { area_id: areaVer, nombre: v.nombre, lat: Number(v.lat), lng: Number(v.lng), radio_km: Number(v.radio_km), dentro: v.dentro, fuera: v.fuera }), 'Zona guardada'); recargar(); }));
+  en('#f-comision', (f) => confirmar(`El repartidor recibirá ${f.pct.value}% del delivery en los pedidos nuevos.`, async () => {
+    await intentar(() => POST('/api/ajustes/comision', { area_id: areaVer, bps: Math.round(Number(f.pct.value) * 100) }), 'Comisión guardada'); recargar(); }));
+};
+VISTAS.ajustes.despues = () => {
   en('#f-tasa', (f) => confirmar('La tasa nueva se usará en los próximos resúmenes.', async () => {
     const cuerpo = f.modo.value === 'auto' ? { modo: 'auto', descuento: Number(f.descuento.value) } : { modo: 'manual', tasa: Number(f.tasa.value) };
     await intentar(() => POST('/api/ajustes/tasa', cuerpo), 'Tasa guardada'); recargar(); }));
   en('#f-encargados', (f) => {
-    const encargados = f.lista.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [n, ...r] = l.split(','); return { wa_id: n.trim(), nombre: r.join(',').trim() }; });
+    const encargados = f.lista.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [n, nombre = '', prov = ''] = l.split(',').map((x) => x.trim());
+      const a = areas.find((x) => x.name.toLowerCase() === prov.toLowerCase());
+      return { wa_id: n, nombre, prov: prov && !a ? prov : '', area_id: a?.id }; });
+    const mala = encargados.find((x) => x.prov);
+    if (mala) { avisar(`No tienes una provincia llamada “${mala.prov}”.`, true); return; }
     confirmar(`Recibirán las alarmas ${encargados.length} encargado(s) además del dueño.`, async () => { await intentar(() => POST('/api/ajustes/encargados', { encargados }), 'Encargados guardados'); recargar(); });
   });
-  en('#f-comision', (f) => confirmar(`El repartidor recibirá ${f.pct.value}% del delivery en los pedidos nuevos.`, async () => {
-    await intentar(() => POST('/api/ajustes/comision', { bps: Math.round(Number(f.pct.value) * 100) }), 'Comisión guardada'); recargar(); }));
 };
 ACC['probar-zona'] = async () => {
   const [la, ln] = $('#z-lugar').value.split(',').map(Number);
-  const r = await intentar(() => POST('/api/ajustes/zona/probar', { lat: la, lng: ln }));
+  const r = await intentar(() => POST('/api/ajustes/zona/probar', { lat: la, lng: ln, area_id: areaVer }));
   if (r) $('#z-res').textContent = `${Number(r.km).toFixed(1)} km del centro → ${r.ok ? 'dentro ✓' : 'fuera ⛔'}`;
 };
 ACC.cotizar = async () => {
   if (!$('#q-desde').value) { avisar('Ningún comercio tiene ubicación cargada', true); return; }
   const [fl, fg] = $('#q-desde').value.split(',').map(Number), [tl, tg] = $('#q-hasta').value.split(',').map(Number);
-  const q = await intentar(() => POST('/api/ajustes/cotizar', { from_lat: fl, from_lng: fg, to_lat: tl, to_lng: tg }));
+  const q = await intentar(() => POST('/api/ajustes/cotizar', { area_id: areaVer, from_lat: fl, from_lng: fg, to_lat: tl, to_lng: tg }));
   if (q) $('#q-res').textContent = q.ok ? `${Number(q.km).toFixed(2)} km → ${dinero(q.fee_minor)}` : `Fuera de cobertura (${Number(q.km).toFixed(1)} km)`;
 };
 
@@ -988,7 +1110,7 @@ async function vigilarAlarmas() {
 function iniciar(datos) {
   yo = datos ?? yo;
   $('#login').hidden = true; $('#app').hidden = false;
-  pintarNav(); pintarBotonSonido();
+  pintarNav(); pintarBotonSonido(); pintarAreas(yo.areas);
   if (alarma.activa) alarma.ctx ??= new AudioContext();
   ir(sessionStorage.getItem('despacho.ir') ?? 'inicio'); sessionStorage.removeItem('despacho.ir');
   const antes = localStorage.getItem('despacho.version');

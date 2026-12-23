@@ -191,3 +191,12 @@ test('cliente: "por guagua" con intent out_of_zone y sin marcar → el sistema l
   assert.equal(out.order_fields.out_of_zone_place, 'Santiago');
   assert.ok(r.motivos.includes('envio_marcado_por_sistema'));
 });
+
+test('ya dijo lo que quiere: la IA no se lo vuelve a preguntar', async () => {
+  const { yaLoDijo } = await import('../lib/guardas.js');
+  const s = (reply, mas = {}) => ({ action: 'reply', intent: 'build_order', reply, ...mas });
+  assert.ok(yaLoDijo(s('¡Buenas! Chamaquito Express a la orden 🛵 ¿Qué te llevamos hoy?'), 'Quiero una pizza de tres y medio de Little Caesars'));
+  assert.ok(!yaLoDijo(s('¿Qué te llevamos hoy?', { cart_ops: [{ op: 'add' }] }), 'Quiero una pizza'));
+  assert.ok(!yaLoDijo(s('¿Qué te llevamos hoy?'), 'Hola, buenas'));
+  assert.ok(!yaLoDijo(s('Anotado. Mándame tu ubicación'), 'Quiero una pizza'));
+});

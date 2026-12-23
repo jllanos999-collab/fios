@@ -7,11 +7,13 @@ import { ahoraIso, enviar, guardarEstado, obtenerConversacion } from './base.js'
 
 const MAX_REPETICIONES_DEF = 3;
 
-export async function encargados(db) {
+// area: solo los que atienden esa provincia (el dueño y los encargados sin provincia reciben todas)
+export async function encargados(db, area = null) {
   const admins = (await db.select('admin_users')).filter((a) => a.alert_wa_id)
     .map((a) => ({ wa_id: String(a.alert_wa_id), nombre: a.display_name ?? 'Dueño' }));
   const [s] = await db.select('settings', { where: { key: 'alert_extra' }, limit: 1 });
-  const extra = (Array.isArray(s?.value) ? s.value : []).filter((x) => x?.wa_id).map((x) => ({ wa_id: String(x.wa_id), nombre: x.nombre ?? 'Encargado' }));
+  const extra = (Array.isArray(s?.value) ? s.value : []).filter((x) => x?.wa_id).map((x) => ({ wa_id: String(x.wa_id), nombre: x.nombre ?? 'Encargado', area_id: x.area_id ?? null }))
+    .filter((x) => !area || !x.area_id || x.area_id === area);
   const vistos = new Set();
   return [...admins, ...extra].filter((x) => !vistos.has(x.wa_id) && vistos.add(x.wa_id));
 }
@@ -142,7 +144,7 @@ export function botonesAlarma(i) {
 export function crearAlertador(db, canal) {
   return async (i) => {
     if (i.severity !== 'critical') return;
-    for (const a of await encargados(db)) {
+    for (const a of await encargados(db, i.area_id)) {
       await enviarAlarma(db, canal, a.wa_id, i).catch(() => {});
     }
   };
@@ -184,7 +186,7 @@ export async function turnoEncargado(ctx, conv, m, enc) {
       else await ctx.db.update('incidents', { id: i.id }, { status: 'resolved', resolved_at: ahoraIso(ctx), resolution: 'visto · ' + enc.nombre });
       if (conv.state?.atendiendo === i.conversation_id) await guardarEstado(ctx, conv, { atendiendo: null });
       const q = i.conversation_id ? await quien(ctx.db, i) : null;
-      await avisarOtros(ctx, conv.wa_id, `✅ ${enc.nombre} marcó como atendido${q ? ': ' + q.etiqueta : ''}.`);
+      await avisarOtros(ctx, conv.wa_id, `✅ ${enc.nombre} marcó como atendido${q ? ': ' + q.etiqueta : ''}.`, i.area_id);
       return enviar(ctx, conv, { texto: q ? `Listo ✅ Alarma cerrada. El bot vuelve a atender a ${q.etiqueta}.` : 'Listo ✅ Alarma cerrada.' }).then(() => true);
     }
     if (accion === 'yo') {
@@ -193,7 +195,7 @@ export async function turnoEncargado(ctx, conv, m, enc) {
       await reconocerAtencion(ctx, i.conversation_id, enc.nombre);
       await ctx.db.update('conversations', { id: i.conversation_id }, { mode: 'human', state: { ...(q.conv.state ?? {}), atendido_por: conv.wa_id } });
       await guardarEstado(ctx, conv, { atendiendo: i.conversation_id });
-      await avisarOtros(ctx, conv.wa_id, `💬 ${enc.nombre} está atendiendo a ${q.etiqueta}.`);
+      await avisarOtros(ctx, conv.wa_id, `💬 ${enc.nombre} está atendiendo a ${q.etiqueta}.`, i.area_id);
       return enviar(ctx, conv, { texto: `💬 Atendiendo a *${q.etiqueta}*.\nLo que escribas aquí se lo envío tal cual. Cuando termines toca *Terminé* y el bot vuelve a atenderlo.`,
         botones: [{ id: `al:fin:${i.conversation_id}`, titulo: '✅ Terminé' }] }).then(() => true);
     }
@@ -227,6 +229,6 @@ export async function reenviarAlEncargado(ctx, conv, m) {
   return true;
 }
 
-async function avisarOtros(ctx, menos, texto) {
-  for (const a of await encargados(ctx.db)) if (a.wa_id !== String(menos)) await ctx.canal.enviar(a.wa_id, { texto }).catch(() => {});
+async function avisarOtros(ctx, menos, texto, area) {
+  for (const a of await encargados(ctx.db, area)) if (a.wa_id !== String(menos)) await ctx.canal.enviar(a.wa_id, { texto }).catch(() => {});
 }

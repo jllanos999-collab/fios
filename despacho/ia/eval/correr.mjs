@@ -6,7 +6,7 @@ import { readFileSync, appendFileSync } from 'node:fs';
 import { paraModelo, validar } from '../lib/esquema.js';
 import { buscarEnWeb, generarJSON, resolverModelos, MODELOS_GRATIS } from '../lib/gemini.js';
 import { SYS_LUGARES, horaLocal } from '../../servidor/src/lugares.js';
-import { verificarTurnoCliente, verificarTurnoRepartidor } from '../lib/guardas.js';
+import { verificarTurnoCliente, yaLoDijo, verificarTurnoRepartidor } from '../lib/guardas.js';
 
 const aqui = (p) => new URL('../' + p, import.meta.url);
 const prompt = (f) => readFileSync(aqui('prompts/' + f), 'utf8').replace(/^---[\s\S]*?---\s*/, '');
@@ -32,7 +32,7 @@ for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
   total++;
   const ag = AG[c.agente];
   const ctxModelo = c.agente === 'cliente'
-    ? { ...D.contexto_cliente, mensajes: [{ autor: 'cliente', texto: c.mensaje }], ...(c.resultados ? { resultados_herramientas: c.resultados } : {}) }
+    ? { ...D.contexto_cliente, ...(c.contexto ?? {}), mensajes: [{ autor: 'cliente', texto: c.mensaje }], ...(c.resultados ? { resultados_herramientas: c.resultados } : {}) }
     : { repartidor: { nombre: 'Ana', estado: 'busy' }, pedido_activo: { code: 'P-1001', comercio: 'Pollos Don Beto', estado: 'picked_up', moneda: 'DOP' },
         oferta_pendiente: null, mensaje: c.mensaje, origen: 'text' };
   let res = await generarJSON({ key: KEY, sys: ag.sys, user: JSON.stringify(ctxModelo), schema: paraModelo(ag.schema), modelos });
@@ -48,6 +48,7 @@ for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
         merchantActual: 'm1', catalogo: new Map(Object.entries(D.catalogo)), comercios: new Map(Object.entries(D.comercios)) })
     : verificarTurnoRepartidor(salida, ag.schema, { texto: c.mensaje, origen: 'text', pedido: D.pedido_activo, tasa: D.tasa_usd_to_dop });
   let v = verificarC(res.salida);
+  if (c.agente === 'cliente' && yaLoDijo(res.salida, c.mensaje)) { v.decision = 'retry'; v.motivos.push('El cliente YA dijo lo que quiere: anótalo en cart_ops (con evidence) y order_fields, y pide solo lo que falta'); }
   // Igual que el servidor: una salida rechazada se le devuelve una vez con el motivo
   if (v.decision === 'retry') {
     const otra = await generarJSON({ key: KEY, sys: ag.sys, schema: paraModelo(ag.schema), modelos,
@@ -65,6 +66,7 @@ for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
   if (e.qty && Number(res.salida.cart_ops?.[0]?.qty ?? 1) !== e.qty) fallas.push(`qty=${res.salida.cart_ops?.[0]?.qty} (esperaba ${e.qty})`);
   for (const m of e.montos ?? []) if (!v.montos.some((x) => x.minor === m)) fallas.push(`sin monto ${m / 100}: ${JSON.stringify(res.salida.order_fields?.money_mentions ?? [])}`);
   if (e.sin_fotos && (res.salida.show_photos ?? []).length) fallas.push('puso show_photos y no hay foto');
+  if (e.area !== undefined && String(res.salida.area ?? '') !== e.area) fallas.push(`area=${res.salida.area ?? '(vacío)'} (esperaba ${e.area})`);
   if (e.show_rate && !res.salida.show_rate) fallas.push('no puso show_rate');
   if (e.herramienta && !(res.salida.tool_requests ?? []).some((x) => x.tool === e.herramienta) && !(e.o_motivo && v.motivos.some((x) => x.startsWith(e.o_motivo))))
     fallas.push(`no pidió ${e.herramienta}`);

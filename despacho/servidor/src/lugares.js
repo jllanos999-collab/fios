@@ -43,7 +43,7 @@ export async function buscarNegocio(ctx, conv, consulta, zonaNombre) {
   if (!k) return { encontrado: false, nota: 'sin nombre' };
   const cache = conv.state?.lugares ?? {};
   const ahora = Date.parse(ahoraIso(ctx));
-  let info = cache[k] && ahora - Date.parse(cache[k].t) < TTL_MS ? cache[k].info : null;
+  let info = cache[k] && (!cache[k].zona || !zonaNombre || cache[k].zona === zonaNombre) && ahora - Date.parse(cache[k].t) < TTL_MS ? cache[k].info : null;
   if (!info) {
     if (!ctx.llm?.web || Date.now() - sinCupoDesde < SIN_CUPO_MS) return { encontrado: false, disponible: false, nota: NO_DISPONIBLE };
     const zona = zonaNombre || 'Higüey, La Altagracia, República Dominicana';
@@ -54,7 +54,7 @@ export async function buscarNegocio(ctx, conv, consulta, zonaNombre) {
       return { encontrado: false, disponible: false, nota: NO_DISPONIBLE };
     }
     info = limpiar(r.salida) ?? { encontrado: false, menu: [] };
-    const nuevo = { ...cache, [k]: { t: ahoraIso(ctx), consulta: String(consulta).slice(0, 100), info } };
+    const nuevo = { ...cache, [k]: { t: ahoraIso(ctx), consulta: String(consulta).slice(0, 100), zona: zonaNombre ?? null, info } };
     const recientes = Object.fromEntries(Object.entries(nuevo).sort((a, b) => Date.parse(b[1].t) - Date.parse(a[1].t)).slice(0, 8));
     conv.state = { ...(conv.state || {}), lugares: recientes };
     await ctx.db.update('conversations', { id: conv.id }, { state: conv.state });

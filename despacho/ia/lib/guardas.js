@@ -55,6 +55,12 @@ export function enMenu(pedido, menu) {
 const PREGUNTA_MONEDA = /(en )?qu[ée] moneda|pesos o (en )?d[oó]lares|d[oó]lares o (en )?pesos/i;
 const DOLAR = /d[oó]lar|us\$|usd|verdes?\b/i;
 
+// "Quiero una pizza de Little Caesars" y la IA contesta solo "¿qué te llevamos hoy?": ya lo dijo, hay que anotarlo
+const PREGUNTA_QUE = /qu[ée] (te|le|les) (llevamos|traemos|mandamos|buscamos|enviamos)|qu[ée] (quieres|deseas|necesitas|vas a (querer|pedir))|en qu[ée] (te|le) (podemos |puedo )?ayud/i;
+const PIDE_ALGO = /(?<!\p{L})(quiero|dame|m[aá]nda(me|nos)|tr[aá]e(me|nos)|c[oó]mpra(me|nos)|b[uú]sca(me|nos)|necesito)\s+(un|una|uno|unos|unas|dos|tres|cuatro|cinco|medi[ao]|\d+)\s+\p{L}{3,}/iu;
+export const yaLoDijo = (salida, texto) => salida?.action === 'reply' && ['build_order', 'greeting'].includes(salida.intent) && !salida.cart_ops?.length &&
+  PREGUNTA_QUE.test(salida.reply ?? '') && PIDE_ALGO.test(texto ?? '') && !/qu[ée] sucursal|de qu[ée] negocio/i.test(salida.reply);
+
 export function verificarTurnoCliente(salida, schema, ctx) {
   const r = resultado();
   const errores = validar(schema, salida);

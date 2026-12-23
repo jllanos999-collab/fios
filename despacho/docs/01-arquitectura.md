@@ -163,3 +163,9 @@ flowchart TD
 | `servidor/dev/servidor-local.mjs` | Lo mismo sin nube: Postgres local + panel |
 | `panel/` | Panel del dueño (web y app) |
 | `apk/` | App de Android: marco que abre el panel publicado |
+
+## Provincias (áreas de trabajo)
+`db/009_provincias.sql`. Cada fila de `areas` tiene su zona; `riders`, `merchants`, `orders` e `incidents` llevan `area_id`. Tarifas y comisiones con
+`area_id` null son generales; si la provincia tiene la suya, gana la suya. La provincia del pedido la pone la base (comercio → recogida → entrega → la dicha
+→ la última del cliente). Las nuevas nacen cerradas. Con una sola abierta el bot funciona igual que antes; con varias recibe `otras_zonas` y pregunta si no
+sabe dónde está el cliente. El panel filtra con `?area=`; las alarmas nunca se ocultan. `settings.service_area` es solo una copia de la primera.

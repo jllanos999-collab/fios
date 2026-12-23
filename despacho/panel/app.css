@@ -50,6 +50,9 @@ code { background: var(--fondo); padding: 1px 5px; border-radius: 4px; }
 .barra .titulo { display: grid; line-height: 1.15; min-width: 0; }
 .barra .titulo b { font-size: 1rem; }
 .barra .titulo span { font-size: .74rem; color: #9FB3AF; white-space: nowrap; }
+.barra .titulo select { width: auto; max-width: min(46vw, 260px); min-height: 0; padding: 2px 4px 2px 0; margin: 0; border: 0; background: transparent; color: #7FE3D2; font-size: .8rem; font-weight: 600; text-overflow: ellipsis; }
+.barra .titulo select option { color: #111; background: #fff; }
+.barra .titulo [hidden] { display: none; }
 .icono-btn { position: relative; width: 40px; height: 40px; min-height: 0; padding: 0; border-radius: 10px; border: 0; background: rgba(255,255,255,.08); color: #fff;
   display: grid; place-items: center; }
 .icono-btn.on { background: var(--turq); color: var(--negro); }

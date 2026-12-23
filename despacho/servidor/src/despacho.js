@@ -42,7 +42,7 @@ async function lanzarOla(ctx, orderId, nuevaRonda = false) {
   await transicionar(ctx, orderId, 'no_rider', 'system', 'despacho', 'oleadas agotadas');
   await crearIncidente(ctx, { severidad: 'critical', tipo: 'no_rider', orderId, resumen: `${o.code}: ningún repartidor aceptó` });
   await enviarA(ctx, o.customer.wa_id, { texto: `Estamos buscando repartidor para tu pedido ${o.code}. Te aviso apenas alguien lo tome 🙏` }, orderId);
-  const enTurno = await ctx.db.select('riders', { where: { is_active: true, status: ['in', ['paused', 'unconfirmed', 'busy']] } });
+  const enTurno = await ctx.db.select('riders', { where: { is_active: true, status: ['in', ['paused', 'unconfirmed', 'busy']], ...(o.area_id ? { area_id: o.area_id } : {}) } });
   const numerosDueno = new Set((await ctx.db.select('admin_users', { where: { role: 'owner' }, columns: 'alert_wa_id' })).map((a) => a.alert_wa_id));
   for (const r of enTurno) {
     if (r.wa_id === o.customer.wa_id || numerosDueno.has(r.wa_id)) continue;   // ni a quien pidió, ni al dueño (ya tiene la alarma)
@@ -77,7 +77,8 @@ export async function alTemporizador(ctx, orderId) {
 
 // Un repartidor quedó disponible: si hay pedidos sin repartidor, se vuelven a ofrecer
 export async function reintentarSinRepartidor(ctx, wa) {
-  const pendientes = await ctx.db.select('orders', { where: { status: 'no_rider' }, order: 'created_at.asc', limit: 5 });
+  const [r] = await ctx.db.select('riders', { where: { wa_id: wa }, limit: 1 });   // solo los de su provincia
+  const pendientes = await ctx.db.select('orders', { where: { status: 'no_rider', ...(r?.area_id ? { area_id: r.area_id } : {}) }, order: 'created_at.asc', limit: 5 });
   for (const p of pendientes) {
     const [c] = await ctx.db.select('customers', { where: { id: p.customer_id }, limit: 1 });
     if (c?.wa_id !== wa) await iniciarDespacho(ctx, p.id);   // su propio pedido no se le ofrece a él

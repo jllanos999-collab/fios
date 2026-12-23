@@ -21,6 +21,11 @@
       ],
       "description": "tools = necesito datos de la base antes de responder; reply = ya puedo responder; escalate = un humano debe atender"
     },
+    "area": {
+      "type": "string",
+      "maxLength": 60,
+      "description": "Solo si el contexto trae otras_zonas: provincia (campo area) donde está el cliente, si la dijo en sus mensajes"
+    },
     "tool_requests": {
       "type": "array",
       "maxItems": 4,
