@@ -35,16 +35,33 @@ function monedaDe(texto) {
   return 'unspecified';   // "$500" en RD es ambiguo: no se asume
 }
 
+// Forma dominicana de decir dinero: "tres y medio" = 350, "uno y medio" = 150, "dos mil y medio" = 2,500.
+// Con dólares sí es literal ("tres y medio dólares" = 3.50). Si le sigue una medida ("dos y media libras") no es dinero.
+const MEDIDA = '(?:libras?|lbs?|kilos?|galon(?:es)?|litros?|docenas?|onzas?|metros?|pies|yardas?|cajas?|fundas?|horas?|kilometros?|km|cuadras?)';
+export const HAY_MEDIDA = new RegExp(`(?<![a-z])${MEDIDA}(?![a-z])`);
+const SIN_ESE = { do: 2, tre: 3, sinco: 5, sei: 6, nuebe: 9 };   // como lo escribe mucha gente
+const Y_MEDIO = new RegExp(`(?<![a-z0-9.,])(mil|(?:uno|una|un|dos|do|tres|tre|cuatro|cinco|sinco|seis|sei|siete|ocho|nueve|nuebe|[1-9])(?= ?(?:mil |y |½)))( mil)?(?: y (?:medi[oa]|1/2)|\\s?½)(?![a-z])(?! ${MEDIDA}(?![a-z]))`);
+export function montoYMedio(texto) {
+  const m = String(texto ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').match(Y_MEDIO);
+  if (!m) return null;
+  if (m[1] === 'mil') return { cita: m[0], n: 1, mil: true, value: 1500 };
+  const n = UNIDADES[m[1]] ?? SIN_ESE[m[1]] ?? Number(m[1]);
+  return { cita: m[0], n, mil: !!m[2], value: m[2] ? n * 1000 + 500 : n * 100 + 50 };
+}
+
 // "mil quinientos" → 1500 ; "ochocientos noventa y dos" → 892 ; null si no son números
 export function palabrasANumero(frase) {
   const tokens = normalizar(frase).replace(/[^a-z\s]/g, ' ').split(' ').filter((w) => w && w !== 'y');
   if (!tokens.length) return null;
-  let total = 0, actual = 0, vistos = 0;
+  let total = 0, actual = 0, vistos = 0, previa = '';
   for (const w of tokens) {
-    if (w in UNIDADES) { actual += UNIDADES[w]; vistos++; }
+    // "dos cincuenta" = 250, "tres veinticinco" = 325 (nadie dice así 52 ni 28)
+    if (w in UNIDADES && w !== previa && UNIDADES[w] >= 10 && UNIDADES[w] < 100 && actual >= 1 && actual <= 9 && previa !== 'un' && previa !== 'una') { actual = actual * 100 + UNIDADES[w]; vistos++; }
+    else if (w in UNIDADES) { actual += UNIDADES[w]; vistos++; }
     else if (w === 'mil') { total += (actual || 1) * 1000; actual = 0; vistos++; }
     else if (w === 'millon' || w === 'millones') { total += (actual || 1) * 1_000_000; actual = 0; vistos++; }
     else return null;
+    previa = w;
   }
   return vistos ? total + actual : null;
 }
@@ -57,6 +74,14 @@ export function parsearMonto(texto) {
   const currency = monedaDe(t);
   if (currency === 'unspecified') ambiguous.push('moneda_no_dicha');
   if (currency === 'mixed') ambiguous.push('dos_monedas_en_la_frase');
+
+  // 0) "tres y medio" = 350 (va primero: en "2 pizzas de tres y medio" el monto no es el 2)
+  const ym = montoYMedio(crudo);
+  if (ym) {
+    const value = currency === 'USD' && !ym.mil ? ym.n + 0.5 : ym.value;
+    return { value, minor: Math.round(value * 100), currency, ambiguous, source: 'y_medio' };
+  }
+  if (/\by medi[oa]\b|½/.test(t) || /½/.test(crudo)) return null;   // "veinte y medio": no se adivina, se pregunta
 
   // 1) Dígitos: 1,500 · 1,500.50 · 892.50 · 1500 · 1.500 (ambiguo)
   const d = t.match(/(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)/);
@@ -93,7 +118,9 @@ export function parsearMonto(texto) {
   if (dec && vDec == null) return null;
   const words = tramo.split(/\s+/);
   if (words.some((w) => CONFUSABLES.has(w))) ambiguous.push('palabra_confundible');
-  const value = vEntera + (vDec || 0) / 100;
+  // "dos cincuenta dólares" = US$2.50, no 250
+  const corto = currency === 'USD' && /^(uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve) [a-z]+$/.test(entera.trim()) && vEntera >= 110 && vEntera < 1000;
+  const value = (corto ? vEntera / 100 : vEntera) + (vDec || 0) / 100;
   return { value, minor: Math.round(value * 100), currency, ambiguous, source: 'words' };
 }
 

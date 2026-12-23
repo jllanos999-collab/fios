@@ -390,6 +390,8 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
         : equivalente(m.minor, moneda, d.currency, await tasaActual(ctx));
       if (m.kind === 'tip') cambios.tip_minor = moneda === d.currency ? m.minor : equivalente(m.minor, moneda, d.currency, await tasaActual(ctx));
     }
+    // Dijo el precio de varias cosas ("un pollo de dos y medio y un jugo de uno y medio"): el total se sabe en caja, no se toma solo el último
+    if ((v.montos ?? []).filter((m) => m.kind === 'budget').length > 1) cambios.product_amount_estimated_minor = null;
     if (Object.keys(plan).length) cambios.payment_plan = plan;
     if (Object.keys(cambios).length) await ctx.db.update('orders', { id: d.id }, cambios);
     await recalcularEstimado(ctx, d.id);

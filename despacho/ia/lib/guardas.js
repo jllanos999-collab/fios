@@ -5,7 +5,7 @@
 //   retry    → la salida violó una regla de forma; se reintenta una vez con el error
 //   escalate → humano + alarma
 import { validar } from './esquema.js';
-import { normalizar, parsearMonto, equivalente, formatear } from './numeros.js';
+import { normalizar, parsearMonto, montoYMedio, HAY_MEDIDA, equivalente, formatear } from './numeros.js';
 
 const limpio = (t) => normalizar(t).replace(/[^a-z0-9$ ]/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -90,6 +90,16 @@ export function verificarTurnoCliente(salida, schema, ctx) {
   }
   const categoria = salida.order_fields?.category ?? ctx.categoria;
   const permiteTextoLibre = ['farmacia', 'supermercado', 'mandados', 'paqueteria'].includes(categoria);
+
+  // "una pizza de tres y medio" son 350 pesos, no 3.5 pizzas: se corrige aquí aunque la IA lo confunda
+  const ym = montoYMedio(ctx.texto);
+  if (ym && !HAY_MEDIDA.test(normalizar(ctx.texto))) for (const op of salida.cart_ops ?? []) {
+    if (Number(op.qty) !== ym.n + 0.5) continue;
+    op.qty = 1;
+    r.motivos.push('precio_tomado_como_cantidad');
+    const f = (salida.order_fields ??= {});
+    if (!op.catalog_item_id && !(f.money_mentions ?? []).length) f.money_mentions = [{ kind: 'budget', evidence: ym.cita }];
+  }
 
   for (const op of salida.cart_ops ?? []) {
     if (!anclada(op.evidence, ctx.texto)) {

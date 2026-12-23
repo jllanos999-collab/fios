@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parsearMonto, palabrasANumero, equivalente } from '../lib/numeros.js';
+import { montoYMedio, parsearMonto, palabrasANumero, equivalente } from '../lib/numeros.js';
 
 test('palabras a número', () => {
   assert.equal(palabrasANumero('mil quinientos'), 1500);
@@ -44,4 +44,18 @@ test('monto en palabras dentro de una frase', () => {
 test('artículos no son montos', () => {
   assert.equal(parsearMonto('cobré una parte nada más'), null);
   assert.deepEqual(pick(parsearMonto('un mil quinientos pesos')), [150000, 'DOP']);
+});
+
+test('dominicano: "tres y medio" son 350 pesos', () => {
+  const v = (t) => parsearMonto(t)?.value;
+  for (const [t, x] of [['uno y medio', 150], ['dos y medio', 250], ['Tres y medio, es decir 350', 350], ['tres y media', 350], ['nueve y medio', 950],
+    ['3 y medio', 350], ['3½', 350], ['mil y medio', 1500], ['tre y medio', 350], ['do y medio', 250], ['dos mil y medio de compra', 2500], ['dos mil y medio', 2500], ['2 pizzas de tres y medio', 350],
+    ['dos cincuenta', 250], ['uno cincuenta', 150], ['tres veinticinco', 325], ['mil dos cincuenta', 1250]]) assert.equal(v(t), x, t);
+  assert.deepEqual(pick(parsearMonto('tres y medio dólares')), [350, 'USD']);
+  assert.deepEqual(pick(parsearMonto('dos cincuenta dólares')), [250, 'USD']);
+  assert.ok(!parsearMonto('pago con dos y medio').ambiguous.includes('palabra_confundible'));
+  // Lo de siempre no cambia
+  for (const [t, x] of [['cincuenta y dos', 52], ['ochocientos noventa y dos', 892], ['veinte cinco', 25], ['mil quinientos', 1500], ['ciento cincuenta', 150], ['dos mil trescientos', 2300]]) assert.equal(v(t), x, t);
+  assert.equal(parsearMonto('veinte y medio'), null);
+  assert.equal(montoYMedio('dos y media libras de pollo'), null);
 });

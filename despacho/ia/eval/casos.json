@@ -700,6 +700,180 @@
           "no_esta_en_el_menu"
         ]
       }
+    },
+    {
+      "id": "d1",
+      "agente": "cliente",
+      "mensaje": "Buena, yo quiero una pisa de tre y medio de litel sisar",
+      "resultados": [
+        {
+          "tool": "search_catalog",
+          "args": {
+            "tool": "search_catalog",
+            "query": "pizza"
+          },
+          "result": {
+            "items": [],
+            "nota": "no está registrado"
+          }
+        },
+        {
+          "tool": "lookup_business",
+          "args": {
+            "tool": "lookup_business",
+            "query": "Little Caesars"
+          },
+          "result": {
+            "encontrado": true,
+            "nombre": "Little Caesars",
+            "abierto_ahora": true
+          }
+        }
+      ],
+      "espera": {
+        "decision": [
+          "apply",
+          "confirm"
+        ],
+        "sin_motivos": [
+          "ia_pide_humano",
+          "ai_guard"
+        ],
+        "qty": 1,
+        "montos": [
+          35000
+        ]
+      }
+    },
+    {
+      "id": "d2",
+      "agente": "cliente",
+      "mensaje": "Quiero una pizza de tres y medio de Little Caesars",
+      "resultados": [
+        {
+          "tool": "search_catalog",
+          "args": {
+            "tool": "search_catalog",
+            "query": "pizza"
+          },
+          "result": {
+            "items": [],
+            "nota": "no está registrado"
+          }
+        },
+        {
+          "tool": "lookup_business",
+          "args": {
+            "tool": "lookup_business",
+            "query": "Little Caesars"
+          },
+          "result": {
+            "encontrado": true,
+            "nombre": "Little Caesars",
+            "abierto_ahora": true
+          }
+        }
+      ],
+      "espera": {
+        "decision": [
+          "apply",
+          "confirm"
+        ],
+        "sin_motivos": [
+          "ia_pide_humano",
+          "ai_guard"
+        ],
+        "montos": [
+          35000
+        ],
+        "qty": 1
+      }
+    },
+    {
+      "id": "d3",
+      "agente": "cliente",
+      "mensaje": "mi hijo mandeme un pica pollo de dos y medio de donde Yulissa, y me trae devuelta de mil",
+      "resultados": [
+        {
+          "tool": "search_catalog",
+          "args": {
+            "tool": "search_catalog",
+            "query": "pizza"
+          },
+          "result": {
+            "items": [],
+            "nota": "no está registrado"
+          }
+        },
+        {
+          "tool": "lookup_business",
+          "args": {
+            "tool": "lookup_business",
+            "query": "Little Caesars"
+          },
+          "result": {
+            "encontrado": true,
+            "nombre": "Little Caesars",
+            "abierto_ahora": true
+          }
+        }
+      ],
+      "espera": {
+        "decision": [
+          "apply",
+          "confirm"
+        ],
+        "sin_motivos": [
+          "ia_pide_humano",
+          "ai_guard"
+        ],
+        "montos": [
+          25000,
+          100000
+        ],
+        "qty": 1
+      }
+    },
+    {
+      "id": "d4",
+      "agente": "cliente",
+      "mensaje": "Me manda dos libras y media de pollo del colmado La Fe",
+      "resultados": [
+        {
+          "tool": "search_catalog",
+          "args": {
+            "tool": "search_catalog",
+            "query": "pizza"
+          },
+          "result": {
+            "items": [],
+            "nota": "no está registrado"
+          }
+        },
+        {
+          "tool": "lookup_business",
+          "args": {
+            "tool": "lookup_business",
+            "query": "Little Caesars"
+          },
+          "result": {
+            "encontrado": true,
+            "nombre": "Little Caesars",
+            "abierto_ahora": true
+          }
+        }
+      ],
+      "espera": {
+        "decision": [
+          "apply",
+          "confirm"
+        ],
+        "sin_motivos": [
+          "ia_pide_humano",
+          "ai_guard"
+        ],
+        "qty": 2.5
+      }
     }
   ],
   "fotos": [

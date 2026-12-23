@@ -915,3 +915,23 @@ t('34. cambiar algo después del resumen: sale el resumen nuevo, no queda parado
   assert.match(textos(ms), /Resumen de tu pedido[\s\S]*casa azul/);
   assert.equal((await pedidoDe(C)).status, 'awaiting_customer_confirmation');
 });
+
+t('35. "una pizza de tres y medio" es UNA pizza de 350 pesos aunque la IA ponga 3.5', async () => {
+  const C = '18297770036';
+  const T = 'quiero una pizza de tres y medio de Little Caesars';
+  guion('cliente', cli({ intent: 'build_order', reply: 'Anotado',
+    cart_ops: [{ op: 'add', free_text: 'pizza', qty: 3.5, evidence: 'una pizza de tres y medio' }],
+    order_fields: { category: 'mandados', pickup_text: 'Little Caesars' } }));
+  await texto(C, T);
+  await bandeja(C);
+  let o = await pedidoDe(C);
+  const it = await uno('select qty from order_items where order_id = $1', [o.id]);
+  assert.equal(Number(it.qty), 1);
+  assert.equal(Number(o.product_amount_estimated_minor), 35000);
+  // Dos precios en un mensaje: no se queda con el último, se sabe en caja
+  guion('cliente', cli({ intent: 'modify_order', reply: 'Anotado', order_fields: { money_mentions: [{ kind: 'budget', evidence: 'dos y medio' }, { kind: 'budget', evidence: 'uno y medio' }] } }));
+  await texto(C, 'mejor un pollo de dos y medio y un jugo de uno y medio');
+  o = await pedidoDe(C);
+  assert.equal(o.product_amount_estimated_minor, null);
+  await bandeja(C);
+});
