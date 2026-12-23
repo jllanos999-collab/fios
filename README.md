@@ -65,7 +65,11 @@ Diagnóstico: `https://fios.manueljllanos999.workers.dev/models` muestra qué mo
 
 ## Versionado del acuerdo
 
-Si cambias el texto del acuerdo en `beta.html`, sube `AG_V` (p. ej. `BETA-NDA-2026-12-v2`) y añádelo a `AG_OK` en `worker.js`.
+Cada firma guarda la versión (`agree_v`) y la huella SHA-256 (`agree_hash`) del texto firmado. El texto exacto de cada versión está en `docs/acuerdos/`: la huella de ese archivo es la misma que guardó la firma, así se demuestra qué se firmó. Esos archivos no se cambian nunca.
+
+Para cambiar el acuerdo: edita `CL` en `beta.html`, sube `AG_V` (p. ej. `BETA-NDA-2026-12-v3`), guarda el texto nuevo en `docs/acuerdos/<versión>.txt` (sin salto de línea al final) y pon la versión en `AG_OK` de `worker.js`. Quien ya firmó conserva la versión que firmó.
+
+- **v2** (diciembre de 2026): dice quién hace Fi.OS, la meta, y que el incentivo se entrega cuando la app esté validada y financiada.
 
 ## iPhone (app web instalable)
 Los fundadores con iPhone no usan APK: abren https://jllanos999-collab.github.io/fios/ en **Safari** → **Compartir** → **Agregar a pantalla de inicio**. La app les muestra esa guía sola al abrir el enlace. En el panel de admin, al aprobar, elige “iPhone” en *Tipo de teléfono* (se detecta solo si escribió “iPhone” en su modelo) y el mensaje lleva el enlace web en lugar del APK.

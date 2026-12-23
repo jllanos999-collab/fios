@@ -1,0 +1,32 @@
+1. Objeto
+Participo de forma voluntaria en la prueba cerrada (beta) de Fi.OS, una aplicación de simulación financiera, durante un periodo de 14 a 21 días.
+
+2. Confidencialidad
+Mantendré en reserva la información no pública a la que acceda: funcionamiento, diseño, textos, funciones, resultados, código y cualquier material del programa.
+
+3. No compartir el APK
+El archivo de instalación (APK) y su enlace son personales e intransferibles. No los compartiré, reenviaré, publicaré ni subiré a ningún sitio.
+
+4. No publicar capturas ni videos
+No publicaré capturas de pantalla, videos ni descripciones de la app en redes sociales ni en medios públicos. Mis comentarios los haré solo por los canales del programa, como el botón de reporte dentro de la app.
+
+5. Cesión de sugerencias
+Cualquier sugerencia, idea, mejora o comentario que aporte pasa a ser propiedad del proyecto Fi.OS / Financer OS (el "Proyecto"), que podrá usarlo libremente y sin compensación adicional, salvo el incentivo descrito en este acuerdo.
+
+6. Datos de prueba
+No ingresaré datos ni claves bancarias reales. Sí simularé mi situación personal con cifras y escenarios realistas, evitando cifras irreales o de broma, porque de eso depende que mis aportes sean útiles.
+
+7. Registro de uso
+Acepto que la app registre mi uso (pantallas, acciones clave, tiempos, errores y los reportes que envíe) y que esos datos se vinculen a mi ID demo y a este registro.
+
+8. Incentivo
+Si completo la prueba y las misiones mínimas del programa, recibiré 1 año de Plan Pro con IA avanzada y la insignia/tarjeta de "Miembro Fundador". El incentivo es personal, no transferible, no canjeable por dinero y queda sujeto al lanzamiento del servicio.
+
+9. Datos personales
+Autorizo el tratamiento de mi nombre, correo, WhatsApp, firma trazada, dirección IP y metadatos del dispositivo para gestionar el programa y conservar evidencia de esta aceptación. Podré pedir acceso, corrección o eliminación de mis datos escribiendo al contacto del Proyecto.
+
+10. Duración e incumplimiento
+El acuerdo rige durante la prueba y mantiene la confidencialidad después. El incumplimiento puede implicar la exclusión del programa y la pérdida del incentivo, sin perjuicio de otras acciones que correspondan.
+
+11. Ley aplicable
+Este acuerdo se rige por las leyes de la República Dominicana.
