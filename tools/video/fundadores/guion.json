@@ -9,7 +9,7 @@
     {"id": "05-id", "partes": [{"de": "02-android", "t": "Cuando te aprobemos, te llega un mensaje con tu ID y el enlace de la app."}]},
     {"id": "06-misiones", "partes": [{"de": "11-misiones", "t": "En Misiones están tus retos de la semana."}, "Tú pruebas, me dices qué falla y lo mejoramos juntos."]},
     {"id": "07-premio", "partes": ["¿Y qué ganas al terminar? Un año de Plan Pro cuando lancemos, y tu tarjeta de Miembro Fundador."]},
-    {"id": "07b-meta", "partes": [{"t": "Y soy sincera: lanzamos cuando la app esté validada y una fintech la financie. Ahí te cumplo.", "cambia": "financie", "di": "la fináncie"}]},
+    {"id": "07b-meta", "partes": [{"t": "Y soy sincera: lanzamos cuando la app esté validada y una fintech la financie. Ahí te cumplo.", "toma": "07b-a-mano"}]},
     {"id": "08-ojo", "partes": ["Y ojo: no es una inversión. No pagas ni un chele, ni te pido claves del banco.", {"de": "07-inicio", "t": "Recuerda que todo es de práctica: aquí no se mueve dinero real."}]},
     {"id": "09-final", "partes": ["No busco a mucha gente: busco gente que cumpla.", "¿Eres tú? Escríbeme la palabra: fundador."]}
   ]

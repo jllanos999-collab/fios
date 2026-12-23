@@ -46,6 +46,17 @@ html,body{width:540px;height:960px;overflow:hidden;background:#040b1f;color:#fff
 #subs{position:absolute;left:0;top:0;width:500px;text-align:center;font:800 39px/1.04 BC;letter-spacing:-.002em}
 #subs span{display:inline-block;paint-order:stroke fill;-webkit-text-stroke:9px #04123c;margin:0 .115em;filter:drop-shadow(0 2px 0 #020a26)}
 #subs span.on{color:#ffd23f;transform:scale(1.07)}
+.cita{position:absolute;left:0;top:0;white-space:nowrap;text-align:center;font:800 35px/1.06 BC;letter-spacing:.003em;color:#fff;paint-order:stroke fill;-webkit-text-stroke:9px #04123c;filter:drop-shadow(0 2px 0 #020a26) drop-shadow(0 0 10px #1a6dff88)}
+/* camino del lanzamiento */
+.nodo{position:absolute;left:0;top:0;display:flex;align-items:center;gap:12px;white-space:nowrap;transform-origin:34px 50%}
+.nodo i{flex:none;width:68px;height:68px;border-radius:50%;display:grid;place-items:center;font:900 italic 46px/1 BC;color:#9dbdf0;background:radial-gradient(circle at 35% 28%,#274a9c,#0c2059 72%);box-shadow:0 0 0 4px #04123c,0 0 0 7px #4a78cc,0 5px 0 7px #020a26}
+.nodo.on i{color:#04224d;background:linear-gradient(160deg,#e4fbff,#6fdcff 55%,#2aa0ff);box-shadow:0 0 0 4px #04123c,0 0 0 7px #a6ecff,0 0 34px #35a0ffcc}
+.nodo.aqui i,.nodo.fin.on i{color:#04123c;background:linear-gradient(160deg,#fff2b0,#ffc22e 60%,#ff9d0a);box-shadow:0 0 0 4px #04123c,0 0 0 7px #ffd23f,0 0 40px #ffb81fbb}
+.nodo.fin i{width:80px;height:80px;font-size:56px;color:#ffd23f}
+.nodo b{display:block;font:900 italic 36px/.88 BC;text-transform:uppercase;letter-spacing:-.01em;color:#c4d8ff;paint-order:stroke fill;-webkit-text-stroke:9px #04123c;filter:drop-shadow(0 3px 0 #020a26)}
+.nodo.on b{color:#fff}.nodo.fin b{color:#ffd23f}
+.nodo small{display:block;margin-top:5px;font:800 21px/1.02 BC;letter-spacing:.01em;color:#a9d6ff;paint-order:stroke fill;-webkit-text-stroke:7px #04123c}
+.nodo small .bandera{vertical-align:-3px;margin-left:3px}
 .logo{font:900 1em/1 Inter,sans-serif;letter-spacing:-.03em;font-style:normal;text-transform:none}.logo i{color:#3fb4ff;font-style:normal}
 </style></head><body>
 <canvas id="c"></canvas><div id="vin"></div><canvas id="fx" width="1080" height="1920"></canvas><div id="ui"></div><div id="subs"></div><div id="flash"></div>

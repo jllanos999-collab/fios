@@ -79,10 +79,21 @@ ACORDE = {'C': (48, 55, 60, 64), 'G': (47, 55, 59, 62), 'A': (45, 52, 60, 64), '
 BAJO = {'C': (36, 43), 'G': (31, 38), 'A': (33, 40), 'F': (29, 36)}
 RIFF = {'C': ((0, 76), (3, 79), (6, 84), (8, 83), (10, 79), (12, 76), (14, 79)), 'G': ((0, 74), (3, 79), (6, 83), (8, 81), (10, 79), (12, 74), (14, 79)),
         'A': ((0, 72), (3, 76), (6, 81), (8, 79), (10, 76), (12, 72), (14, 76)), 'F': ((0, 69), (3, 72), (6, 77), (8, 76), (10, 72), (12, 74), (14, 74))}
-# compás: (inicio, acorde, energía 0-3). La energía decide qué instrumentos entran.
-COMPASES = [(3.0, 'C', 3), (5.4, 'G', 3), (7.8, 'A', 3), (10.2, 'F', 3), (12.6, 'C', 2), (15.0, 'G', 2), (17.4, 'A', 2), (19.8, 'F', 2), (22.2, 'C', 2), (24.6, 'G', 3), (27.0, 'A', 2),
-            (30.6, 'C', 3), (33.0, 'F', 3), (35.4, 'A', 0), (37.8, 'F', 1), (40.2, 'C', 1), (42.6, 'G', 1), (45.0, 'C', 2), (47.4, 'G', 2), (49.8, 'A', 3), (52.2, 'F', 3), (54.0, 'C', 3)]
-CALLA = [(29.4, 30.6), (35.4, 36.6), (48.6, 49.2), (53.4, 54.0), (56.4, 60)]  # aquí la batería y el bajo se callan (tensión antes de un golpe)
+# compás: (inicio, acorde, energía). La energía decide qué instrumentos entran: 0 a 3, o 's' = suave (solo guitarra, para las partes sinceras).
+COMPASES = [(3.0, 'C', 3), (5.4, 'G', 3),
+            (6.6, 'A', 's'), (9.0, 'F', 's'), (11.4, 'A', 's'), (13.2, 'G', 's'),  # quién hace Fi.OS
+            (15.0, 'C', 3), (17.4, 'F', 3), (19.8, 'G', 3), (21.0, 'C', 2), (23.4, 'G', 2), (25.8, 'A', 2), (28.2, 'F', 2), (30.6, 'C', 2), (33.0, 'G', 3), (35.4, 'A', 2), (39.0, 'C', 3), (41.4, 'F', 3),
+            (43.8, 'A', 's'), (46.2, 'F', 's'), (48.6, 'C', 's'),  # cuándo se cumple
+            (51.0, 'A', 0), (53.4, 'F', 1), (55.8, 'C', 1), (58.2, 'G', 1), (60.6, 'C', 2), (63.0, 'G', 2), (65.4, 'A', 3), (67.8, 'F', 3), (69.6, 'C', 3)]
+CORTE = {35.4: 37.8, 69.6: 72.0}  # compases que terminan antes de que empiece el siguiente
+CALLA = [(37.8, 39.0), (51.0, 52.2), (64.2, 64.8), (69.0, 69.6), (72.0, 76)]  # aquí la batería y el bajo se callan (tensión antes de un golpe)
+FIN = 72.0  # último golpe
+
+def suave(cue, col, t0, t1, ac):
+    """Compás tranquilo: guitarra punteada con las cuerdas al aire y un colchón muy bajo. Sin batería, para que se oiga la voz."""
+    lo, a, b, c = ACORDE[ac]; d = t1 - t0 + 0.5; t = seg(d); y = sierra(ACORDE[ac], d, 9, 5) * np.minimum(1, t / 0.4) * np.minimum(1, (d - t) / 0.5); col.pon(y, t0, 0.05, 0.36); col.pon(np.roll(y, 380), t0, 0.05, 0.64)
+    for k, n in enumerate((lo, b, c, a + 12, b + 12, c, a + 12, c)):
+        if t0 + k * BT / 2 < t1 - 0.05: cue.pon(cuerda(n, 1.7, 1.9, 0.54), t0 + k * BT / 2 + (0.012 if k % 2 else 0), 0.25 if k % 4 == 0 else 0.17, 0.42 if k % 2 else 0.58)
 
 def music(N):
     T = N / SR; bat = Pista(N); cue = Pista(N); col = Pista(N); gra = Pista(N); calla = lambda t: any(a - 0.01 <= t < b - 0.01 for a, b in CALLA)
@@ -90,8 +101,8 @@ def music(N):
     for k, n in enumerate((65, 69, 72, 77, 72, 69, 72, 77, 67, 71, 74, 79, 74, 79, 83, 86)): cue.pon(marimba(n + 12), 0.3 + k * S16 * 1.12, 0.036 + 0.002 * k if k < 11 else 0.07 + 0.02 * (k - 11), 0.35 + 0.3 * (k % 2))
     for k in range(12): bat.pon(guira(k % 2), 1.2 + k * S16, 0.05 + 0.02 * k, 0.4)
     for j, (t0, ac, en) in enumerate(COMPASES):
-        t1 = COMPASES[j + 1][0] if j + 1 < len(COMPASES) else 56.4
-        if t0 == 27.0: t1 = 29.4
+        t1 = CORTE.get(t0) or COMPASES[j + 1][0]
+        if en == 's': suave(cue, col, t0, t1, ac); continue
         pasos = int(round((t1 - t0) / S16)); d = t1 - t0 + 0.25; t = seg(d)
         # colchón que "respira" con el bombo
         y = sierra(ACORDE[ac], d, 9, 6) * np.minimum(1, t / 0.12) * np.minimum(1, (d - t) / 0.25); 
@@ -119,17 +130,21 @@ def music(N):
                 tt = t0 + b * S16
                 if b < pasos and not calla(tt): z = cuerda(n); cue.pon(z, tt, 0.20, 0.42); cue.pon(cuerda(n - (4 if n % 12 in (4, 11, 9) else 3 if n % 12 != 0 else 5), 0.6), tt, 0.085, 0.72)
     # golpes de metales en los grandes momentos
-    for t0, ac, reps in ((3.0, 'C', (0, 3, 6)), (30.6, 'C', (0, 3, 6, 16, 19, 22)), (49.2, 'G', (0,)), (54.0, 'C', (0, 3, 6)), (56.4, 'C', (0,))):
-        for b in reps: cue.pon(sierra([n + 12 for n in ACORDE[ac]] + [ACORDE[ac][0]], 0.5 if b or t0 != 56.4 else 1.1, 0.13 if t0 != 56.4 else 0.4, 12), t0 + b * S16, 0.15, 0.5)
-    gra.pon(BOMBO, 56.4, 0.55); gra.pon(bajo(36, 1.0), 56.4, 0.34)
-    for k, n in enumerate((72, 76, 79, 84, 88, 91)): cue.pon(marimba(n, 1.0), 56.4 + k * 0.05, 0.13, 0.3 + 0.08 * k)
+    for t0, ac, reps in ((3.0, 'C', (0, 3, 6)), (15.0, 'C', (0, 3, 6)), (39.0, 'C', (0, 3, 6, 16, 19, 22)), (64.8, 'G', (0,)), (69.6, 'C', (0, 3, 6)), (FIN, 'C', (0,))):
+        for b in reps: cue.pon(sierra([n + 12 for n in ACORDE[ac]] + [ACORDE[ac][0]], 0.5 if t0 != FIN else 1.1, 0.13 if t0 != FIN else 0.4, 12), t0 + b * S16, 0.15, 0.5)
+    gra.pon(BOMBO, FIN, 0.55); gra.pon(bajo(36, 1.0), FIN, 0.34)
+    for k, n in enumerate((72, 76, 79, 84, 88, 91)): cue.pon(marimba(n, 1.0), FIN + k * 0.05, 0.13, 0.3 + 0.08 * k)
+    # la parte sincera: notas sueltas de marimba en las pausas de la voz; al terminar "cambiar eso" todo crece hasta el golpe de "Busco"
+    for tt, n, g in ((9.45, 84, 0.10), (9.75, 88, 0.09), (14.1, 83, 0.10), (14.25, 86, 0.11), (14.4, 88, 0.12), (14.55, 91, 0.13), (14.7, 95, 0.14), (14.85, 98, 0.15), (48.95, 81, 0.07), (50.4, 88, 0.09), (50.7, 91, 0.09)): cue.pon(marimba(n, 0.9), tt, g, 0.5)
+    for k in range(6): bat.pon(guira(k % 2 == 0), 14.1 + k * S16, 0.08 + 0.025 * k, 0.33)
+    for k in (0, 4): gra.pon(BOMBO, 14.1 + k * S16, 0.28 + 0.03 * k)
     # redobles de caja que llevan a cada golpe
-    for a, b in ((12.0, 12.6), (44.4, 45.0), (53.4, 54.0)):
+    for a, b in ((14.4, 15.0), (20.4, 21.0), (60.0, 60.6), (69.0, 69.6)):
         for k in range(int(round((b - a) / (S16 / 1)))): bat.pon(caja(), a + k * S16, 0.07 + 0.10 * k / 4, 0.5)
     sala(cue, g=0.34); sala(bat, 0.7, 0.16, 0.16)
     # el teléfono casi no reproduce graves: mandan la guitarra, la marimba y la güira, no el bombo
     L = 0.50 * gra.L + 1.45 * bat.L + 2.7 * cue.L + 1.8 * col.L; R = 0.50 * gra.R + 1.45 * bat.R + 2.7 * cue.R + 1.8 * col.R
-    fin = np.ones(N); k = int(0.5 * SR); fin[-k:] = np.linspace(1, 0, k) ** 1.4; m = np.sqrt((L ** 2 + R ** 2)[int(3 * SR):int(12 * SR)].mean() / 2)
+    fin = np.ones(N); k = int(0.5 * SR); fin[-k:] = np.linspace(1, 0, k) ** 1.4; E = (L ** 2 + R ** 2) / 2; m = np.sqrt(np.concatenate([E[int(3 * SR):int(6.6 * SR)], E[int(15 * SR):int(20.4 * SR)]]).mean())
     return L / m * fin, R / m * fin  # volumen de referencia: 1 = la parte fuerte
 
 # ------------------------------------------------------------------ efectos (cada uno devuelve [(sonido, retraso, volumen, lado)])
