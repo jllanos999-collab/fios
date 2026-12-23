@@ -33,7 +33,7 @@ const E = {
       for (let i = k; ; i += k) { await page.evaluate(([s, v]) => { const e = document.getElementById(s); e.value = v; e.focus({ preventScroll: true }); }, [s, v.slice(0, i)]); await foto(); if (i >= v.length) break; } }
     const f = n; await page.evaluate(() => { document.getElementById('nx').click(); }); await wait(200);
     await page.evaluate(() => { const a = document.getElementById('ag'); a.scrollTop = a.scrollHeight; a.dispatchEvent(new Event('scroll')); }); await wait(350);
-    await page.evaluate(() => { for (let k = 1; k <= 6; k++) document.getElementById('c' + k).checked = true; document.getElementById('ty').value = 'Ana Pérez'; document.getElementById('sig').scrollIntoView({ block: 'center' }); }); await wait(150); await foto();
+    await page.evaluate(() => { document.querySelectorAll('.chk input').forEach((c) => { c.checked = true; }); document.getElementById('ty').value = 'Ana Pérez'; document.getElementById('sig').scrollIntoView({ block: 'center' }); }); await wait(150); await foto();
     const N = 22; await page.evaluate(() => { const c = document.getElementById('sig'), r = c.getBoundingClientRect(); window.__ev = (t, x, y) => c.dispatchEvent(new PointerEvent(t, { bubbles: true, clientX: r.left + x * r.width, clientY: r.top + y * r.height, pointerId: 1, pointerType: 'touch', isPrimary: true, buttons: 1 })); c.setPointerCapture = () => {}; });
     // firma: "Ana P." en cursiva, trazo a trazo
     const P = []; for (let i = 0; i <= 220; i++) { const t = i / 220, a = t * Math.PI * 11; P.push([0.1 + 0.74 * t + 0.035 * Math.sin(a), 0.52 - 0.2 * Math.cos(a) * (0.55 + 0.45 * Math.sin(t * 9 + 1)) + 0.05 * Math.sin(t * 5)]); }

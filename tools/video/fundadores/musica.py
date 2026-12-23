@@ -79,20 +79,20 @@ ACORDE = {'C': (48, 55, 60, 64), 'G': (47, 55, 59, 62), 'A': (45, 52, 60, 64), '
 BAJO = {'C': (36, 43), 'G': (31, 38), 'A': (33, 40), 'F': (29, 36)}
 RIFF = {'C': ((0, 76), (3, 79), (6, 84), (8, 83), (10, 79), (12, 76), (14, 79)), 'G': ((0, 74), (3, 79), (6, 83), (8, 81), (10, 79), (12, 74), (14, 79)),
         'A': ((0, 72), (3, 76), (6, 81), (8, 79), (10, 76), (12, 72), (14, 76)), 'F': ((0, 69), (3, 72), (6, 77), (8, 76), (10, 72), (12, 74), (14, 74))}
-# compás: (inicio, acorde, energía). La energía decide qué instrumentos entran: 0 a 3, o 's' = suave (solo guitarra, para las partes sinceras).
+# compás: (inicio, acorde, energía). La energía decide qué instrumentos entran: 0 a 3, 's' = suave (solo guitarra, para las partes sinceras) o 'p' = casi en silencio (solo el colchón, para la frase clave).
 COMPASES = [(3.0, 'C', 3), (5.4, 'G', 3),
             (6.6, 'A', 's'), (9.0, 'F', 's'), (11.4, 'A', 's'), (13.2, 'G', 's'),  # quién hace Fi.OS
             (15.0, 'C', 3), (17.4, 'F', 3), (19.8, 'G', 3), (21.0, 'C', 2), (23.4, 'G', 2), (25.8, 'A', 2), (28.2, 'F', 2), (30.6, 'C', 2), (33.0, 'G', 3), (35.4, 'A', 2), (39.0, 'C', 3), (41.4, 'F', 3),
-            (43.8, 'A', 's'), (46.2, 'F', 's'), (48.6, 'C', 's'),  # cuándo se cumple
+            (43.8, 'A', 's'), (46.2, 'F', 'p'), (48.6, 'C', 's'),  # cuándo se cumple
             (51.0, 'A', 0), (53.4, 'F', 1), (55.8, 'C', 1), (58.2, 'G', 1), (60.6, 'C', 2), (63.0, 'G', 2), (65.4, 'A', 3), (67.8, 'F', 3), (69.6, 'C', 3)]
 CORTE = {35.4: 37.8, 69.6: 72.0}  # compases que terminan antes de que empiece el siguiente
 CALLA = [(37.8, 39.0), (51.0, 52.2), (64.2, 64.8), (69.0, 69.6), (72.0, 76)]  # aquí la batería y el bajo se callan (tensión antes de un golpe)
 FIN = 72.0  # último golpe
 
-def suave(cue, col, t0, t1, ac):
+def suave(cue, col, t0, t1, ac, guitarra=True):
     """Compás tranquilo: guitarra punteada con las cuerdas al aire y un colchón muy bajo. Sin batería, para que se oiga la voz."""
     lo, a, b, c = ACORDE[ac]; d = t1 - t0 + 0.5; t = seg(d); y = sierra(ACORDE[ac], d, 9, 5) * np.minimum(1, t / 0.4) * np.minimum(1, (d - t) / 0.5); col.pon(y, t0, 0.05, 0.36); col.pon(np.roll(y, 380), t0, 0.05, 0.64)
-    for k, n in enumerate((lo, b, c, a + 12, b + 12, c, a + 12, c)):
+    for k, n in enumerate((lo, b, c, a + 12, b + 12, c, a + 12, c) if guitarra else (lo,)):
         if t0 + k * BT / 2 < t1 - 0.05: cue.pon(cuerda(n, 1.7, 1.9, 0.54), t0 + k * BT / 2 + (0.012 if k % 2 else 0), 0.25 if k % 4 == 0 else 0.17, 0.42 if k % 2 else 0.58)
 
 def music(N):
@@ -102,7 +102,7 @@ def music(N):
     for k in range(12): bat.pon(guira(k % 2), 1.2 + k * S16, 0.05 + 0.02 * k, 0.4)
     for j, (t0, ac, en) in enumerate(COMPASES):
         t1 = CORTE.get(t0) or COMPASES[j + 1][0]
-        if en == 's': suave(cue, col, t0, t1, ac); continue
+        if en in ('s', 'p'): suave(cue, col, t0, t1, ac, en == 's'); continue
         pasos = int(round((t1 - t0) / S16)); d = t1 - t0 + 0.25; t = seg(d)
         # colchón que "respira" con el bombo
         y = sierra(ACORDE[ac], d, 9, 6) * np.minimum(1, t / 0.12) * np.minimum(1, (d - t) / 0.25); 
