@@ -4,7 +4,7 @@ from tomas_1 import lapidas
 from tomas_2 import leo_repara
 # ================= VERDAD 6 =================
 @capitulo("v6.1")
-def _(e, t, d, R): lug(e, "terreno", vin=.8); cam(e, t, d, (-3.4, -5.6, 1.6), (-1.1, 2.5, 1.7), 42, (-2.4, -4.6, 1.5)); actor(e, "bruno", (.9, .2, .02), 150, "cintura", (20, 0, 0)); portada(e, t, d, R, "v6")
+def _(e, t, d, R): lug(e, "terreno", vin=.8); cam(e, t, d, (-3.4, -5.6, 1.6), (-1.1, 2.5, 1.7), 42, (-2.4, -4.6, 1.5)); actor(e, "bruno", (1.85, .1, .02), 28, "cintura", (-40+110*suave((t-1)/2.5), 0, 0)); portada(e, t, d, R, "v6")
 @toma("v6.2")
 def _(e, t, d, R): lug(e, "terreno"); cam(e, t, d, (.5, -4.2, 1.5), (0, .3, 1.35), 34, (.1, -3.7, 1.5)); actor(e, "papa", (-.55, 0, .02), 22, [(0, "explica"), (R("eso"), "dos"), (R("Lo"), "abre")]); actor(e, "leo", (.55, 0, .02), -26, [(0, "cruza")], (-6, 0, 0)); rotulo(e, t, "«ESO NO SE *PIERDE*»", R("eso")-.1, R("Lo")); rotulo(e, t, "ES *MEDIA* VERDAD", R("media")-.2)
 @toma("v6.3")
@@ -32,11 +32,11 @@ def pareja(e, t, pl, pa):
 @toma("v6.8", "quien")
 def _(e, t, d, R): lug(e, "sala", dof=.4); cam(e, t, d, (-1.3, -3.2, 1.5), (.62, -.1, 1.1), 36, (-1.0, -3.1, 1.5)); pareja(e, t, [(0, "dedo"), (2.4, "mesa")], [(0, "mesa"), (1.8, "explica"), (5, "junta")]); sombra_lado(e, "r", .6); tarjetas(e, t, [(0, "¿Quién paga qué?"), (R("nombre")-.25, "¿A nombre de\nquién queda?"), (R("pasa")-.25, "¿Y si uno pierde\nel trabajo?")], 1130, 270, 176, 690, h=148, tam=44); rotulo(e, t, "Media hora incómoda. *No tenerla puede costar años.*", R("Es")-.05, y=885, tam=50, peso="Bold")
 @toma("v6.9")
-def _(e, t, d, R): lug(e, "datos"); cam(e, t, d, (.2, -6.4, 1.9), (.4, .8, .85), 36, (1.45, -1.0, .95), (2.76, 1.4, .66)); lapidas(e, 9, 7, 7); rotulo(e, t, "LA QUE *VACÍA* MÁS CUENTAS", R("vacia")-.1, ac="#FF7A70")
+def _(e, t, d, R): lug(e, "datos"); cam(e, t, d, (.2, -7.2, 1.9), (.4, .8, .85), 36, (.6, -6.3, 1.5), (.8, 0, .85)); lapidas(e, 9, 7, 7, av=suave((t-.5)/1.1)); rotulo(e, t, "LA QUE *VACÍA* MÁS CUENTAS", R("vacia")-.1, y=190, ac="#FF7A70", tam=92)
 # ================= VERDAD 7 =================
 def ruleta(e, t, v=140): a = -t*v; e.pon("casinomov_ruleta", None, T(-.62, -.62, .985)@Rz(a)); b = rad(t*v*1.6); bola(e, (-.62+.335*math.cos(b), -.62+.335*math.sin(b), 1.03), .017, "#FFFFFF", .5)
 @capitulo("v7.1")
-def _(e, t, d, R): lug(e, "casino", vin=.8); cam(e, t, d, (-.9, -4.6, 1.7), (-.5, 0, 1.45), 38, (-.6, -3.9, 1.65)); actor(e, "traje", (1.0, .28, 0), -8, [(0, "cintura"), (2.4, "abre")]); ruleta(e, t); portada(e, t, d, R, "v7")
+def _(e, t, d, R): lug(e, "casino", vin=.8); cam(e, t, d, (-.9, -4.6, 1.7), (-.5, 0, 1.45), 38, (-.6, -3.9, 1.65)); actor(e, "traje", (1.55, .28, 0), -8, [(0, "cintura"), (2.4, "abre")]); ruleta(e, t); portada(e, t, d, R, "v7")
 @toma("v7.2")
 def _(e, t, d, R): lug(e, "casino"); u = suave((t-1.0)/1.6); cam(e, t, d, (1.8, -2.5, 1.6), (.4, -.4, 1.1), 36, (1.4, -2.3, 1.55)); actor(e, "bruno", (.55, .28, 0), 0, (((-.15, -.45-.2*u, 1.05), (.17, -.45-.2*u, 1.05))), (0, 14, 0), pecho=(0, 12*u, 0)); [monedas(e, (.42+i*.16, -.22-.22*u, .895), 5+i*2) for i in range(3)]; ruleta(e, t)
 @toma("v7.2", "lo")
@@ -54,7 +54,7 @@ def _(e, t, d, R): lug(e, "casino"); cam(e, t, d, (-3.2, .4, 2.0), (-2.2, 3.2, 2
 @toma("v7.5", "En")
 def _(e, t, d, R):
     lug(e, "datos"); cam(e, t, d, (-.9, -7.2, 2.7), (0, .6, .7), 36, (.3, -6.7, 2.4)); gente(e, t, .1); rotulo(e, t, "BRASIL: LOS QUE EMPEZARON EN *2013-2015*", .2, y=140, tam=64); fuente_(e, sale(t, 1.0))
-def fuente_(e, a): letra(e, "Fuente: Chague, De-Losso y Giovannetti, «Day Trading for a Living?» (documento de trabajo, 2019)", 960, 905, 28, "#AEB6C8", a, peso="Medium")
+def fuente_(e, a): barra(e, 960, 905, 1450, 56, "#0C1020", a*.72, 14); letra(e, "Fuente: Chague, De-Losso y Giovannetti, «Day Trading for a Living?» (documento de trabajo, 2019)", 960, 905, 30, "#E3E8F2", a, peso="SemiBold")
 def _bloque(estado):
     """100 figuras en una sola malla. estado: tupla con 0 neutro, 1 pierde, 2 gana."""
     M = Malla()
@@ -71,7 +71,7 @@ def gente(e, t, ini, pierde=None, gana=False):
 @toma("v7.6")
 def _(e, t, d, R): lug(e, "datos"); cam(e, t, d, (.3, -6.7, 2.4), (0, .6, .95), 36, (0, -6.3, 2.2)); s = R("noventa"); gente(e, 9, 0, None) if t < s-.1 else gente(e, t, 0, s-.1); rotulo(e, t, "MÁS DE *300* DÍAS OPERANDO", R("trescientos")-.2, s-.15, 160, 72); dato(e, t, s, "97 %", "perdió dinero", y=230, tam=230, col="#FF5A52", stam=60); fuente_(e, 1)
 @toma("v7.7")
-def _(e, t, d, R): lug(e, "datos"); x, y = gente(e, t, 0, None, True); cam(e, t, d, (.2, -6.3, 2.2), (0, .6, .95), 36, (x*.7+.5, y-3.0, 1.0), (x*.8, y, .62)); e.pon(("haz",), lambda: Malla().cil((0, 0, 1.5), .2, 3, "#4CC38A", v=18, r2=.12, emi=.5), T(x, y, 0), alfa=.16, som=False); rotulo(e, t, "*1* DE CADA *100* GANÓ MÁS QUE EL MÍNIMO", R("uno")-.1, y=150, tam=66, ac="#6BE0A6"); fuente_(e, 1)
+def _(e, t, d, R): lug(e, "datos"); x, y = gente(e, t, 0, None, True); cam(e, t, d, (.2, -6.3, 2.2), (0, .6, .95), 36, (x*.7+.5, y-3.0, 1.0), (x*.8, y, .62)); rotulo(e, t, "*1* DE CADA *100* GANÓ MÁS QUE EL MÍNIMO", R("uno")-.1, y=150, tam=66, ac="#6BE0A6"); fuente_(e, 1)
 @toma("v7.8")
 def _(e, t, d, R):
     lug(e, "casino"); cam(e, t, d, (0, -3.9, 1.0), (.1, .3, 1.45), 40, (0, -3.5, .95)); ruleta(e, t); k = R("contra"); [actor(e, "traje", (x, 1.5+abs(x)*.1, 0), -x*8, "cruza", (0, 8, 0), tam=1.32, s=i*5, tinte=(1, 1, 1)) for i, x in enumerate((-1.35, .1, 1.55))]; actor(e, "bruno", (.35, .3, 0), 0, [(0, "mesa"), (k, "cabeza")], (0, 0, 0)); rotulo(e, t, "NO ES INGRESO *PASIVO*", R("pasivo")-.2, k-.1)
@@ -82,12 +82,12 @@ def _(e, t, d, R): host(e, t, d, "izq", [(0, "dos"), (R("cuenta"), "explica"), (
 def _(e, t, d, R): lug(e, "datos"); cam(e, t, d, (.8, -5.6, 1.8), (0, 0, .95), 36, (.3, -5.0, 1.6)); P(e, "colchon", T(0, .1, 0)); u = rebote(t, R("dinero")-.3, .5); P(e, "candado", T(0, -.35, 1.2+(1-u)*1.6)@Rz(10*math.sin(t*2))@Es(2.0)) if u > 0 else None; [monedas(e, (x, .3, .6), 7, 1, i) for i, x in enumerate((-.9, -.55, .55, .9))]; rotulo(e, t, "NUNCA CON TU *COLCHÓN*", .3, ac="#FF7A70", tam=96)
 # ================= CIERRE =================
 @toma("cierre.1", dt=-1.3, trans="cap")
-def _(e, t, d, R): lug(e, "datos"); cam(e, t, d, (0, -6.4, 1.7), (0, 0, 1.15), 34, (0, -5.6, 1.6)); actor(e, "bruno", (-1.1, 0, 0), 14, "cintura"); actor(e, "leo", (1.1, 0, 0), -14, "cruza"); texto3(e, "BRUNO", (-1.1, -1.0, .16), .27, "#FFB27A", .8); texto3(e, "LEO", (1.1, -1.0, .16), .27, "#8CC4F2", .8)
+def _(e, t, d, R): lug(e, "datos"); cam(e, t, d, (0, -5.4, 1.55), (0, 0, 1.1), 34, (0, -4.6, 1.5)); actor(e, "bruno", (-1.1, 0, 0), 14, "cintura"); actor(e, "leo", (1.1, 0, 0), -14, "cruza"); texto3(e, "BRUNO", (-1.1, -1.0, .16), .27, "#FFB27A", .8); texto3(e, "LEO", (1.1, -1.0, .16), .27, "#8CC4F2", .8)
 @toma("cierre.2")
 def _(e, t, d, R): lug(e, "sala_bruno"); cam(e, t, d, (1.6, -3.2, 1.5), (0, 0, 1.05), 34, (1.2, -2.9, 1.45)); actor(e, "bruno", (0, .14, 0), 8, [(0, "mesa"), (R("Solo"), "piensa")], (0, 12, 0), 1., pecho=(0, 5, 0)); r = random.Random(2); [P(e, ("papel", "sobre_")[i % 2], T(r.uniform(-.75, .75), r.uniform(-.95, -.45), .757+i*.006)@Rz(r.uniform(-60, 60))) for i in range(14)]; rotulo(e, t, "TRABAJÓ *MUCHÍSIMO*", R("muchisimo")-.2, R("Solo")-.05); rotulo(e, t, "EN EL ORDEN *EQUIVOCADO*", R("orden")-.2, ac="#FF7A70")
 @toma("cierre.3")
 def _(e, t, d, R):
-    lug(e, "datos"); W_ = [R("huecos"), R("colchon"), R("oficio"), R("demas")]; u = [rebote(t, w-.25, .5) for w in W_]; cam(e, t, d, (3.2, -6.0, 1.5), (.2, 0, .9), 38, (2.0, -6.6, 2.1), (.2, 0, 1.5))
+    lug(e, "datos"); W_ = [R("huecos"), R("colchon"), R("oficio"), R("demas")]; u = [rebote(t, w-.25, .5) for w in W_]; q = suave((t-W_[0]+1.6)/(W_[3]-W_[0]+1.2)); cam(e, t, d, (0, 0, 0), (0, 0, 0)); e.camara(mix(V(-2.2, -4.3, 1.5), V(1.6, -8.6, 2.4), q), mix(V(-2.9, .3, 1.12), V(.1, 0, 1.95), q), 36+2*q)
     for i, tx in enumerate(("SIN HUECOS", "COLCHÓN", "OFICIO", "LO DEMÁS")):
         if u[i] > 0: h = .5; x = -1.8+i*1.15; H = h*(i+1)*u[i]; cubo(e, (x, .3, .005), (1.12, 1.3, H), PIR[i]); texto3(e, tx, (x, -.38, H-.22), min(.2, .98/ancho3(tx)), BLANCO, .8)
     k = sum(suave((t-w-.35)/.5) for w in W_); x = -3.0+k*1.15; z = .5*k+.18*math.sin(math.pi*(k % 1)); actor(e, "leo", (x, .3, z), 70-50*rampa(t, W_[3]+.6, W_[3]+1), [(0, "abajo"), (W_[3]+.8, "arriba")])
@@ -123,14 +123,14 @@ def _(e, t, d, R):
     def x(): P(e, "alcancia", T(1.75, .2, .5)@Rz(-28)@Es(1.35)); cubo(e, (1.75, .2, .005), (1.3, 1.0, .5), "#3A3E4B"); [P(e, "moneda", T(1.75-.02, .2, 1.4+1.6*(1-((t*.9+i/3) % 1)))@Rz(60)@Rx(90)@Es(.8)) for i in range(3)]
     semana(e, t, d, R, 3, "AHORRO *AUTOMÁTICO*, EL DÍA QUE COBRAS", x)
 @toma("cierre.10")
-def _(e, t, d, R): lug(e, "datos"); a = rad(-34+56*t/d); cam(e, t, d, (6.6*math.sin(a), -6.6*math.cos(a), 1.9), (0, 0, 1.25), 38); e.ojo = V(6.6*math.sin(a), -6.6*math.cos(a), 1.6+.5*t/d); pir(e, [1]*4); actor(e, "luo", (0, 0, 4*PIH-.02), 0, "cruza") if False else None; rotulo(e, t, "EN EL ORDEN *CORRECTO*", R("orden")-.2)
+def _(e, t, d, R): lug(e, "datos"); a = rad(-34+56*t/d); cam(e, t, d, (6.6*math.sin(a), -6.6*math.cos(a), 1.9), (0, 0, 1.25), 38); e.ojo = V(6.6*math.sin(a), -6.6*math.cos(a), 1.6+.5*t/d); pir(e, [1]*4); actor(e, "luo", (0, 0, 4*PIH-.02), 0, "cruza") if False else None; rotulo(e, t, "EN EL ORDEN *CORRECTO*", R("orden")-.2, y=140, tam=96)
 @toma("cierre.11")
 def _(e, t, d, R): lug(e, "casino"); cam(e, t, d, (-1.0, -3.2, 1.9), (.2, .4, 1.4), 38, (-.7, -2.9, 1.8)); actor(e, "bruno", (.55, .28, 0), 0, "arriba"); actor(e, "traje", (-.7, .5, 0), 10, "arriba"); ruleta(e, t, 260); r = random.Random(8); [P(e, "billete", T(r.uniform(-1.4, 1.6), r.uniform(-.6, .8), 2.9-((t*.8+r.random()*2.2) % 2.2))@Rz(i*40+t*60)@Rx(30*math.sin(t*3+i))@Es(.7)) for i in range(24)]; rotulo(e, t, "NO SUENA A *FIESTA*", R("fiesta")-.3)
 @toma("cierre.11", "No", 2)
-def _(e, t, d, R): lug(e, "calle"); X = -6+t*7.5; cam(e, t, d, (1.2, -1.6, .55), (0, 1.7, .8), 40); e.obj = V(X*.55, 1.7, .8); carro(e, (X, 1.7, -.03), 0, "bruno"); e.centro = V(X, 1.7, .6); e.radio = 3.2; rotulo(e, t, "NO SUENA A *MOTOR*", R("motor")-.3)
-@toma("cierre.11", "Suena")
+def _(e, t, d, R): lug(e, "calle"); X = -13+t*6.5; cam(e, t, d, (-7.2, -2.4, .7), (0, 1.7, .8), 40); e.obj = V(lim((X+13)/11)*9-11.5, 1.7, .85); carro(e, (X, 1.7, -.03), 0, "bruno"); e.centro = V(X, 1.7, .6); e.radio = 3.2; rotulo(e, t, "NO SUENA A *MOTOR*", R("motor")-.3)
+@toma("cierre.11", "Suena", 3)
 def _(e, t, d, R):
-    lug(e, "sala"); cam(e, t, d, (-1.1, -3.4, 1.4), (.0, -.1, 1.08), 33, (-.6, -2.7, 1.35)); s = R("factura")-.9; u = suave((t-.9)/1.1); k = suave((t-s-.9)/.7); sorb = suave((t-s-1.6)/.8); R_ = mix(V(-.2, -.5, 1.17), V(-.05, -.3, 1.44), sorb); L_ = mix(V(.2, -.52, 1.17), V(.16, -.5, 1.17), k); B = actor(e, "leo", (0, .14, 0), -4, ((tuple(R_), tuple(L_))), (0, 10-8*k, 0), 1.); h = mano(B, "R"); P(e, "taza", T(h[0]-.0, h[1]-.09, h[2]-.05)); P(e, "sobre_", T(1.05-.85*u, -.72, .762)@Rz(20-34*u)); P(e, "papel", T(.1, -.6, .757)@Rz(5)); rotulo(e, t, "SUENA A *SILENCIO*", .35, 99, 170, 104, ac="#BFD9EE")
+    lug(e, "sala"); cam(e, t, d, (-1.1, -3.4, 1.4), (.0, -.1, 1.08), 33, (-.6, -2.7, 1.35)); s = R("factura")-1.2; u = suave((t-.6)/.9); k = suave((t-s-.7)/.6); sorb = suave((t-s-1.1)/.7); R_ = mix(V(-.2, -.5, 1.17), V(-.05, -.3, 1.44), sorb); L_ = mix(V(.2, -.52, 1.17), V(.16, -.5, 1.17), k); B = actor(e, "leo", (0, .14, 0), -4, ((tuple(R_), tuple(L_))), (0, 10-8*k, 0), 1.); h = mano(B, "R"); P(e, "taza", T(h[0]-.0, h[1]-.09, h[2]-.05)); P(e, "sobre_", T(1.05-.85*u, -.72, .762)@Rz(20-34*u)); P(e, "papel", T(.1, -.6, .757)@Rz(5)); rotulo(e, t, "SUENA A *SILENCIO*", .35, 99, 170, 104, ac="#BFD9EE")
 @toma("cierre.12")
 def _(e, t, d, R):
     host(e, t, d, "der", [(0, "senala"), (R("Y"), "dos"), (R("Con"), "junta")]); sombra_lado(e, "l", .65); u = sale(t, .1); letra(e, "ESCRIBE\nTU *NÚMERO*", 100, 270, 100, a=u, al="l", ac="#FF6A62"); k = int(max(0, t-R("del"))/.13); [(barra(e, 135+i*98, 530, 84, 104, ROJO if i <= k and t > R("del") else "#1D2434", u, 18, "#4A5268"), letra(e, str(i+1), 135+i*98, 528, 56, a=u)) for i in range(7)]; rotulo(e, t, "¿Conoces a un *Bruno*? Mándaselo.", R("conoces")-.1, 99, 690, 46, 100, "l", "#FFB27A", peso="Bold")

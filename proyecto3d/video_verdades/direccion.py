@@ -55,7 +55,7 @@ def carro(e, p, rz, quien=None, plan="volante", mira=(0, 0, 0), M=np.eye(4), **k
 def monedas(e, p, n, u=1., rnd=3):
     r = random.Random(rnd)
     for i in range(int(n*u)): P(e, "moneda", T(p[0]+r.uniform(-.012, .012), p[1]+r.uniform(-.012, .012), p[2]+.02+i*.038)@Rz(r.uniform(0, 90)))
-TIT = {"v1": "GANAR MÁS\n*NO TE VA A SALVAR*", "v2": "LA UNIVERSIDAD NO ES\nUNA ESTAFA. *TAMPOCO\nUNA GARANTÍA*", "v3": "EL QUE VENDE EL ATAJO\n*VIVE DE QUE LO SIGAS\nBUSCANDO*", "v4": "TU PASIÓN\n*NO PAGA LA LUZ*", "v5": "EL CARRO: LA FORMA\nMÁS CÓMODA DE\n*QUEDARSE POBRE*", "v6": "UN TERRENO TAMBIÉN\n*PUEDE HUNDIRTE*", "v7": "LA MAYORÍA NO INVIERTE.\n*APUESTA, CON CORBATA*"}
+TIT = {"v1": "GANAR MÁS\n*NO TE VA A SALVAR*", "v2": "LA UNIVERSIDAD NO ES\nUNA ESTAFA. *TAMPOCO*\n*UNA GARANTÍA*", "v3": "EL QUE VENDE EL ATAJO\n*VIVE DE QUE LO SIGAS*\n*BUSCANDO*", "v4": "TU PASIÓN\n*NO PAGA LA LUZ*", "v5": "EL CARRO: LA FORMA\nMÁS CÓMODA DE\n*QUEDARSE POBRE*", "v6": "UN TERRENO TAMBIÉN\n*PUEDE HUNDIRTE*", "v7": "LA MAYORÍA\nNO INVIERTE.\n*APUESTA,*\n*CON CORBATA*"}
 def portada(e, t, d, R, cap):
     """Entrada de capítulo: número enorme, título que entra con la voz y barra de avance."""
     n = int(cap[1]); u = sale(t, .1, .6); sombra_lado(e, "l", .93, 1500); velo(e, .22); letra(e, "VERDAD", 150, 300-(1-u)*40, 54, "#DDE3EE", u, "l", "Bold"); s = rebote(t, .22, .55); letra(e, str(n), 138, 505, 430, ROJO, lim(s*1.5), "l", "Black", esc=.6+.4*s)
@@ -64,7 +64,7 @@ def portada(e, t, d, R, cap):
 def hud(e, T):
     c = [k for k in CAP if CAP[k]-.1 <= T]; k = c[-1] if c else ""
     if not k.startswith("v"): return
-    n = int(k[1]); ini = LIN[k+".1"]["b"]+.6; sig = {"v7": "cierre"}.get(k, f"v{n+1}"); a = rampa(T, ini, ini+.5)*(1-rampa(T, CAP[sig]-2.5, CAP[sig]-2.1)); letra(e, f"VERDAD *{n}* DE 7", 70, 58, 30, "#E8ECF4", a*.95, "l", "Bold", "#FF7A70"); p = lim((T-CAP[k])/(CAP[sig]-2-CAP[k]))
+    n = int(k[1]); ini = LIN[k+".1"]["b"]+.6; sig = {"v7": "cierre"}.get(k, f"v{n+1}"); a = rampa(T, ini, ini+.5)*(1-rampa(T, CAP[sig]-2.5, CAP[sig]-2.1)); barra(e, 244, 76, 390, 88, "#0C1020", a*.5, 18); letra(e, f"VERDAD *{n}* DE 7", 70, 58, 30, "#E8ECF4", a*.95, "l", "Bold", "#FF7A70"); p = lim((T-CAP[k])/(CAP[sig]-2-CAP[k]))
     for i in range(7): f = p if i == n-1 else float(i < n-1); barra(e, 72+22+i*50, 98, 44, 6, "#FFFFFF", a*.28, 3); barra(e, 72+22*f+i*50, 98, 44*f, 6, "#FF5A52", a, 3)
 def dibuja(m, i):
     T_ = i/FPS; k = max(j for j, x in enumerate(TOMAS) if x[0] <= T_+1e-6); ini, id, f, tr = TOMAS[k]; fin = TOMAS[k+1][0] if k+1 < len(TOMAS) else TOTAL; e = Escena(i, T_-ini); e.T = T_; f(e, T_-ini, fin-ini, Rel(ini, id)); hud(e, T_)

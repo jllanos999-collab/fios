@@ -1,11 +1,12 @@
-"""Hoja de contactos: python hoja.py carpeta_sets salida.jpg modulo[,modulo] [desde] [hasta] [fracciones]"""
+"""Hoja de contactos: python hoja.py carpeta_sets salida.jpg modulo[,modulo] desde hasta (o lista 3,7,9 y un 0) [fracciones]"""
 import sys, importlib, traceback
 from direccion import *
 import direccion as DD
-sets, sal, mods = sys.argv[1:4]; a, b = (int(x) for x in (sys.argv[4:6] or (0, 999))); fr = [float(x) for x in sys.argv[6].split(",")] if len(sys.argv) > 6 else [.35, .92]
+sets, sal, mods = sys.argv[1:4]; L = [int(x) for x in sys.argv[4].split(",")] if "," in sys.argv[4] else list(range(*map(int, sys.argv[4:6]))); fr = [float(x) for x in sys.argv[6].split(",")] if len(sys.argv) > 6 else [.35, .92]
 for m in mods.split(","): importlib.import_module(m)
 TOMAS.sort(key=lambda x: x[0]); m = Motor(sets, 960, 540, 0); abre_elenco(sets+"/luo.npz"); abre_letras(sets+"/letras.npz"); im = []; w, h = 640, 360
-for k, (ini, id, f, tr) in list(enumerate(TOMAS))[a:b]:
+for k in [x for x in L if x < len(TOMAS)]:
+    ini, id, f, tr = TOMAS[k]
     fin = TOMAS[k+1][0] if k+1 < len(TOMAS) else TOTAL
     for q in fr:
         try: x = Image.frombytes("RGB", (960, 540), m.cuadro(dibuja(m, int(round((ini+(fin-ini)*q)*FPS))))).resize((w, h), Image.LANCZOS)

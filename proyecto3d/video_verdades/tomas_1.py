@@ -36,12 +36,12 @@ def _(e, t, d, R):
     host(e, t, d, "izq", [(0, "mesa"), (.1, "saluda"), (1.3, "mesa"), (R("formula"), "explica"), (R("curso"), "dos"), (R("libertad"), "izq")]); sombra_lado(e, "r", .55)
     for i, (tx, w, n) in enumerate((("Una fórmula", "formula", 1), ("Un curso", "curso", 1), ("Libertad en 6 meses", "libertad", 1))): c = R(w, n); u = sale(t, c-.05, .3); letra(e, tx, 1080+(1-u)*60, 350+i*130, 70, "#FFFFFF" if t < c+.55 else "#8F97A8", u, "l", "ExtraBold", tacha=sale(t, c+.5, .3))
     if t < 1.6: rotulo(e, t, "SOY *LUO*", .0, 1.6, 420, 130, 1080, "l", "#FF6A62")
-def lapidas(e, t, n, sel=None, ini=0., paso=.12):
+def lapidas(e, t, n, sel=None, ini=0., paso=.12, av=0.):
     """Siete lápidas numeradas en arco."""
     for i in range(7):
         a = rad(-51+i*17); x, y = 3.7*math.sin(a), 3.4-3.0*math.cos(a); u = rebote(t, ini+i*paso, .5) if n > i else 0
         if u <= 0: continue
-        on = sel == i+1; M = T(x, y, 0)@Rz(-math.degrees(a)*.75); cubo(e, (0, 0, .005), (.78, .2, 1.35*u), ROJO if on else "#3A3E4B", .55 if on else 0, M=M); texto3(e, str(i+1), (0, -.12, .7*u), .74, BLANCO, 1.1 if on else .5, M=M)
+        on = sel == i+1; w = av if on else 0.; M = T(x+(1.1-x)*w, y+(-2.2-y)*w, .25*math.sin(math.pi*w))@Rz(-math.degrees(a)*.75*(1-w)); cubo(e, (0, 0, .005), (.78, .2, 1.35*u), ROJO if on else "#3A3E4B", .55 if on else 0, M=M); texto3(e, str(i+1), (0, -.12, .7*u), .74, BLANCO, 1.1 if on else .5, M=M)
 @toma("gancho.6")
 def _(e, t, d, R):
     lug(e, "datos"); cam(e, t, d, (0, -8.4, 2.5), (0, .4, 1.0), 34, (0, -7.2, 1.9)); lapidas(e, t, 7, None, R("siete")-.1); letra(e, "TODO LO QUE TIENES QUE SABER", 960, 150, 74, a=sale(t, .1)); letra(e, "SI QUIERES SER *RICO*", 960, 250, 112, a=sale(t, .35)); rotulo(e, t, "Verdades que nadie te cuenta", R("casi"), y=905, tam=54, col="#DDE3EE", peso="Bold")
@@ -131,7 +131,7 @@ def _tri(): im = Image.new("RGBA", (160, 160)); ImageDraw.Draw(im).polygon([(30,
 @toma("v2.3")
 def _(e, t, d, R):
     lug(e, "campus"); z = -4+t*.55; cam(e, t, d, (2.0, z-3.8, 1.5), (0, z+.4, 1.3), 34, lin=True); e.ojo = V(2.0-.1*t, z-3.8, 1.5); e.obj = V(.35, z+.4, 1.25); w, m_ = camina(t, .8); actor(e, "chico", (0, z, .02), 180-8, m_, (30, 6, 0), pies=w); P(e, "mochila", T(0, z, .02)@Rz(172)); e.centro = V(0, z, .9)
-    rotulo(e, t, "«POR SI *ACASO*»", R("acaso")-.1, R("Cuatro"), 190, 110); s = R("Cuatro"); n = min(5, 1+int(max(0, t-s)/.62)); u = sale(t, s); barra(e, 1480, 330, 560, 300, "#141824", u*.93, 26, "#2C3448"); letra(e, f"AÑO *{n}*", 1480, 265, 92, a=u); letra(e, "deuda", 1480, 350, 34, "#AEB6C8", u, peso="SemiBold"); letra(e, "$"+cifra(cuenta(t, s, s+3.4, 0, 12000)//100*100), 1480, 415, 72, "#FF6A62", u if t > R("deuda")-.8 else 0)
+    rotulo(e, t, "«POR SI *ACASO*»", R("acaso")-.1, R("Cuatro"), 190, 110); s = R("Cuatro"); n = min(5, 1+int(max(0, t-s)/.62)); u = sale(t, s); barra(e, 1480, 330, 560, 300, "#141824", u*.93, 26, "#2C3448"); letra(e, f"AÑO *{n}*", 1480, 265, 92, a=u); letra(e, "deuda", 1480, 350, 34, "#AEB6C8", u, peso="SemiBold"); letra(e, "$"+cifra(cuenta(t, s, s+3.4, 0, 12000)//100*100), 1480, 415, 72, "#FF6A62", u)
 @toma("v2.4")
 def _(e, t, d, R):
     lug(e, "datos"); cam(e, t, d, (1.1, -6.6, 2.0), (.5, .2, 1.3), 36, (.5, -6.2, 1.8)); z = 0
