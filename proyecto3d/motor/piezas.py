@@ -38,7 +38,7 @@ def barra(e, x, y, w, h, col, a=1., r=8, borde=None, g=0):
 def velo(e, a, col="#07080D"): e.sprite(("v", col), lambda: Image.new("RGBA", (8, 8), hexs(col)), 960, 540, a, 240)
 def _grad(lado):
     x = np.linspace(1, 0, 256)**1.4 if lado == "l" else np.linspace(0, 1, 256)**1.4; a = np.zeros((4, 256, 4), 'u1'); a[..., :3] = (7, 8, 13); a[..., 3] = x*255; return Image.fromarray(a)
-def sombra_lado(e, lado, a=.8, w=1100): e.hud.append(dict(k=("g", lado), f=lambda: _grad(lado).resize((w, 1080)), x=w/2 if lado == "l" else 1920-w/2, y=540, a=a, esc=1, g=0, ss=1, cl=(0, 0, 1, 1)))
+def sombra_lado(e, lado, a=.8, w=1100): e.hud.append(dict(k=("g", lado, w), f=lambda: _grad(lado).resize((w, 1080)), x=w/2 if lado == "l" else 1920-w/2, y=540, a=a, esc=1, g=0, ss=1, cl=(0, 0, 1, 1)))
 def tarjetas(e, t, items, x, y0, paso=132, w=760, num=True, col=ROJO, ini=1, h=108, tam=38):
     """items: [(segundo en que aparece, texto)]. La última que apareció queda resaltada."""
     vivos = [i for i, (s, _) in enumerate(items) if t >= s]

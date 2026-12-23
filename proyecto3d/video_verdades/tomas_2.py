@@ -18,7 +18,7 @@ def _(e, t, d, R):
         c = R(w, n, "v3.4"); q = rebote(t, c, .4); X, Y, _z = e.proyecta(p); wd = 60+len(tx)*20; barra(e, X, Y, wd, 74, "#141824", lim(q*2)*.95, 18, ROJO); letra(e, tx, X, Y-2, 36, a=lim(q*2), peso="ExtraBold")
     c = R("capturas", 1, "v3.4"); q = rebote(t, c, .4); captura(e, 330, 330, "+$9,315", q, -4); letra(e, "EDITADA EN 2 MINUTOS", 330, 470, 40, "#FF7A70", sale(t, R("editan", 1, "v3.4")), peso="ExtraBold", g=-4)
 @toma("v3.5")
-def _(e, t, d, R): host(e, t, d, "izq", [(0, "dedo"), (R("Un"), "explica"), (R("El", 2), "dos"), (R("promesa"), "junta")]); sombra_lado(e, "r", .6); u = sale(t, R("Un")); v = sale(t, R("El", 2)); letra(e, "Vender información", 1050, 300, 66, BLANCO, u, "l", "ExtraBold"); letra(e, "✓", 1050, 0, 10, a=0); letra(e, "Bien hecha, ahorra *años de errores*", 1050, 385, 42, "#DDE3EE", u, "l", "SemiBold", "#7DD6A4"); letra(e, "Vender una identidad", 1050, 580, 66, BLANCO, v, "l", "ExtraBold"); letra(e, "y una *promesa imposible*", 1050, 665, 42, "#DDE3EE", v, "l", "SemiBold", "#FF7A70")
+def _(e, t, d, R): host(e, t, d, "izq", [(0, "dedo"), (R("Un"), "explica"), (R("El", 2), "dos"), (R("promesa"), "junta")]); sombra_lado(e, "r", .6); u = sale(t, R("Un")); v = sale(t, R("El", 2)); barra(e, 1395, 335, 760, 190, "#10141F", u*.82, 22, "#2F8F6B"); barra(e, 1395, 615, 760, 190, "#10141F", v*.82, 22, "#B83C3F"); letra(e, "Vender información", 1050, 300, 66, BLANCO, u, "l", "ExtraBold"); letra(e, "✓", 1050, 0, 10, a=0); letra(e, "Bien hecha, ahorra *años de errores*", 1050, 385, 42, "#DDE3EE", u, "l", "SemiBold", "#7DD6A4"); letra(e, "Vender una identidad", 1050, 580, 66, BLANCO, v, "l", "ExtraBold"); letra(e, "y una *promesa imposible*", 1050, 665, 42, "#DDE3EE", v, "l", "SemiBold", "#FF7A70")
 @toma("v3.6")
 def _(e, t, d, R):
     lug(e, "datos"); cam(e, t, d, (3.6, -4.6, 1.8), (0, -.6, 1.0), 36, (3.0, -4.9, 1.6)); P(e, "cinta", T(0, 0, 0)@Es(1.1)); w, m_ = camina(t, 2.6, .8); actor(e, "bruno", (0, .1, .24), 0, m_, pies=w, pecho=(0, 6, 0)); P(e, "trofeo", T(0, -2.6, .55+.05*math.sin(t*2))@Es(1.15)); cubo(e, (0, -2.6, .005), (.6, .6, .5), "#3A3E4B")
@@ -61,7 +61,7 @@ def aro(col, emi=.5):
 def _(e, t, d, R):
     lug(e, "datos"); cam(e, t, d, (0, -7.4, 1.8), (0, 0, 1.68), 38, (0, -6.7, 1.75), (0, 0, 1.6)); j = suave((t-R("lo", 2))/1.6)*0+suave((t-.4)/6.5)
     for i, (a, tx, w, c) in enumerate(((90, "LO PAGAN CARO", "mercado", "#FFB25A"), (210, "LO PUEDES\nDEMOSTRAR", "demostrar", "#FF6B5E"), (330, "LO AGUANTAS\n5 AÑOS", "aguantes", "#C9CDD6"))):
-        r = 1.75-1.1*j; x, z = r*math.cos(rad(a)), 1.55+r*math.sin(rad(a))*.82; u = rebote(t, .1+i*.15, .5); e.pon(("aro", c), lambda c=c: aro(c), T(x, .2+i*.03, z)@Es(max(u, .01)*.98)); v = sale(t, R(w)-.1); x2, z2 = x+1.42*math.cos(rad(a))*(1 if i else 0), z+(1.24 if not i else -.55); X, Y, _q = e.proyecta((x2+(0 if not i else .35*np.sign(x2)), .2, z2)); letra(e, tx, X, Y, 48, c, v, "c", "ExtraBold")
+        r = 1.75-1.1*j; x, z = r*math.cos(rad(a)), 1.55+r*math.sin(rad(a))*.82; u = rebote(t, .1+i*.15, .5); e.pon(("aro", c), lambda c=c: aro(c), T(x, .2+i*.03, z)@Es(max(u, .01)*.98)); v = sale(t, R(w)-.1); x2, z2 = x+1.42*math.cos(rad(a))*(1 if i else 0), z+(1.24 if not i else -.55); X, Y, _q = e.proyecta((x2+(0 if not i else .68*np.sign(x2)), .2, z2)); letra(e, tx, X, Y, 48, c, v, "c", "ExtraBold")
     u = rebote(t, R("cinco")+.3, .5); bola(e, (0, .15, 1.55), .3*u+.001, "#FFF0C8", 1.6, som=False); letra(e, "AQUÍ", *e.proyecta((0, 0, 1.55))[:2], 44, "#5A2C1B", lim(u*2)) if u > .3 else None
 @toma("v4.6")
 def _(e, t, d, R):
