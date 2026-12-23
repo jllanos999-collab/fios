@@ -1,0 +1,1 @@
+gancho.4:a gancho.5:a v1.5:a v2.2:a v2.3:a v4.2:a v4.4:a v5.7:a v6.6:a v6.7:a v7.2:a v7.3:a cierre.4:a cierre.9:a cierre.12:a cierre.13:a v2.6:a v5.5:a v5.8:a cierre.5:a v3.7:b

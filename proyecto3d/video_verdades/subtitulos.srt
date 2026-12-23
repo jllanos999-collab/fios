@@ -31,27 +31,27 @@ Adivina a cuál de los dos
 la gente llamaba exitoso.
 
 9
-00:00:18,925 --> 00:00:21,503
+00:00:18,806 --> 00:00:21,120
 No los separó la suerte, ni el talento.
 
 10
-00:00:21,503 --> 00:00:23,131
+00:00:21,120 --> 00:00:23,309
 Los separó el orden.
 
 11
-00:00:23,372 --> 00:00:24,663
+00:00:23,309 --> 00:00:24,424
 Soy Luo.
 
 12
-00:00:24,905 --> 00:00:26,855
+00:00:24,424 --> 00:00:26,360
 Y hoy no te voy a vender una fórmula,
 
 13
-00:00:26,855 --> 00:00:27,923
+00:00:26,360 --> 00:00:27,384
 ni un curso,
 
 14
-00:00:27,923 --> 00:00:30,503
+00:00:27,384 --> 00:00:30,651
 ni libertad financiera en seis meses.
 
 15
@@ -139,23 +139,23 @@ Bruno subió de teléfono,
 de apartamento y de salidas.
 
 36
-00:01:15,364 --> 00:01:18,325
+00:01:15,364 --> 00:01:18,273
 Leo, durante un año, no cambió nada.
 
 37
-00:01:18,325 --> 00:01:20,124
+00:01:18,273 --> 00:01:19,899
 Lo de Bruno tiene nombre:
 
 38
-00:01:20,124 --> 00:01:21,984
+00:01:19,899 --> 00:01:21,384
 inflación del ego.
 
 39
-00:01:22,133 --> 00:01:23,897
+00:01:21,384 --> 00:01:23,663
 Tu vida se encarece al mismo ritmo
 
 40
-00:01:23,897 --> 00:01:27,359
+00:01:23,663 --> 00:01:27,601
 que tu sueldo, y a fin de mes sigues en cero.
 
 41
@@ -279,19 +279,19 @@ la universidad no es una estafa.
 Pero tampoco es una garantía.
 
 71
-00:02:38,487 --> 00:02:41,123
+00:02:38,406 --> 00:02:41,105
 Si quieres ser médico, ingeniera o abogado,
 
 72
-00:02:41,123 --> 00:02:43,166
+00:02:41,105 --> 00:02:42,904
 el título no se discute.
 
 73
-00:02:43,166 --> 00:02:44,269
+00:02:42,904 --> 00:02:44,258
 Nadie quiere un cirujano
 
 74
-00:02:44,269 --> 00:02:46,327
+00:02:44,258 --> 00:02:46,475
 que aprendió con tutoriales.
 
 75
@@ -299,16 +299,16 @@ que aprendió con tutoriales.
 El problema es entrar por si acaso.
 
 76
-00:02:48,948 --> 00:02:52,872
+00:02:48,948 --> 00:02:52,245
 Cuatro o cinco años, con deuda,
 
 77
-00:02:52,872 --> 00:02:53,998
-en una carrera
+00:02:52,245 --> 00:02:53,685
+en una carrera que ni siquiera
 
 78
-00:02:53,998 --> 00:02:56,311
-que ni siquiera sabes si quieres.
+00:02:53,685 --> 00:02:56,137
+sabes si quieres.
 
 79
 00:02:56,553 --> 00:02:59,002
@@ -335,23 +335,23 @@ ni la ataques por resentimiento.
 Hazle tres preguntas.
 
 85
-00:03:11,158 --> 00:03:13,445
+00:03:11,158 --> 00:03:12,679
 ¿Este título es obligatorio
 
 86
-00:03:13,445 --> 00:03:15,050
+00:03:12,679 --> 00:03:14,237
 para lo que quiero hacer?
 
 87
-00:03:15,094 --> 00:03:17,230
+00:03:15,094 --> 00:03:16,487
 ¿Cuánto gana, de verdad,
 
 88
-00:03:17,230 --> 00:03:19,703
+00:03:16,487 --> 00:03:19,114
 la gente que se graduó hace cinco años?
 
 89
-00:03:19,703 --> 00:03:22,805
+00:03:19,703 --> 00:03:22,747
 ¿Y qué haría yo con ese tiempo, si no entro?
 
 90
@@ -455,31 +455,31 @@ El curso malo no te enseña a avanzar.
 Te vende la sensación
 
 115
-00:04:17,791 --> 00:04:19,602
+00:04:17,791 --> 00:04:19,500
 de que ya estás avanzando.
 
 116
-00:04:19,602 --> 00:04:21,761
+00:04:19,500 --> 00:04:21,645
 Antes de pagar, usa este filtro.
 
 117
-00:04:21,761 --> 00:04:22,237
+00:04:21,645 --> 00:04:22,237
 Uno:
 
 118
-00:04:22,237 --> 00:04:24,141
+00:04:22,237 --> 00:04:24,112
 ¿promete resultados con fecha?
 
 119
-00:04:24,141 --> 00:04:24,792
+00:04:24,112 --> 00:04:24,792
 Dos:
 
 120
-00:04:24,792 --> 00:04:26,533
+00:04:24,792 --> 00:04:26,550
 ¿gana más haciendo lo que enseña,
 
 121
-00:04:26,533 --> 00:04:28,114
+00:04:26,550 --> 00:04:28,103
 o enseñándolo?
 
 122
@@ -519,19 +519,19 @@ Al menos, no al principio.
 Nos dijeron:
 
 131
-00:04:49,342 --> 00:04:52,700
+00:04:49,342 --> 00:04:52,785
 haz lo que amas, y no trabajarás ni un día.
 
 132
-00:04:52,941 --> 00:04:54,639
+00:04:52,785 --> 00:04:54,116
 Suena hermoso.
 
 133
-00:04:54,787 --> 00:04:56,505
+00:04:54,116 --> 00:04:55,869
 Y deja a muchísima gente esperando
 
 134
-00:04:56,505 --> 00:04:58,481
+00:04:55,869 --> 00:04:58,630
 una señal que nunca llega.
 
 135
@@ -551,19 +551,19 @@ Después te pagan bien.
 Y entonces, curiosamente, empieza a gustarte.
 
 139
-00:05:09,381 --> 00:05:10,670
+00:05:09,381 --> 00:05:10,693
 Leo no soñaba de niño
 
 140
-00:05:10,670 --> 00:05:13,458
+00:05:10,693 --> 00:05:13,157
 con reparar aires acondicionados.
 
 141
-00:05:13,607 --> 00:05:16,184
+00:05:13,157 --> 00:05:15,735
 Pero hacía falta, pagaban bien,
 
 142
-00:05:16,184 --> 00:05:19,693
+00:05:15,735 --> 00:05:19,935
 y podía hacerlo durante años sin odiarlo.
 
 143
@@ -683,15 +683,15 @@ De cada diez días que Bruno trabaja,
 cuatro son para el carro.
 
 172
-00:06:30,731 --> 00:06:34,063
+00:06:30,649 --> 00:06:34,041
 Al terminar, habrá pagado dieciséis mil,
 
 173
-00:06:34,063 --> 00:06:36,002
+00:06:34,041 --> 00:06:36,056
 por algo que ya vale, con suerte,
 
 174
-00:06:36,002 --> 00:06:37,723
+00:06:36,056 --> 00:06:38,093
 la mitad de lo que costó.
 
 175
@@ -715,23 +715,23 @@ En cinco años:
 dieciséis mil.
 
 180
-00:06:43,805 --> 00:06:44,966
+00:06:43,805 --> 00:06:44,872
 Y son suyos.
 
 181
-00:06:44,966 --> 00:06:46,777
+00:06:44,872 --> 00:06:46,313
 No te digo que nunca compres carro.
 
 182
-00:06:46,777 --> 00:06:48,414
+00:06:46,313 --> 00:06:48,384
 Te digo que tiene que pasar tres pruebas.
 
 183
-00:06:48,414 --> 00:06:49,610
+00:06:48,384 --> 00:06:50,067
 Que te ayude a ganar dinero,
 
 184
-00:06:49,610 --> 00:06:51,829
+00:06:50,067 --> 00:06:51,874
 o te devuelva tiempo de verdad.
 
 185
@@ -739,11 +739,11 @@ o te devuelva tiempo de verdad.
 Que la cuota no toque tu ahorro.
 
 186
-00:06:53,801 --> 00:06:55,658
+00:06:53,801 --> 00:06:55,519
 Y que puedas seguir pagándolo,
 
 187
-00:06:55,658 --> 00:06:57,774
+00:06:55,519 --> 00:06:57,922
 aunque pierdas un mes de sueldo.
 
 188
@@ -843,7 +843,7 @@ A eso se le llama no tener liquidez.
 Estabilidad no es tener ladrillos.
 
 212
-00:07:54,261 --> 00:07:57,003
+00:07:54,261 --> 00:07:57,152
 Es poder sostenerlos en un año malo.
 
 213
@@ -851,19 +851,19 @@ Es poder sostenerlos en un año malo.
 Antes de comprar, ten tres cosas:
 
 214
-00:07:59,462 --> 00:08:00,948
+00:07:59,462 --> 00:08:00,936
 tu colchón intacto,
 
 215
-00:08:00,948 --> 00:08:03,468
+00:08:00,936 --> 00:08:03,409
 el costo completo de la obra por escrito,
 
 216
-00:08:03,468 --> 00:08:05,731
+00:08:03,409 --> 00:08:05,580
 y un plan para construir por etapas,
 
 217
-00:08:05,731 --> 00:08:07,034
+00:08:05,580 --> 00:08:07,183
 sin correr.
 
 218
@@ -919,273 +919,269 @@ la mayoría no invierte.
 Apuesta, con corbata.
 
 231
-00:08:35,747 --> 00:08:38,617
+00:08:35,747 --> 00:08:38,420
 Por fin juntas algo de dinero.
 
 232
-00:08:38,858 --> 00:08:40,031
+00:08:38,803 --> 00:08:40,347
 Y en vez de cuidarlo,
 
 233
-00:08:40,031 --> 00:08:43,377
+00:08:40,347 --> 00:08:43,526
 lo llevas a un casino que parece una oficina.
 
 234
-00:08:43,526 --> 00:08:45,153
+00:08:43,526 --> 00:08:45,061
 Haz esta prueba.
 
 235
-00:08:45,395 --> 00:08:47,810
-Explica, en dos frases,
+00:08:45,395 --> 00:08:48,355
+Explica, en dos frases, cómo gana dinero
 
 236
-00:08:47,810 --> 00:08:50,271
-cómo gana dinero lo que compraste,
+00:08:48,355 --> 00:08:51,330
+lo que compraste, y qué lo puede romper.
 
 237
-00:08:50,271 --> 00:08:52,248
-y qué lo puede romper.
-
-238
-00:08:52,489 --> 00:08:54,556
+00:08:52,168 --> 00:08:54,556
 Si no puedes, no es una inversión.
 
-239
-00:08:54,556 --> 00:08:56,439
+238
+00:08:54,556 --> 00:08:56,587
 Es una apuesta.
 
-240
+239
 00:08:56,587 --> 00:08:58,621
 Invertir bien es aburrido.
 
-241
+240
 00:08:58,665 --> 00:09:01,336
 Es saber para cuándo necesitas el dinero,
 
-242
+241
 00:09:01,336 --> 00:09:03,658
 repartirlo, vigilar las comisiones
 
-243
+242
 00:09:03,658 --> 00:09:06,331
 y los impuestos, y dejarlo quieto.
 
-244
+243
 00:09:06,701 --> 00:09:08,131
 ¿Y el trading?
 
-245
+244
 00:09:08,373 --> 00:09:09,325
 Te doy un dato.
 
-246
+245
 00:09:09,325 --> 00:09:11,658
 En Brasil, unos investigadores siguieron
 
-247
+246
 00:09:11,658 --> 00:09:13,853
 a miles de personas que empezaron
 
-248
+247
 00:09:13,853 --> 00:09:17,361
 a operar futuros, todos los días.
 
-249
+248
 00:09:17,510 --> 00:09:20,319
 De los que aguantaron más de trescientos días,
 
-250
+249
 00:09:20,319 --> 00:09:23,422
 el noventa y siete por ciento perdió dinero.
 
-251
+250
 00:09:23,663 --> 00:09:25,892
 Y solo uno de cada cien ganó
 
-252
+251
 00:09:25,892 --> 00:09:27,961
 más que el salario mínimo.
 
-253
+252
 00:09:28,331 --> 00:09:30,246
 No es un ingreso pasivo.
 
-254
+253
 00:09:30,246 --> 00:09:32,046
 Es una profesión durísima,
 
-255
+254
 00:09:32,046 --> 00:09:33,846
 contra gente con más dinero,
 
-256
+255
 00:09:33,846 --> 00:09:36,750
 más datos, y más calma que tú.
 
-257
+256
 00:09:37,120 --> 00:09:38,745
 Si aun así quieres intentarlo:
 
-258
+257
 00:09:38,745 --> 00:09:41,311
 cuenta aparte, un límite de pérdida
 
-259
+258
 00:09:41,311 --> 00:09:44,201
 por escrito, y cada operación anotada.
 
-260
+259
 00:09:44,201 --> 00:09:49,161
 Y nunca, nunca, con el dinero de tu colchón.
 
-261
+260
 00:09:50,192 --> 00:09:52,261
 Volvamos a Bruno y a Leo.
 
-262
+261
 00:09:52,410 --> 00:09:54,441
 Bruno nunca fue irresponsable.
 
-263
+262
 00:09:54,441 --> 00:09:56,232
 Trabajó muchísimo.
 
-264
+263
 00:09:56,380 --> 00:09:58,913
 Solo hizo todo en el orden equivocado.
 
-265
+264
 00:09:59,062 --> 00:10:02,304
 Leo no fue más listo, ni tuvo más suerte.
 
-266
+265
 00:10:02,452 --> 00:10:04,925
 Tapó los huecos, armó su colchón,
 
-267
+266
 00:10:04,925 --> 00:10:06,585
 aprendió un oficio,
 
-268
+267
 00:10:06,585 --> 00:10:09,211
 y dejó lo demás para después.
 
-269
-00:10:09,581 --> 00:10:12,915
+268
+00:10:09,581 --> 00:10:12,184
 ¿Cuántas verdades estabas rompiendo tú?
 
-270
-00:10:13,156 --> 00:10:17,408
+269
+00:10:13,156 --> 00:10:16,479
 Si fueron una o dos, vas muy bien.
 
-271
-00:10:17,557 --> 00:10:21,495
+270
+00:10:17,557 --> 00:10:20,381
 Si fueron cinco o más, respira.
 
-272
-00:10:21,865 --> 00:10:23,862
+271
+00:10:21,043 --> 00:10:23,783
 No tienes que arreglarlas todas.
 
-273
-00:10:23,862 --> 00:10:25,569
+272
+00:10:23,783 --> 00:10:25,205
 Tienes que arreglar una.
 
-274
-00:10:25,569 --> 00:10:27,449
+273
+00:10:25,205 --> 00:10:26,758
 Y esto es lo que vas a hacer
 
-275
-00:10:27,449 --> 00:10:29,400
+274
+00:10:26,758 --> 00:10:29,400
 en los próximos treinta días.
 
-276
+275
 00:10:29,400 --> 00:10:30,840
 Semana uno:
 
-277
+276
 00:10:30,840 --> 00:10:33,896
 corta un gasto que solo existe para aparentar.
 
-278
+277
 00:10:34,137 --> 00:10:35,414
 Semana dos:
 
-279
+278
 00:10:35,414 --> 00:10:36,715
 calcula cuántos meses
 
-280
+279
 00:10:36,715 --> 00:10:38,897
 podrías vivir sin sueldo.
 
-281
+280
 00:10:38,897 --> 00:10:42,243
 Ese número es tu riqueza real.
 
-282
+281
 00:10:42,613 --> 00:10:43,821
 Semana tres:
 
-283
+282
 00:10:43,821 --> 00:10:47,562
 elige una habilidad, y dale una hora al día.
 
-284
+283
 00:10:47,932 --> 00:10:49,244
 Semana cuatro:
 
-285
-00:10:49,244 --> 00:10:51,519
+284
+00:10:49,244 --> 00:10:51,183
 programa un ahorro automático,
 
-286
-00:10:51,519 --> 00:10:53,635
+285
+00:10:51,183 --> 00:10:53,876
 para el mismo día que cobras.
 
-287
+286
 00:10:53,876 --> 00:10:56,828
 Nada de esto te hace rico en un mes.
 
-288
+287
 00:10:57,069 --> 00:11:00,694
 Pero te pone, por fin, en el orden correcto.
 
-289
+288
 00:11:00,842 --> 00:11:02,514
 Porque la libertad financiera
 
-290
+289
 00:11:02,514 --> 00:11:04,850
 no suena a fiesta.
 
-291
+290
 00:11:05,092 --> 00:11:06,708
 No suena a motor.
 
-292
+291
 00:11:06,949 --> 00:11:10,026
 Suena a silencio, cuando llega una factura.
 
-293
-00:11:10,026 --> 00:11:12,209
+292
+00:11:10,026 --> 00:11:11,895
 Escribe tu número en los comentarios,
 
-294
-00:11:12,209 --> 00:11:13,985
+293
+00:11:11,895 --> 00:11:13,535
 del uno al siete.
 
-295
-00:11:13,985 --> 00:11:17,505
+294
+00:11:13,985 --> 00:11:16,890
 Y si conoces a un Bruno, mándale este video.
 
-296
-00:11:17,747 --> 00:11:19,084
+295
+00:11:17,747 --> 00:11:19,444
 Con cariño.
 
-297
-00:11:19,454 --> 00:11:20,884
+296
+00:11:19,454 --> 00:11:20,629
 Yo soy Luo.
 
-298
-00:11:21,254 --> 00:11:23,196
+297
+00:11:21,254 --> 00:11:23,056
 Nos vemos en la próxima.
