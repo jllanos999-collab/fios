@@ -103,7 +103,9 @@ def _(e, t, d, R):
 @toma("v5.5")
 def _(e, t, d, R): lug(e, "datos"); cam(e, t, d, (-.7, -6.9, 2.0), (0, .2, 1.25), 36, (.2, -6.4, 1.8)); barra3(e, t, R("pagado")-.2, -1.15, 2.4, "#B83C3F", lambda u: "$"+cifra(round(16000*u, -2)), "PAGÓ", .3, 1.15, .4, 1.0); barra3(e, t, R("vale")-.2, 1.15, .9, "#6E7686", lambda u: "$"+cifra(round(6000*u, -2)), "VALE, CON SUERTE", .3, 1.15, .4, .8); P(e, "deportivo", T(1.15, .3, .92+.55)@Rz(200+t*14)@Es(.42*max(.001, sale(t, R("vale"))))) if t > R("vale") else None
 @toma("v5.6")
-def _(e, t, d, R): lug(e, "guagua"); cam(e, t, d, (.25, -2.5, 1.45), (0, 0, 1.3), 38, (.15, -2.2, 1.42)); actor(e, "leo", (0, .1, 0), 6, [(0, ((-.24, -.3, 1.3), (.2, -.42, 1.2)))], (26, 0, 0)); rotulo(e, t, "LEO SIGUIÓ EN *GUAGUA*", .1, ac="#8CC4F2")
+def _(e, t, d, R):
+    lug(e, "guagua"); cam(e, t, d, (.75, -2.1, 1.35), (.05, .8, 1.0), 38, (.45, -1.75, 1.32)); e.pon("guaguamov_ciudad", None, T((3+t*4.2) % 16, 0, 0)); b = .012*math.sin(t*9)*math.sin(t*2.3)
+    actor(e, "leo", (-.2, .8, b), 4, [(0, ((-.13, -.42, .72), (.14, -.42, .72)))], (-38+30*rampa(t, 1.2, 2.0), 0, 0), 1.); actor(e, "ana", (-1.28, .8, b*.8), 6, [(0, ((-.12, -.36, 1.05), (.1, -.38, 1.02)))], (10, 16, 0), 1.); actor(e, "papa", (1.42, .8, b*.9), -4, [(0, ((-.13, -.42, .72), (.14, -.42, .72)))], (8, 6, 0), 1.); rotulo(e, t, "LEO SIGUIÓ EN *GUAGUA*", .1, ac="#8CC4F2")
 @toma("v5.6", "En", 2)
 def _(e, t, d, R): lug(e, "datos"); cam(e, t, d, (.9, -6.6, 1.9), (0, .2, 1.2), 36, (.2, -6.0, 1.7)); barra3(e, t, .1, 0, 2.2, LEO, lambda u: "$"+cifra(round(16000*u, -2)), "SON SUYOS", .3, 1.3, .44, 1.3); actor(e, "leo", (1.45, 0, 0), -10, [(0, "cintura"), (R("Y"), "abre")]); actor(e, "bruno", (-1.45, 0, 0), 14, "piensa", (-20, -4, 0))
 @toma("v5.7")
