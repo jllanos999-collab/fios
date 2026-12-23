@@ -1,0 +1,27 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
+<!-- Mensaje de aprobación (de ejemplo): llega el ID y el enlace. El enlace nunca se ve: es personal. -->
+<style>
+*{box-sizing:border-box;margin:0}html,body{width:390px;height:844px;overflow:hidden;background:#060d20;color:#eaf2ff;font-family:Inter,system-ui,sans-serif}
+#bg{position:absolute;inset:0;background:radial-gradient(120% 60% at 80% 0,#15357a88,transparent 60%),radial-gradient(90% 50% at 0 100%,#0c2a6a77,transparent 60%),#060d20}
+#top{position:absolute;left:0;right:0;top:0;height:128px;padding:62px 20px 0;display:flex;align-items:center;gap:13px;background:#0a1736;border-bottom:1px solid #2d6bff44}
+#av{width:46px;height:46px;border-radius:14px;border:2px solid #3a8bff;display:grid;place-items:center;font-weight:900;font-size:21px;background:linear-gradient(160deg,#123479,#0a1a44);box-shadow:0 0 16px #2d6bff66}
+#top b{font-size:19px}#top small{display:block;margin-top:2px;color:#7fa9e8;font-size:13px}
+#ch{position:absolute;left:18px;right:18px;top:158px;display:flex;flex-direction:column;gap:14px}
+.b{max-width:330px;padding:15px 18px;border-radius:6px 22px 22px 22px;background:#12275a;border:1px solid #2d6bff55;font-size:20px;line-height:1.32;font-weight:600;opacity:0}
+.b.on{opacity:1}.b h3{font-size:25px;font-weight:850;margin-bottom:4px}
+.id{width:330px;background:linear-gradient(140deg,#2563ff,#1140c4);border-color:#8fc4ff;box-shadow:0 0 30px #2d7bffaa}
+.id small{font-size:15px;color:#cfe2ff;font-weight:700;letter-spacing:.08em}.id b{display:block;font-size:37px;font-weight:900;letter-spacing:.03em;margin-top:2px}
+.lk{width:330px;display:flex;align-items:center;gap:15px}.lk i{flex:none;width:52px;height:52px;border-radius:15px;background:#0b1a40;border:1.5px solid #4fa4ff;display:grid;place-items:center}
+.lk span{font-size:15px;color:#9cc3f7;display:block;font-weight:600;margin-top:2px}
+.dt{display:flex;gap:7px;padding:17px 20px;width:max-content}.dt u{width:10px;height:10px;border-radius:50%;background:#7fb2ff}.dt u:nth-child(2){opacity:.6}.dt u:nth-child(3){opacity:.35}
+</style></head><body><div id="bg"></div>
+<div id="top"><div id="av">Fi</div><div><b>Fi.OS · Fundadores</b><small>Mensaje para ti</small></div></div>
+<div id="ch">
+<div class="b dt" id="d"><u></u><u></u><u></u></div>
+<div class="b" id="b1"><h3>¡Hola, Ana! 🎉</h3>Tu solicitud fue <b>aprobada</b>.</div>
+<div class="b id" id="b2"><small>TU ID DE FUNDADOR</small><b>FND-ABC234</b></div>
+<div class="b lk" id="b3"><i><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#8fd0ff" stroke-width="2.2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2.4"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></i><div>Enlace de la app<span>Es personal: no lo compartas</span></div></div>
+</div>
+<script>
+window.paso=(k)=>{const s=(i,o)=>document.getElementById(i).classList.toggle('on',o);document.getElementById('d').style.display=k===1?'flex':'none';s('d',k===1);s('b1',k>=2);s('b2',k>=3);s('b3',k>=4)};paso(0);
+</script></body></html>

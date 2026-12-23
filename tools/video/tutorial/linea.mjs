@@ -1,10 +1,10 @@
 // Línea de tiempo del tutorial: une el guion, los tiempos de la voz (ElevenLabs) y el plan de cada escena.
 // Todo lo demás (grabar la app, renderizar a Fia, montar el audio) usa estos mismos tiempos.
 import fs from 'fs'; import path from 'path';
-// FIOS_VIDEO elige el video: 'tutorial' (por defecto) o 'actualizacion'. Cada uno tiene su guion, su voz y su plan.
+// FIOS_VIDEO elige el video: 'tutorial' (por defecto), 'actualizacion' o 'fundadores'. Cada uno tiene su guion, su voz y su plan.
 export const VIDEO = process.env.FIOS_VIDEO || 'tutorial';
 const HERE = path.join(path.dirname(new URL(import.meta.url).pathname), '..', VIDEO);
-const { PLAN, FPS } = await import(path.join(HERE, 'plan.mjs'));
+const { PLAN, FPS, SIN_SUBS = [] } = await import(path.join(HERE, 'plan.mjs'));
 export const OUT = path.join(HERE, '..', 'out', VIDEO);
 
 const norm = (w) => w.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ]/g, '');
@@ -70,14 +70,14 @@ export function build() {
     };
     const audioDur = al.character_end_times_seconds[al.character_end_times_seconds.length - 1];
     const speechEnd = shift(audioDur, ws.length);
-    const dur = Math.ceil((speechEnd + tail + (P.extra || 0)) * FPS) / FPS;
+    const dur = P.dur || Math.ceil((speechEnd + tail + (P.extra || 0)) * FPS) / FPS; // dur fija: para que el corte caiga en el pulso de la música
     const at = (ref, off = 0) => { const i = findWord(ws, ref); return (ref.endsWith('>') ? ws[i].v1 : ws[i].v0) + off; };
-    const fia = (P.fia || []).map(([ref, what, opt = {}]) => ({ t: typeof ref === 'number' ? ref : at(ref, opt.off || 0), what, opt }));
+    const evs = (l) => (l || []).map(([ref, what, opt = {}]) => ({ t: typeof ref === 'number' ? ref : at(ref, opt.off || 0), what, opt })), fia = evs(P.fia);
     scenes.push({ id: sc.id, chip: sc.chip, titulo: sc.titulo, sub: sc.sub, nota: sc.nota, credito: sc.credito, mode: P.mode || 'demo', app: P.app !== false && P.mode !== 'host',
-      start: T, dur, lead, holds: holds.map(([k, s]) => ({ afterAudio: ws[k].t1, next: ws[k + 1] ? ws[k + 1].t0 : null, sec: s })), words: ws, cues: cues(ws), lip, fia, speechEnd });
+      start: T, dur, lead, holds: holds.map(([k, s]) => ({ afterAudio: ws[k].t1, next: ws[k + 1] ? ws[k + 1].t0 : null, sec: s })), words: ws, cues: cues(ws), lip, fia, fx: evs(P.fx), speechEnd });
     T += dur;
   }
-  return { fps: FPS, video: VIDEO, total: T, scenes };
+  return { fps: FPS, video: VIDEO, total: T, sinSubs: SIN_SUBS, scenes };
 }
 
 // tiempo (segundos de la escena) de una palabra, para el director de la app

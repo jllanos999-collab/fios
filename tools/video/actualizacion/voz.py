@@ -1,11 +1,11 @@
-"""Voz de Fia para el video de actualización. Cada escena se arma con partes:
+"""Voz de Fia para los videos hechos por partes (actualizacion, fundadores). Cada escena se arma con partes:
   - texto nuevo: se pide a ElevenLabs (modelo de media tarifa) y se guarda en voz/partes/ para no pagarlo dos veces;
   - {"de": escena, "t": frase}: se recorta de la voz ya grabada del tutorial (../tutorial/voz), sin gastar caracteres.
-Uso:  python3 voz.py [--gasto] [escena,escena]     (--gasto solo cuenta letras)
+Uso:  [FIOS_VIDEO=fundadores] python3 voz.py [--gasto] [escena,escena]     (--gasto solo cuenta letras)
 La llave la pone el entorno (secreto de red); aquí no se escribe ninguna."""
 import base64, hashlib, json, os, subprocess, sys
 import numpy as np
-H = os.path.dirname(os.path.abspath(__file__)); TV = os.path.join(H, '..', 'tutorial', 'voz'); OUT = os.path.join(H, 'voz'); PT = os.path.join(OUT, 'partes')
+A = os.path.dirname(os.path.abspath(__file__)); H = os.path.join(A, '..', os.environ.get('FIOS_VIDEO', 'actualizacion')); TV = os.path.join(A, '..', 'tutorial', 'voz'); OUT = os.path.join(H, 'voz'); PT = os.path.join(OUT, 'partes')
 G = json.load(open(os.path.join(H, 'guion.json'), encoding='utf-8')); V = G['voz']; SR = 44100
 KS = ('characters', 'character_start_times_seconds', 'character_end_times_seconds')
 limpio = lambda t: t.replace('*', '')
