@@ -4,11 +4,12 @@ La música se compone aquí mismo (acordes, bajo, arpegio y percusión suave), a
 Uso:  python3 montar.py audio     -> out/tutorial/audio.wav
       python3 montar.py video     -> out/tutorial/FiOS-tutorial-Fia3D.mp4 y un clip por escena
 """
-import json, os, subprocess, sys
+import importlib.util, json, os, re, subprocess, sys
 import numpy as np
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, '..', 'out', 'tutorial')
+VIDEO = os.environ.get('FIOS_VIDEO', 'tutorial')  # 'tutorial', 'actualizacion' o 'fundadores'
+HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', VIDEO)
+OUT = os.path.join(HERE, '..', 'out', VIDEO)
 SR = 44100
 TL = json.load(open(os.path.join(OUT, 'timeline.json')))
 TOTAL = TL['total']; N = int(round(TOTAL * SR))
@@ -23,15 +24,26 @@ def put(buf, x, t):
     if j > i: buf[i:j] += x[: j - i]
 
 # ------------------------------------------------------------------ voz
+def corte(a, fin, sig):
+    """Punto más silencioso entre el final de una palabra y el inicio de la siguiente (para que la pausa no se oiga)."""
+    i, j = int((fin - 0.03) * SR), int(((sig if sig else fin + 0.1) + 0.02) * SR); w = int(0.012 * SR); j = min(len(a), max(j, i + 3 * w))
+    e = np.convolve(a[i:j] ** 2, np.ones(w) / w, 'same')[w:-w]
+    return i + w + int(np.flatnonzero(e <= max(e.min() * 2, 1e-9))[0])
+
+def borde(x, ms=8):
+    x = x.copy(); n = min(len(x) // 2, int(ms / 1000 * SR))
+    if n: x[:n] *= np.linspace(0, 1, n); x[-n:] *= np.linspace(1, 0, n)
+    return x
+
 def voice():
     v = np.zeros(N)
     for s in TL['scenes']:
         a = decode(os.path.join(HERE, 'voz', s['id'] + '.mp3'))
         parts, last = [], 0
         for h in s['holds']:  # silencios extra en mitad de la frase (para que la app alcance)
-            k = int(round(h['afterAudio'] * SR)) + int(0.04 * SR)
-            parts += [a[last:k], np.zeros(int(round(h['sec'] * SR)))]; last = k
-        parts.append(a[last:])
+            k = corte(a, h['afterAudio'], h.get('next'))
+            parts += [borde(a[last:k]), np.zeros(int(round(h['sec'] * SR)))]; last = k
+        parts.append(borde(a[last:]))
         put(v, np.concatenate(parts), s['start'] + s['lead'])
     return v
 
@@ -138,18 +150,36 @@ def sfx():
             put(L, y, tb + k * 0.12); put(R, y, tb + k * 0.12 + 0.01)
     return L, R
 
-def duck(v):
+def duck(v, baja=0.5, margen=0):
     env = np.abs(v); k = int(0.05 * SR); c = np.cumsum(np.concatenate([[0], env])); m = (c[k:] - c[:-k]) / k
     m = np.concatenate([m, np.full(len(v) - len(m), m[-1] if len(m) else 0)])
-    on = (m > 0.01).astype(float); k2 = int(0.35 * SR); c2 = np.cumsum(np.concatenate([[0], on])); sm = (c2[k2:] - c2[:-k2]) / k2
+    on = (m > 0.01).astype(float)
+    if margen:  # la música ya está abajo cuando empieza la frase y no sube hasta que termina la última sílaba
+        a = int(margen * SR); c3 = np.cumsum(np.concatenate([np.zeros(a + 1), on, np.zeros(a)])); on = (c3[2 * a:] - c3[: len(v) + 1])[: len(v)] > 0.5; on = on.astype(float)
+    k2 = int(0.35 * SR); c2 = np.cumsum(np.concatenate([[0], on])); sm = (c2[k2:] - c2[:-k2]) / k2
     sm = np.concatenate([np.zeros(k2 // 2), sm, np.zeros(len(v) - len(sm) - k2 // 2)])[: len(v)]
-    return 1 - 0.5 * sm
+    return 1 - baja * sm
 
 def write(path, L, R):
     x = np.stack([L, R], 1).astype(np.float32).tobytes()
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ac', '2', '-ar', str(SR), '-i', '-', path], input=x, check=True)
 
+def audio_propio(ruta):
+    """Video con su propia música y efectos (musica.py): mezcla con volumen fijo, sin que el nivel suba y baje solo."""
+    e = importlib.util.spec_from_file_location('musica', ruta); m = importlib.util.module_from_spec(e); e.loader.exec_module(m)
+    p = m.pistas(TL, N, SR); vz = os.path.join(OUT, 'voz.wav'); v = voice(); write(vz, v, v)
+    # voz: compresión ligera; y a su altura se ponen la música y los efectos
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', vz, '-af', 'highpass=f=75,acompressor=threshold=-21dB:ratio=2.4:attack=5:release=120:makeup=1.35', '-f', 'f32le', '-ac', '1', '-ar', str(SR), '-'], capture_output=True, check=True).stdout
+    v = np.frombuffer(raw, np.float32).astype(np.float64)[:N]; v = np.pad(v, (0, N - len(v))); g = duck(v, p['baja'], 0.17)
+    M = [p['mL'] * p['vol'] * g, p['mR'] * p['vol'] * g]; h = duck(v, p.get('baja_fx', 0), 0.05); F = [p['sL'] * h, p['sR'] * h]; mez = os.path.join(OUT, 'audio_mezcla.wav'); write(mez, v + M[0] + F[0], v + M[1] + F[1])
+    r = subprocess.run(['ffmpeg', '-i', mez, '-af', 'ebur128', '-f', 'null', '-'], capture_output=True, text=True).stderr; I = float(re.findall(r'I:\s+(-?[\d.]+) LUFS', r)[-1])
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', mez, '-af', f'volume={-15 - I:.2f}dB,alimiter=limit=0.82:attack=3:release=60:level=false', '-ar', str(SR), os.path.join(OUT, 'audio.wav')], check=True)
+    np.savez_compressed(os.path.join(OUT, 'pistas.npz'), v=v.astype(np.float32), m=((M[0] + M[1]) / 2).astype(np.float32), f=((F[0] + F[1]) / 2).astype(np.float32))
+    print('AUDIO', os.path.join(OUT, 'audio.wav'), f'{TOTAL:.2f} s · mezcla {I:.1f} LUFS -> -15')
+
 def audio():
+    propia = os.path.join(HERE, 'musica.py')
+    if os.path.exists(propia): return audio_propio(propia)
     v = voice(); mL, mR = music(); sL, sR = sfx()
     g = duck(v); peak = max(np.abs(mL).max(), np.abs(mR).max())
     mus = 0.10 / peak
@@ -160,8 +190,10 @@ def audio():
     print('AUDIO', os.path.join(OUT, 'audio.wav'), f'{TOTAL:.2f} s')
 
 def video():
-    fr = os.path.join(OUT, 'frames'); final = os.path.join(OUT, 'FiOS-tutorial-Fia3D.mp4')
+    fr = os.path.join(OUT, 'frames'); final = os.path.join(OUT, f'FiOS-{VIDEO}-Fia3D.mp4')
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-framerate', str(TL['fps']), '-i', os.path.join(fr, '%05d.jpg'), '-i', os.path.join(OUT, 'audio.wav'),
+                    # los JPG usan la matriz de color antigua (bt601): se pasa a bt709, la que esperan los teléfonos en HD
+                    '-vf', 'scale=in_color_matrix=bt601:out_color_matrix=bt709:in_range=pc:out_range=tv,format=yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
                     '-c:v', 'libx264', '-preset', 'slow', '-crf', '19', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-shortest', '-movflags', '+faststart', final], check=True)
     print('VIDEO', final)
     cd = os.path.join(OUT, 'clips'); os.makedirs(cd, exist_ok=True)

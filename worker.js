@@ -75,7 +75,7 @@ async function sbDiag(env){if(!env.SUPABASE_URL||!env.SUPABASE_SECRET_KEY)return
  o.ok=o.config=='ok'&&o.solicitudes=='ok';return o}
 
 /* ===== Programa Fundadores Beta ===== */
-const AG_OK=['BETA-NDA-2026-12-v1'],IDRX=/^(FND-[A-Z0-9]{6}|ANON-[A-Z0-9]{4,10})$/;
+const AG_OK=['BETA-NDA-2026-12-v2'],IDRX=/^(FND-[A-Z0-9]{6}|ANON-[A-Z0-9]{4,10})$/;
 const sha=async x=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(x)))].map(b=>b.toString(16).padStart(2,'0')).join('');
 const san=(x,n)=>String(x==null?'':x).replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,n);
 function rl(ip,key,max){const k=ip+key,now=Date.now(),h=(brl.get(k)||[]).filter(x=>now-x<36e5);if(h.length>=max)return false;h.push(now);brl.set(k,h);return true}
@@ -97,9 +97,9 @@ async function beta(req,env,path,cors,allow,origin){
    if(!/^\S+@\S+\.\S+$/.test(email))return J({error:'email'},400);
    if(phone&&!/^[+\d][\d\s().-]{6,19}$/.test(phone))return J({error:'phone'},400);
    if(san(b.typed,80).toLowerCase()!==name.toLowerCase())return J({error:'name_mismatch'},400);
-   if(!['c1','c2','c3','c4','c5','c6'].every(k=>cs[k]===true))return J({error:'consent'},400);
-   const sig=String(b.sig||'');if(!/^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(sig)||sig.length<800||sig.length>160000)return J({error:'signature'},400);
    if(!AG_OK.includes(b.agree_v)||!/^[a-f0-9]{64}$/.test(String(b.agree_hash||'')))return J({error:'agreement'},400);
+   if(!['c1','c2','c3','c4','c5','c6','c7'].every(k=>cs[k]===true))return J({error:'consent'},400);
+   const sig=String(b.sig||'');if(!/^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(sig)||sig.length<800||sig.length>160000)return J({error:'signature'},400);
    if(await approvedCount(env)>=+c.max_fundadores)return J({error:'full'},409);
    const st=new Date().toISOString(),sh=await sha(sig),ua=san(req.headers.get('User-Agent'),200),rc=await sha(JSON.stringify([name,email,phone,b.agree_v,b.agree_hash,sh,san(b.client_time,40),st,ip]));
    const r=await sb(env,'solicitudes',{method:'POST',prefer:'return=minimal',body:{nombre:name,email,telefono:phone,ciudad:san(b.city,60),dispositivo:san(b.device,80),motivo:san(b.why,500),agree_v:b.agree_v,agree_hash:b.agree_hash,firma:sig,firma_hash:sh,client_time:san(b.client_time,40),tz:san(b.tz,60),lang:san(b.lang,10),ua:san(b.ua,200)||ua,pantalla:san(b.screen,30),ip,pais:(req.cf&&req.cf.country)||'',consent:cs,recibo:rc}});

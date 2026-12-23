@@ -38,6 +38,12 @@ Salidas en `tools/video/out/tutorial/` (no se suben al repositorio): `FiOS-tutor
 Necesita Playwright con Chromium, ffmpeg, Python con numpy, y el visor `fia3d/` ya construido.
 La llave de ElevenLabs la pone el entorno como secreto de red; nunca va en el código.
 
+## Otros videos
+
+`FIOS_VIDEO` elige el video: `tutorial` (este), `actualizacion` o `fundadores`. Cada carpeta trae su guion, su voz y su plan.
+Si la carpeta tiene `escena.html` y `escena.js` propios, `render.mjs` usa esa escena; si tiene `musica.py`, `montar.py` usa
+esa música. Ver `docs/GUION-ACTUALIZACION.md` y `docs/GUION-FUNDADORES.md`.
+
 ## Datos del video
 
 Todos los datos son inventados ("Ana Pérez", ID FND-ABC234, montos). La respuesta de Fia en el chat es

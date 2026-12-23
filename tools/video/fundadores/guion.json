@@ -1,0 +1,16 @@
+{
+  "voz": {"voice_id": "cgSgspJ2msm6clMCkdW9", "nombre": "Jessica", "model_id": "eleven_turbo_v2_5", "voice_settings": {"stability": 0.42, "similarity_boost": 0.78, "style": 0.32, "use_speaker_boost": true, "speed": 1.0}},
+  "escenas": [
+    {"id": "01-ola", "partes": ["¿La quincena se te va como una ola?"]},
+    {"id": "02-hola", "partes": [{"de": "00-hola", "t": "¡Hola! Soy Fia, tu asistente en Fi.OS."}]},
+    {"id": "02b-quien", "partes": ["Me creó un desarrollador joven que vive aquí. Es fácil endeudarse si nadie te enseña, y queremos cambiar eso."]},
+    {"id": "03-busco", "partes": ["Busco fundadores en toda República Dominicana: gente que pruebe la app antes que nadie."]},
+    {"id": "04-solicitud", "partes": [{"de": "01-solicitud", "t": "Todo empieza con tu solicitud."}]},
+    {"id": "05-id", "partes": [{"de": "02-android", "t": "Cuando te aprobemos, te llega un mensaje con tu ID y el enlace de la app."}]},
+    {"id": "06-misiones", "partes": [{"de": "11-misiones", "t": "En Misiones están tus retos de la semana."}, "Tú pruebas, me dices qué falla y lo mejoramos juntos."]},
+    {"id": "07-premio", "partes": ["¿Y qué ganas al terminar? Un año de Plan Pro cuando lancemos, y tu tarjeta de Miembro Fundador."]},
+    {"id": "07b-meta", "partes": [{"t": "Y soy sincera: lanzamos cuando la app esté validada y una fintech la financie. Ahí te cumplo.", "toma": "07b-a-mano"}]},
+    {"id": "08-ojo", "partes": ["Y ojo: no es una inversión. No pagas ni un chele, ni te pido claves del banco.", {"de": "07-inicio", "t": "Recuerda que todo es de práctica: aquí no se mueve dinero real."}]},
+    {"id": "09-final", "partes": ["No busco a mucha gente: busco gente que cumpla.", "¿Eres tú? Escríbeme la palabra: fundador."]}
+  ]
+}

@@ -72,12 +72,11 @@ MTOON_OVERRIDES = {
     'Face_00_SKIN': dict(shadeColorFactor=[0.98, 0.76, 0.78], shadingToonyFactor=0.55, shadingShiftFactor=-0.25,
                          parametricRimColorFactor=[0.08, 0.2, 0.5], parametricRimFresnelPowerFactor=5.0,
                          outlineWidthMode='none', outlineWidthFactor=0.0),
-    'Hair_00_HAIR': dict(shadeColorFactor=[0.42, 0.56, 0.9], shadingToonyFactor=0.85, shadingShiftFactor=-0.05,
-                         parametricRimColorFactor=[0.3, 0.75, 1.0], parametricRimFresnelPowerFactor=2.6, parametricRimLiftFactor=0.08,
-                         rimLightingMixFactor=0.4, outlineWidthFactor=0.0009, outlineColorFactor=[0.02, 0.07, 0.2]),
-    'HairBack_00_HAIR': dict(shadeColorFactor=[0.5, 0.62, 0.95], parametricRimColorFactor=[0.3, 0.75, 1.0],
-                             parametricRimFresnelPowerFactor=2.6, parametricRimLiftFactor=0.05, rimLightingMixFactor=0.4,
-                             outlineWidthFactor=0.0007, outlineColorFactor=[0.02, 0.07, 0.2]),
+    'Hair_00_HAIR': dict(shadeColorFactor=[0.46, 0.6, 0.86], shadingToonyFactor=0.8, shadingShiftFactor=-0.04,
+                         parametricRimColorFactor=[0.12, 0.4, 0.75], parametricRimFresnelPowerFactor=4.0, parametricRimLiftFactor=0.0,
+                         rimLightingMixFactor=0.4, outlineWidthFactor=0.0008, outlineColorFactor=[0.015, 0.08, 0.3]),
+    'HairBack_00_HAIR': dict(shadeColorFactor=[0.5, 0.62, 0.9], parametricRimColorFactor=[0, 0, 0],
+                             outlineWidthMode='none', outlineWidthFactor=0.0),
 }
 for n in ('EyeIris_00_EYE', 'EyeWhite_00_EYE', 'FaceEyeline_00_FACE', 'FaceBrow_00_FACE', 'EyeHighlight_00_EYE', 'FaceMouth_00_FACE'):
     MTOON_OVERRIDES[n] = dict(outlineWidthMode='none', outlineWidthFactor=0.0, parametricRimColorFactor=[0, 0, 0])
@@ -94,7 +93,9 @@ def outfit_mtoon(base_tex, shade_tex):
 # expresiones propias de Fia (además de las estándar happy, surprised, aa, blink...)
 CUSTOM_EXPR = {
     # guiño del arte: ojo derecho cerrado en arco, sonrisa abierta, cejas alegres
-    'fiaWink': ([('EYE_Close_R', 1.0), ('BRW_Fun', 0.55), ('MTH_Fun', 0.6), ('MTH_A', 0.22)], 'block'),
+    'fiaWink': ([('EYE_Joy_R', 1.0), ('BRW_Fun', 0.6), ('MTH_Joy', 0.85)], 'block'),
+    # feliz: los dos ojos cerrados del todo en arco y sonrisa grande
+    'fiaHappy': ([('EYE_Joy', 1.0), ('BRW_Joy', 0.7), ('MTH_Joy', 0.8)], 'block'),
     'think': ([('BRW_Angry', 0.18), ('BRW_Sorrow', 0.32), ('MTH_Small', 0.55), ('EYE_Fun', 0.12)], 'none'),
     'concern': ([('BRW_Sorrow', 0.8), ('EYE_Sorrow', 0.35), ('MTH_Sorrow', 0.45)], 'none'),
     'smileSoft': ([('MTH_Fun', 0.45), ('EYE_Fun', 0.25), ('BRW_Fun', 0.3)], 'none'),
@@ -195,10 +196,15 @@ def main():
     mesh_idx = {m['name']: i for i, m in enumerate(out['meshes'])}
     for nm in ('Body', 'Face', 'Hair'):
         i = name2node[nm]; nodes[i]['mesh'] = mesh_idx[nm]; nodes[i]['skin'] = 0
-    nodes.append({'name': 'Outfit', 'mesh': mesh_idx['Outfit'], 'skin': 0}); out_node = len(nodes) - 1
-    roots.append(out_node)
+    out_nodes = []
+    for nm in ('Outfit', 'Sheer'):              # Sheer: tela transparente (solo el traje de playa)
+        if nm in mesh_idx: nodes.append({'name': nm, 'mesh': mesh_idx[nm], 'skin': 0}); out_nodes.append(len(nodes) - 1)
+    roots += out_nodes
     out['nodes'] = nodes
     out['scenes'] = [{'nodes': roots}]; out['scene'] = 0
+    # rejillas de tela para el visor de Fi.OS (otros visores las ignoran), en coordenadas glTF de reposo
+    cloth = [{**c, 'p': [round(float(x), 5) for q in c['p'] for x in bl2gl(q)]} for c in springs.get('cloth', [])]
+    if cloth: out['scenes'][0]['extras'] = {'fiaCloth': cloth}
 
     # --- materiales (MToon)
     orig_mats = {m['name']: m for m in O['materials']}
@@ -229,6 +235,13 @@ def main():
                  'emissiveFactor': [1, 1, 1], 'emissiveTexture': {'index': etex, 'texCoord': 0},
                  'extensions': {'KHR_materials_unlit': {}, 'KHR_materials_emissive_strength': {'emissiveStrength': 6.0},
                                 'VRMC_materials_mtoon': outfit_mtoon(btex, stex)}}
+        elif nm == 'Fia_Sheer':
+            m = {'name': nm, 'alphaMode': 'BLEND', 'doubleSided': True,
+                 'pbrMetallicRoughness': {'baseColorFactor': [0.72, 0.88, 1.0, 0.34], 'metallicFactor': 0, 'roughnessFactor': 1}, 'emissiveFactor': [0, 0, 0],
+                 'extensions': {'KHR_materials_unlit': {}, 'VRMC_materials_mtoon': dict(
+                     specVersion='1.0', transparentWithZWrite=False, renderQueueOffsetNumber=0, shadeColorFactor=[0.5, 0.72, 0.98], shadingShiftFactor=-0.05,
+                     shadingToonyFactor=0.6, giEqualizationFactor=0.9, parametricRimColorFactor=[0.35, 0.5, 0.6], parametricRimFresnelPowerFactor=2.6,
+                     parametricRimLiftFactor=0.0, rimLightingMixFactor=0.6, outlineWidthMode='none', outlineWidthFactor=0.0)}}
         else:
             m = em
         mats.append(m)
@@ -250,7 +263,7 @@ def main():
     for nm, (binds, ob) in CUSTOM_EXPR.items():
         custom[nm] = {'isBinary': False, 'overrideBlink': ob, 'overrideLookAt': 'none', 'overrideMouth': 'none',
                       'morphTargetBinds': [{'node': face_node, 'index': short[k], 'weight': w} for k, w in binds]}
-    vrm['firstPerson']['meshAnnotations'].append({'node': out_node, 'type': 'auto'})
+    vrm['firstPerson']['meshAnnotations'] += [{'node': i, 'type': 'auto'} for i in out_nodes]
     meta = vrm['meta']
     meta.update({'name': 'Fia (Fi.OS)', 'version': 'rt1', 'authors': ['Fi.OS'],
                  'copyrightInformation': 'Fia (c) Fi.OS. Base: VRM1_Constraint_Twist_Sample (c) 2022 pixiv Inc.',
@@ -262,7 +275,8 @@ def main():
 
     # --- física: pelo original + falda, mangas y corbata nuevas
     sb = copy.deepcopy(O['extensions']['VRMC_springBone'])
-    sb['springs'] = [s for s in sb['springs'] if not s['name'].startswith('Tops')]
+    # (el pelo y la ropa de la base ya no están: sus resortes tampoco)
+    sb['springs'] = [s for s in sb['springs'] if not s['name'].startswith('Tops') and not any('_Hair' in nodes[j['node']]['name'] for j in s['joints'])]
     gidx = {g['name']: i for i, g in enumerate(sb['colliderGroups'])}
     arm_groups = {
         'LArm': [i for n, i in gidx.items() if n.lower() in ('leftlowerarm', 'lefthand', 'leftupperarm')],
