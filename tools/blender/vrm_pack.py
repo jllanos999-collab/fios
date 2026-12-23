@@ -93,7 +93,7 @@ def outfit_mtoon(base_tex, shade_tex):
 # expresiones propias de Fia (además de las estándar happy, surprised, aa, blink...)
 CUSTOM_EXPR = {
     # guiño del arte: ojo derecho cerrado en arco, sonrisa abierta, cejas alegres
-    'fiaWink': ([('EYE_Joy_R', 1.0), ('BRW_Fun', 0.6), ('MTH_Joy', 0.6)], 'block'),
+    'fiaWink': ([('EYE_Joy_R', 1.0), ('BRW_Fun', 0.6), ('MTH_Joy', 0.85)], 'block'),
     # feliz: los dos ojos cerrados del todo en arco y sonrisa grande
     'fiaHappy': ([('EYE_Joy', 1.0), ('BRW_Joy', 0.7), ('MTH_Joy', 0.8)], 'block'),
     'think': ([('BRW_Angry', 0.18), ('BRW_Sorrow', 0.32), ('MTH_Small', 0.55), ('EYE_Fun', 0.12)], 'none'),

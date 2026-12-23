@@ -8,10 +8,10 @@ import { Beach, cooler } from './beach.js';
 
 const BLUE = 0x2a8cff;
 
-// Luz de cada escenario: [color, fuerza] de la principal, el relleno, el contraluz y el ambiente · rim: luz de borde de la ropa y el pelo
+// Luz de cada escenario: [color, fuerza] de la principal, el relleno, el contraluz y el ambiente · rim: luz de borde de la ropa y el pelo · skin: tono de la piel bajo esa luz (medido en las ilustraciones)
 export const SCENES = {
-  studio: { back: 0x040b1f, key: [0xffffff, 1.55], fill: [0x9cc8ff, 0.35], rimL: [0x3a9bff, 1.1], amb: [0x5c7fc8, 0.55], rim: 1, bloom: 0.45, far: 60 },
-  beach: { back: 0x2a86de, key: [0xffeadc, 1.5], fill: [0xbfdcff, 0.32], rimL: [0xfff1d6, 0.8], amb: [0xb9c6e8, 0.7], sun: [-1.7, 1.9, 1.7], rim: 0.5, bloom: 0.12, far: 260 },
+  studio: { back: 0x040b1f, key: [0xffffff, 1.55], fill: [0x9cc8ff, 0.35], rimL: [0x3a9bff, 1.1], amb: [0x5c7fc8, 0.55], rim: 1, skin: [1.08, 1.033, 1.106], bloom: 0.45, far: 60 },
+  beach: { back: 0x2a86de, key: [0xffeadc, 1.5], fill: [0xbfdcff, 0.32], rimL: [0xfff1d6, 0.8], amb: [0xb9c6e8, 0.7], sun: [-1.7, 1.9, 1.7], rim: 0.5, skin: [0.955, 0.95, 0.94], bloom: 0.12, far: 260 },
 };
 
 // Planos rápidos: altura del centro, alto y ancho que se ven (m) e inclinación de la cámara

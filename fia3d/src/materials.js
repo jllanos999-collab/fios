@@ -5,6 +5,7 @@ export const LOOK = {
   neon: 0.42,         // brillo de líneas, logos y suelas (1 = el máximo guardado en el atlas)
   rim: 1.0,           // multiplica la luz de borde azul de todos los materiales
   sceneRim: 1.0,      // lo ajusta cada escenario (en la playa, menos borde de neón)
+  sceneSkin: [1, 1, 1], // y también el tono de la piel (cada luz la tiñe distinto)
   hairSpec: 0.3,      // fuerza del brillo del pelo que se mueve con la cámara (el fijo va pintado en la textura)
   skin: 0.85,         // cuánto se le quita a la piel el tinte azul del escenario (0 = nada, 1 = todo)
   skinGain: 1.12,     // claridad de la piel
@@ -98,7 +99,7 @@ export function tuneMaterials(vrm) {
         if (m.map) { m.map.generateMipmaps = false; m.map.minFilter = THREE.LinearFilter; }
       }
       // las caras casi de canto se empujan un poco hacia atrás: así la piel del brazo no asoma en puntitos a través de la manga
-      if (/^(Fia_Outfit|Body_00)/.test(name)) { m.polygonOffset = true; m.polygonOffsetFactor = 1; }
+      if (/^(Fia_Outfit|Fia_Sheer|Body_00)/.test(name)) { m.polygonOffset = true; m.polygonOffsetFactor = 1; }
       const sheer = name.startsWith('Fia_Sheer'); if (sheer) { m.forceSinglePass = false; m.depthWrite = false; o.renderOrder = 5; } // primero la cara de atrás, luego la de delante
       const skin = /^(Body_00|Face_00|FaceMouth|FaceBrow|EyeWhite|EyeIris)/.test(name), hair = /^Hair/.test(name);
       e.clean = m.isOutline ? 0 : skin ? 1 : hair ? 0.6 : 0;
@@ -115,7 +116,7 @@ export function applyLook(list) {
     e.m.parametricRimColorFactor.copy(e.rim0).multiplyScalar(LOOK.rim * (e.name.startsWith('Fia_Sheer') ? 1 : LOOK.sceneRim));
     if (e.name.startsWith('Fia_Outfit')) e.m.emissiveIntensity = e.em0 * LOOK.neon;
     if (e.m.uniforms.hairSpecStrength) e.m.uniforms.hairSpecStrength.value = LOOK.hairSpec;
-    if (/^(Body_00|Face_00)/.test(e.name) && !e.m.isOutline) { e.m.color.copy(e.lit0).multiplyScalar(LOOK.skinGain); e.m.shadeColorFactor.copy(e.shade0).multiplyScalar(LOOK.skinGain); }
+    if (/^(Body_00|Face_00)/.test(e.name) && !e.m.isOutline) for (const [c, c0] of [[e.m.color, e.lit0], [e.m.shadeColorFactor, e.shade0]]) { const k = LOOK.sceneSkin, g = LOOK.skinGain; c.setRGB(c0.r * k[0] * g, c0.g * k[1] * g, c0.b * k[2] * g); }
     if (e.m.uniforms.lightClean) e.m.uniforms.lightClean.value = e.clean * LOOK.skin;
   }
 }

@@ -173,14 +173,18 @@ def ramp(x, stops):
     out[x <= P[0]] = C[0]; out[x >= P[-1]] = C[-1]
     return out
 
-def bake(mat):
-    r = REG.get(mat.name, {}); img = A.tex_of(mat); a = img_array(img); lin = srgb2lin(a[..., :3])
+def bake(mat, face=None, shadows={}):
+    r = REG.get(mat.name, {}); img = A.tex_of(mat); a = img_array(img)
+    if mat.name == 'fia_iris': return L.paint_iris(face, a)
+    if mat.name.startswith('fia_FaceMouth'): return L.paint_mouth(a)
+    lin = srgb2lin(a[..., :3])
     if r.get('recolor'):
         lo, hi, stops = r['recolor']
         bw = lin @ np.array([0.2126, 0.7152, 0.0722], np.float32)
         lin = ramp(np.clip((bw - lo) / (hi - lo), 0, 1), stops)
     if r.get('tint'): lin = lin * np.array(r['tint'], np.float32)
     if mat.name.startswith('fia_FaceBrow'): lin = np.broadcast_to(np.array(F.hexc(L.BROW)[:3], np.float32), lin.shape)
+    if mat.name in shadows: lin = L.shade_texture(lin, shadows[mat.name])
     a[..., :3] = lin2srgb(lin)
     return a
 
@@ -545,13 +549,13 @@ def convert(objs, M):
     arm = A.ARM; body, face, hair = objs['Body'], objs['Face'], objs['Hair']
     L.clip(M); L.scalp_front(body)
     # textura de cada material de la base, ya recoloreada
-    hair_mat = export_material('Hair_00_HAIR', H.paint())
+    hair_mat = export_material('Hair_00_HAIR', H.paint()); shadows = L.soft_shadows(body, face, [e['o'] for e in H.LOCKS])
     for o in (body, face):
         for i, sl in enumerate(o.material_slots):
             m = sl.material
             if m is None or m.name not in EXPORT_NAME: continue
             if A.tex_of(m) is None: continue
-            o.material_slots[i].material = export_material(EXPORT_NAME[m.name], bake(m))
+            o.material_slots[i].material = export_material(EXPORT_NAME[m.name], bake(m, face, shadows))
     # piezas
     hair_parts, outfit_parts, sheer_parts = [], [], []
     for o in list(bpy.data.objects):

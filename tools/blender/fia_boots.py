@@ -19,7 +19,7 @@ import fia_beach as BE
 Z_STOCK = 0.655                                  # borde de arriba de la media
 Z_IN = 0.165                                     # por debajo, la pierna queda dentro del botín: no se dibuja
 CX = 0.077                                       # centro del pie (el del hueso del tobillo)
-GRAD = {'fia_bootgl': '#4a6f9c', 'fia_bootrim': '#6c97c6'}      # color del brillo pintado (el atlas lleva un degradado del color base a este)
+GRAD = {'fia_bootgl': '#36527c', 'fia_bootrim': '#50749f'}      # color del brillo pintado (el atlas lleva un degradado del color base a este)
 
 # forma del zapato: anillos desde la suela hasta el tobillo
 #       yF      zF     yB     zB     talón  arco   punta  n

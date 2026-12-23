@@ -136,7 +136,8 @@ resultado vive en `fia3d/` (ver `fia3d/README.md`).
      una paleta de colores con su mapa de emisión aparte para neones y logos, y su mapa de sombra toon.
    - **Física nueva:**
      - falda: 12 cadenas de 3 huesos, que chocan con las piernas y la cadera;
-     - mangas: 4 cadenas de 2 huesos por brazo, que chocan con el antebrazo;
+     - mangas (y chaqueta de playa): sin huesos; el modelo lleva la rejilla de la tela en sus extras
+       (`fiaCloth`) y el visor la mueve (`fia3d/src/drape.js`);
      - corbata: 3 huesos que chocan con el pecho.
    - **Busto firme y alto** (`BUST`): el volumen sube hacia el pecho superior y se proyecta un poco
      hacia delante y arriba. Crece hacia arriba, casi nada hacia abajo y sin caída por peso: el vértice
@@ -159,10 +160,23 @@ resultado vive en `fia3d/` (ver `fia3d/README.md`).
 3. `fia_poses.py` pasa las poses de `fia_anim.py` (saludo, explicar, señalar, pensar, V…) a
    cuaterniones del humanoide VRM, en `fia3d/poses.json`.
 
+**Detalles por archivo**
+
+- `fia_hair.py`: el pelo por mechones con puntas en capas y flequillo de lado.
+- `fia_look.py`: ojos, boca, color de piel, sombras suaves pintadas (flequillo y cuello), audífonos hexagonales y los logos (`fi_logo`: "Fi" con su
+  punto celeste a la altura de la F).
+- `fia_boots.py`: medias y botines del uniforme (puntera, empeine, cordones, correa, tobillera con placa
+  Fi y suela azul). La punta sigue al hueso de los dedos, así la suela se dobla al caminar. El brillo
+  pintado de los paneles son casillas con degradado en el atlas (`GRAD`, atributo `GL`).
+- `fia_beach.py`: traje de playa (`--playa`): bañador deportivo de dos piezas, chaqueta transparente,
+  muslera, coletero, tobillera y chanclas con los dedos del pie modelados.
+
 ```
 FIA_BASE=base.glb python3 fia_rt.py --out rt/fia_rt.glb --blend rt/fia_rt.blend
 python3 vrm_pack.py --base sample.vrm --rt rt/fia_rt.glb --out ../../fia3d/fia.vrm
+FIA_BASE=base.glb python3 fia_rt.py --playa --out rt/fia-playa.glb
+python3 vrm_pack.py --base sample.vrm --rt rt/fia-playa.glb --out ../../fia3d/fia-playa.vrm
 FIA_BASE=base.glb python3 fia_poses.py --vrm ../../fia3d/fia.vrm --out ../../fia3d/poses.json
 ```
 
-Resultado: 91 mil triángulos y 11 materiales en un VRM de 8 MB.
+Resultado: uniforme de 96 mil triángulos (9.9 MB) y traje de playa de 87 mil (10.2 MB).

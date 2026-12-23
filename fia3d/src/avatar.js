@@ -34,7 +34,8 @@ export async function createFia(canvas, opts = {}) {
 export class FiaAvatar {
   constructor(stage, urls) {
     this.stage = stage; this.urls = urls; this.bodies = {}; this.outfit = null;
-    stage.onScene = (S) => { LOOK.sceneRim = S.rim; for (const b of Object.values(this.bodies)) if (b.looks) applyLook(b.looks); };
+    stage.onScene = (S) => { LOOK.sceneRim = S.rim; LOOK.sceneSkin = S.skin; for (const b of Object.values(this.bodies)) if (b.looks) applyLook(b.looks); };
+    stage.onScene(SCENES[stage.sceneName]);
     this._tick = (dt) => {
       const { anim, vrm, cloth } = this; anim.update(dt);
       const b = anim.body; stage.setSeat(b.seatK, vrm.scene.position, b.yaw); cloth.seat = b.seatK > 0.3 ? stage.seatBox : null; // la ropa se apoya en el asiento

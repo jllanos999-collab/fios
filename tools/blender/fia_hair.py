@@ -34,7 +34,8 @@ def dirv(th): return Vector((math.sin(th), -math.cos(th), 0.0))
 def bell(th, h):
     """Cuánto se abre el pelo por debajo de la frente (h = metros hacia abajo): los lados y la nuca toman volumen; delante, se pega a la cara."""
     a = abs(math.degrees(A_wrap(th))); side = sst(52, 88, a)
-    return side * 0.022 * sst(0.0, 0.085, h) - (1 - side) * 0.012 * sst(0.01, 0.075, h)
+    # y al final vuelve hacia dentro: el bob se cierra sobre el cuello (más por los lados que por la nuca)
+    return side * (0.024 * sst(0.0, 0.080, h) - (0.034 - 0.012 * sst(110, 165, a)) * sst(0.085, 0.180, h)) - (1 - side) * 0.012 * sst(0.01, 0.075, h)
 
 def surf(th, k):
     """Punto y normal de la superficie del pelo. k <= 1: del remolino (0) a la altura de la frente (1); k > 1: k-1 = metros por debajo."""
@@ -190,26 +191,29 @@ def build(M=None):
     shell(); crown()
     # ---- capa media y de fuera, por detrás de las almohadillas de los audífonos
     for i, a in enumerate([-109, -130, -152, -173, 166, 145, 124, 105]):
-        lock([(0, a * 0.95 if abs(a) < 170 else a), (0.5, a), (1, a + R(-6, 6))], 1.352 + R(-.008, .008), 0.080, lift=0.002, flick=R(.004, .016), k0=0.07, fall=0.6, pw=0.7, roll=R(4, 11), var=i, n=24)
+        lock([(0, a * 0.95 if abs(a) < 170 else a), (0.5, a), (1, a + R(-6, 6))], 1.346 + R(-.008, .010), 0.092, lift=0.002, flick=R(-.010, .002), k0=0.07, fall=0.70, pw=0.66, roll=R(3, 8), var=i, n=24)
     for i, a in enumerate([-118, -141, -163, 177, 155, 133, 113]):
-        lock([(0, a), (0.55, a + R(-3, 3)), (1, a + R(-10, 10))], 1.386 + R(-.014, .012), 0.072, lift=0.010 + R(0, .003), flick=R(.018, .028), k0=0.05, fall=0.56, pw=0.72, roll=R(5, 13), var=i + 1, n=24)
+        lock([(0, a), (0.55, a + R(-3, 3)), (1, a + R(-10, 10))], 1.378 + R(-.014, .014), 0.082, lift=0.010 + R(0, .003), flick=R(-.004, .008), k0=0.05, fall=0.68, pw=0.68, roll=R(4, 9), var=i + 1, n=24)
     # ---- nuca: más larga y pegada al cuello
     for i, a in enumerate([-98, -114, -130, -146, -162, -177, 168, 152, 136, 120, 104]):
-        lock([(0, a), (1, a + R(-5, 5))], 1.328 + R(-.006, .012), 0.054, lift=-0.020, flick=R(-.004, .008), k0=0.9, fall=0.46, roll=R(-6, 6), var=i, kind='back', n=14, plain=True)
+        lock([(0, a), (1, a + R(-5, 5))], 1.330 + R(-.006, .012), 0.062, lift=-0.018, flick=R(-.006, .002), k0=0.9, fall=0.60, pw=0.7, roll=R(-6, 6), var=i, kind='back', n=14, plain=True)
+    # ---- relleno por dentro: detrás del cuello se ve pelo, no aire
+    for i, a in enumerate([-90, -106, -122, -138, -154, -170, 174, 158, 142, 126, 110, 94]):
+        lock([(0, a), (1, a + R(-3, 3))], 1.340 + R(-.006, .008), 0.070, lift=-0.026, flick=0.0, k0=0.95, fall=0.74, pw=0.55, var=i, n=9, plain=True)
     # ---- puntas sueltas que se abren de los mechones grandes
-    for i, a in enumerate([-104, -115, -126, -138, -150, -162, -174, 172, 160, 148, 137, 126, 114, 103]):
+    for i, a in enumerate([-106, -122, -140, -158, -176, 165, 146, 128, 108]):
         up = i % 3 == 0
-        lock([(0, a), (0.45, a), (1, a + rnd.choice((-1, 1)) * R(9, 17))], (1.404 if up else 1.36) + R(-.012, .012), 0.03 + R(0, .010), lift=0.008 + (0.008 if up else 0), flick=R(.014, .028) if up else R(.006, .02), k0=0.86, fall=0.34, pw=0.85, bulge=0.2, roll=R(-10, 14), var=i, n=14, plain=True)
+        lock([(0, a), (0.45, a), (1, a + rnd.choice((-1, 1)) * R(5, 10))], (1.402 if up else 1.358) + R(-.012, .012), 0.034 + R(0, .012), lift=0.008 + (0.006 if up else 0), flick=R(.002, .010) if up else R(-.008, .002), k0=0.86, fall=0.5, pw=0.8, bulge=0.2, roll=R(-8, 10), var=i, n=14, plain=True)
     # ---- laterales: enmarcan la cara por delante de las orejas; encima de los audífonos, mechones cortos que se abren
     for sx, zt in ((-1, 1.350), (1, 1.346)):
         a = lambda *k: [(q, v * sx) for q, v in k]
-        lock(a((0, 46), (0.35, 58), (0.7, 64), (1, 57)), zt, 0.058, lift=0.003, flick=-0.006, k0=0.07, fall=0.56, pw=0.75, roll=-8 * sx, var=1, kind='side', n=24)
-        lock(a((0, 56), (0.4, 68), (0.75, 72), (1, 77)), zt + 0.022, 0.050, lift=0.006, flick=0.010, k0=0.07, fall=0.52, pw=0.74, roll=-6 * sx, var=2, kind='side', n=24)
-        lock(a((0, 70), (0.5, 80), (1, 84)), 1.428, 0.060, lift=0.026, flick=0.014, k0=0.07, fall=0.55, pw=0.7, roll=-5 * sx, var=0, kind='side', n=22)
-        lock(a((0, 88), (0.5, 95), (1, 101)), 1.416, 0.064, lift=0.026, flick=0.022, k0=0.07, fall=0.55, pw=0.7, roll=5 * sx, var=2, kind='side', n=22)
+        lock(a((0, 46), (0.35, 58), (0.7, 64), (1, 57)), zt, 0.064, lift=0.004, flick=-0.008, k0=0.07, fall=0.66, pw=0.70, roll=-8 * sx, var=1, kind='side', n=24)
+        lock(a((0, 56), (0.4, 68), (0.75, 72), (1, 77)), zt + 0.014, 0.062, lift=0.007, flick=-0.004, k0=0.07, fall=0.66, pw=0.70, roll=-6 * sx, var=2, kind='side', n=24)
+        lock(a((0, 70), (0.5, 80), (1, 84)), 1.424, 0.064, lift=0.026, flick=0.004, k0=0.07, fall=0.64, pw=0.68, roll=-5 * sx, var=0, kind='side', n=22)
+        lock(a((0, 88), (0.5, 95), (1, 101)), 1.410, 0.070, lift=0.026, flick=0.006, k0=0.07, fall=0.64, pw=0.68, roll=5 * sx, var=2, kind='side', n=22)
         lock(a((0, 70), (1, 63)), zt + 0.03, 0.022, lift=0.008, flick=0.004, k0=0.95, fall=0.3, var=0, kind='side', n=14, plain=True)
-        lock(a((0, 88), (0.4, 88), (1, 97)), 1.440, 0.026, lift=0.032, flick=0.026, k0=0.82, fall=0.3, var=1, kind='side', n=14, plain=True)
-        lock(a((0, 78), (0.4, 78), (1, 73)), 1.432, 0.024, lift=0.030, flick=0.016, k0=0.82, fall=0.3, var=2, kind='side', n=14, plain=True)
+        lock(a((0, 88), (0.4, 88), (1, 97)), 1.436, 0.026, lift=0.032, flick=0.012, k0=0.82, fall=0.3, var=1, kind='side', n=14, plain=True)
+        lock(a((0, 78), (0.4, 78), (1, 73)), 1.430, 0.024, lift=0.030, flick=0.008, k0=0.82, fall=0.3, var=2, kind='side', n=14, plain=True)
     # su derecha: barrido grande desde el remolino hasta la mejilla
     lock([(0, -20), (0.3, -40), (0.55, -55), (0.8, -58), (1, -46)], 1.394, 0.050, lift=0.006, flick=-0.006, k0=0.05, fall=0.45, roll=12, var=0, kind='bangL', n=26)
     lock([(0, -8), (0.3, -27), (0.58, -45), (0.82, -55), (1, -57)], 1.442, 0.046, lift=0.010, flick=0.004, k0=0.05, fall=0.42, roll=14, var=2, kind='bangL', n=26)
@@ -224,6 +228,11 @@ def build(M=None):
     lock([(0, 6), (0.35, 9), (0.65, 14), (1, 29)], 1.454, 0.042, lift=0.007, flick=-0.004, k0=0.05, fall=0.42, roll=-5, var=0, kind='bangC', n=26)
     lock([(0, 4), (0.5, 6), (1, 19)], 1.462, 0.022, lift=0.011, flick=-0.002, k0=0.72, fall=0.3, var=0, kind='bangC', n=14, plain=True)
     lock([(0, 20), (0.5, 26), (1, 41)], 1.464, 0.022, lift=0.011, flick=0.0, k0=0.72, fall=0.3, var=2, kind='bangC', n=14, plain=True)
+    # ---- hebras sueltas: arcos finos sobre la coronilla y puntas que se escapan a los lados
+    for a0, a1, z, l in ((16, 60, 1.530, .017), (30, 88, 1.512, .020), (-20, -78, 1.520, .015)):
+        lock([(0, a0), (0.4, a0 + (a1 - a0) * 0.55), (1, a1)], z, 0.0075, lift=l, flick=-l * 0.9, k0=0.04, fall=0.55, bulge=0.3, var=1, kind='back', n=20, plain=True)
+    for a, z, f in ((-84, 1.372, .020), (-100, 1.392, .024), (86, 1.380, .020), (104, 1.396, .022)):
+        lock([(0, a), (1, a * 0.93)], z, 0.012, lift=0.012, flick=f, k0=0.9, fall=0.35, bulge=0.25, var=2, kind='side', n=14, plain=True)
     # ---- hebras finas del remolino
     for a, z, w, l in ((-62, 1.505, 0.005, 0.0125), (58, 1.510, 0.005, 0.0125), (-104, 1.480, 0.005, 0.014)):
         lock([(0, a * 0.3), (0.5, a * 0.8), (1, a)], z, w, lift=l, flick=0.004, k0=0.02, fall=0.55, bulge=0.3, var=1, kind='bangL' if a < 0 else 'bangR', n=20, plain=True)
