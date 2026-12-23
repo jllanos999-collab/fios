@@ -55,7 +55,7 @@ def carro(e, p, rz, quien=None, plan="volante", mira=(0, 0, 0), M=np.eye(4), **k
 def monedas(e, p, n, u=1., rnd=3):
     r = random.Random(rnd)
     for i in range(int(n*u)): P(e, "moneda", T(p[0]+r.uniform(-.012, .012), p[1]+r.uniform(-.012, .012), p[2]+.02+i*.038)@Rz(r.uniform(0, 90)))
-TIT = {"v1": "GANAR MÁS\n*NO TE VA A SALVAR*", "v2": "LA UNIVERSIDAD NO ES\nUNA ESTAFA. *TAMPOCO*\n*UNA GARANTÍA*", "v3": "EL QUE VENDE EL ATAJO\n*VIVE DE QUE LO SIGAS*\n*BUSCANDO*", "v4": "TU PASIÓN\n*NO PAGA LA LUZ*", "v5": "EL CARRO: LA FORMA\nMÁS CÓMODA DE\n*QUEDARSE POBRE*", "v6": "UN TERRENO TAMBIÉN\n*PUEDE HUNDIRTE*", "v7": "LA MAYORÍA\nNO INVIERTE.\n*APUESTA,*\n*CON CORBATA*"}
+TIT = {"v1": "GANAR MÁS\n*NO TE VA*\n*A SALVAR*", "v2": "LA UNIVERSIDAD NO ES\nUNA ESTAFA. *TAMPOCO*\n*UNA GARANTÍA*", "v3": "EL QUE VENDE EL ATAJO\n*VIVE DE QUE LO SIGAS*\n*BUSCANDO*", "v4": "TU PASIÓN\n*NO PAGA LA LUZ*", "v5": "EL CARRO: LA FORMA\nMÁS CÓMODA DE\n*QUEDARSE POBRE*", "v6": "UN TERRENO TAMBIÉN\n*PUEDE HUNDIRTE*", "v7": "LA MAYORÍA\nNO INVIERTE.\n*APUESTA,*\n*CON CORBATA*"}
 def portada(e, t, d, R, cap):
     """Entrada de capítulo: número enorme, título que entra con la voz y barra de avance."""
     n = int(cap[1]); u = sale(t, .1, .6); sombra_lado(e, "l", .93, 1500); velo(e, .22); letra(e, "VERDAD", 150, 300-(1-u)*40, 54, "#DDE3EE", u, "l", "Bold"); s = rebote(t, .22, .55); letra(e, str(n), 138, 505, 430, ROJO, lim(s*1.5), "l", "Black", esc=.6+.4*s)

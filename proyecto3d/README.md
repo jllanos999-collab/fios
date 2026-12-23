@@ -35,6 +35,19 @@ Cada `.blend` trae a Luo, tres cámaras (`CAM_luo`, `CAM_mesa`, `CAM_general`) y
 
 Regla para los videos: cambiar de lugar cada 8–15 s y abrir siempre con Luo en primer plano, nunca con una pared vacía.
 
+## Videos largos (16:9)
+
+`motor/` dibuja los videos largos mucho más rápido que Cycles (unos 0,3 s por cuadro de 1080p en vez de 5,5 s): la luz de cada lugar se calcula una sola vez y queda guardada.
+
+- `motor/lugares.py`: escenarios horizontales: `estudio` (mesa de Luo), `datos` (escenario oscuro para gráficos en 3D), `calle`, `campus`, `guru` (la mansión de cartón), `taller`, `terreno`, `casino`, `sala` y `sala_bruno`.
+- `motor/exporta.py`: `python exporta.py <lugar> <carpeta> 1536 56` calcula la luz de un lugar. También sirve para los escenarios verticales de la tabla.
+- `motor/motor.py` y `motor/piezas.py`: el dibujante, los personajes (Luo, Bruno, Leo, gurú, Ana, papá, mamá…), los objetos y los textos.
+- `video_verdades/`: el video «Todo lo que tienes que saber si quieres ser rico».
+  - `guion.txt` → `voz.py` → `audio.py`: guion, narración y tiempos por palabra.
+  - `direccion.py`, `tomas_1.py`, `tomas_2.py`, `tomas_3.py`: las 107 tomas, cada una atada a una palabra de la narración.
+  - `valida.py` revisa todas las tomas en segundos; `hoja.py` saca una hoja de contactos.
+  - `render.py` (se pueden lanzar varios a la vez), `eventos.py` + `sonido.py` + `mezcla.sh`, `subs.py` y `montar.sh`: video final.
+
 ## Esqueleto del personaje (huesos)
 
 `hips` → `spine` → `chest` → `neck` → `head`

@@ -53,7 +53,7 @@ def _(e, t, d, R):
     lug(e, "datos"); cam(e, t, d, (-1.6, -5.4, 1.7), (.6, .8, .85), 36, (1.25, -1.2, 1.0), (2.72, 1.3, .62)); lapidas(e, 9, 7, 7); rotulo(e, t, "LA *7* VACÍA MÁS CUENTAS", R("vacia"), tam=80, ac="#FF7A70")
 # ================= VERDAD 1 =================
 @capitulo("v1.1")
-def _(e, t, d, R): lug(e, "oficina", dof=.8, vin=.8); cam(e, t, d, (.6, -4.3, 1.5), (.5, 0, 1.25), 36, (.7, -3.7, 1.45), (.75, 0, 1.25)); actor(e, "leo", (1.55, .1, 0), -10, "cintura"); actor(e, "bruno", (2.3, .3, 0), -16, "cruza"); portada(e, t, d, R, "v1")
+def _(e, t, d, R): lug(e, "oficina", dof=.8, vin=.8); cam(e, t, d, (.1, -4.9, 1.5), (.0, 0, 1.25), 38, (.15, -4.4, 1.45), (.1, 0, 1.25)); actor(e, "leo", (1.5, .1, 0), -14, "cintura"); actor(e, "bruno", (2.15, .35, 0), -20, "cruza"); portada(e, t, d, R, "v1")
 def agua(e, t, abre=1., nivel=.55, chorros=1.):
     """Balde con huecos: la llave llena, los huecos vacían."""
     P(e, "llave", T(0, .0, 2.55)); P(e, "valvula", T(0, .25, 2.92)@Rz(-t*140 if abre > 1 else 0)); P(e, "balde", T(0, -.1, .02)); r = .04*abre**.7; c = "#58B7EE"; z = .1+nivel*1.05; cilindro(e, (0, -.1, z), r, 2.1-z, c, .25, som=False); cilindro(e, (0, -.1, z-.02), .56+.22*nivel, .02, "#4AA9E4", .22)
