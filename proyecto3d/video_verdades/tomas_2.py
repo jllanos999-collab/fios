@@ -34,10 +34,13 @@ def _(e, t, d, R): host(e, t, d, "cerca", [(0, "piensa"), (R("en"), "senala")]);
 def leo_repara(e, t, voz=False): f = math.sin(t*5.5)*(1 if math.sin(t*1.1) > -.3 else .1); B = actor(e, "leo", (.38, .12, 0), 90, (((-.14+.02*f, -.55, 1.38), (.18, -.5, 1.42))), (8*math.sin(t*.5), 14, 0), pecho=(0, 8, 0)); M = B[HI["hand.R"]]; h = mano(B, "R"); e.pon(("dest",), lambda: Malla().cil((0, 0, .03), .022, .1, "#E8762E").cil((0, 0, -.07), .007, .14, "#C9CDD6", met=.6), T(*(h+V(.03, 0, -.02)))@Ry(12)@Rz(80*f)); return B
 @capitulo("v4.1")
 def _(e, t, d, R): lug(e, "taller", vin=.8); cam(e, t, d, (-.5, -4.3, 1.45), (-.45, 0, 1.25), 38, (-.3, -3.6, 1.4)); leo_repara(e, t); portada(e, t, d, R, "v4")
+def guino(e, t, x, y=6.5, rz=14):
+    """Johnny y Gyro en la acera del fondo: solo un guiño, sin protagonismo."""
+    f = (t*.8) % 1; P(e, "silla_ruedas", T(x, y, .04)@Rz(rz)); actor(e, "johnny", (x, y, .04), rz, ((-.2, -.3, 1.12), (.2, -.3, 1.12)), (-18, 0, 0), .93); actor(e, "gyro", (x+.95, y+.05, .04), rz-26, ((-.26, -.36, 1.12), (.32, -.08, 1.0)), (22, 4, 0)); e.pon(("bola",), lambda: Malla().ico((0, 0, 0), .06, "#4FA36A", met=.5, emi=.2), T(x+.75, y-.35, 1.2+1.5*f*(1-f)))
 @toma("v4.2")
-def _(e, t, d, R): lug(e, "calle", exp=1.15); cam(e, t, d, (1.1, -3.4, 1.35), (3.4, 0, 1.15), 36, (1.6, -3.1, 1.3)); actor(e, "chico", (3.5, .06, .06), -14, [(0, ((-.1, -.4, 1.1), (.1, -.4, 1.1)))], (0, 0, 0), .93); e.centro = V(3.5, 0, .8); X = 14-t*4.5; P(e, "sedan_b", T(X, 4.4, -.03)@Rz(180)); P(e, "sedan_d", T(X-13+t*10, 1.8, -.03)); rotulo(e, t, "«HAZ LO QUE *AMAS*»", R("haz")-.1, R("Suena"))
+def _(e, t, d, R): lug(e, "calle", exp=1.15); cam(e, t, d, (1.1, -3.4, 1.35), (3.4, 0, 1.15), 36, (1.6, -3.1, 1.3)); actor(e, "chico", (3.5, .06, .06), -14, [(0, ((-.1, -.4, 1.1), (.1, -.4, 1.1)))], (0, 0, 0), .93); e.centro = V(3.5, 0, .8); guino(e, t, 2.72); X = 14-t*4.5; P(e, "sedan_b", T(X, 4.4, -.03)@Rz(180)); P(e, "sedan_d", T(X-13+t*10, 1.8, -.03)); rotulo(e, t, "«HAZ LO QUE *AMAS*»", R("haz")-.1, R("Suena"))
 @toma("v4.2", "Y", 2)
-def _(e, t, d, R): lug(e, "calle", exp=.95, tin=(.82, .9, 1.12)); cam(e, t, d, (5.6, -3.0, 1.3), (3.5, 0, 1.1), 34, (5.2, -2.7, 1.2)); actor(e, "chico", (3.5, .06, .06), 26, [(0, "piensa")], (0, 10, 6), .93); e.centro = V(3.5, 0, .8); X = -16+t*9; P(e, "sedan_a", T(X, 1.8, -.03)); rotulo(e, t, "ESPERANDO UNA *SEÑAL*", R("esperando")-.1, ac="#8CC4F2")
+def _(e, t, d, R): lug(e, "calle", exp=.95, tin=(.82, .9, 1.12)); cam(e, t, d, (5.6, -3.0, 1.3), (3.5, 0, 1.1), 34, (5.2, -2.7, 1.2)); actor(e, "chico", (3.5, .06, .06), 26, [(0, "piensa")], (0, 10, 6), .93); e.centro = V(3.5, 0, .8); guino(e, t, 2.72); X = -16+t*9; P(e, "sedan_a", T(X, 1.8, -.03)); rotulo(e, t, "ESPERANDO UNA *SEÑAL*", R("esperando")-.1, ac="#8CC4F2")
 @toma("v4.3")
 def _(e, t, d, R):
     lug(e, "datos"); cam(e, t, d, (-.8, -6.9, 2.1), (-.3, .2, 1.05), 36, (.6, -6.4, 1.9), (.2, .2, 1.05)); L = (("TE VUELVES", "BUENO", "herram", R("Primero"), "#6E7686"), ("TE PAGAN", "BIEN", "moneda", R("Despues"), "#D0484A"), ("TE EMPIEZA", "A GUSTAR", "trofeo", R("entonces"), "#E9A93B"))

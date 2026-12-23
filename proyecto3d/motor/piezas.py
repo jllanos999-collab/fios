@@ -111,6 +111,14 @@ def copa(m): m.cil((0, 0, .02), .16, .03, "#DDE6EE", v=20); m.cil((0, 0, .2), .0
 @pieza
 def tarjeta(m): m.caja((0, 0, 0), (1.7, .05, 1.06), "#B8262C", met=.25); m.caja((0, -.028, -.02), (1.7, .004, .3), "#D8383C", met=.25); m.caja((-.55, -.032, .16), (.26, .012, .2), "#E9C46A", met=.6, emi=.2); [m.caja((-.6+i*.4, -.032, -.12), (.3, .01, .07), "#F6E3E0", emi=.4) for i in range(4)]; [m.caja((.5+i*.1, -.032, -.4+i*.04), (.06, .012, .1+i*.08), "#FFE0A6", emi=.4) for i in range(3)]; m.caja((0, .028, .3), (1.7, .006, .2), "#15161B")
 @pieza
+def silla_ruedas(m):
+    c, n = "#7B5233", "#3A2A20"; m.caja((0, .02, .5), (.5, .46, .05), c); m.caja((0, .27, .78), (.5, .04, .5), c); [m.caja((s*.27, .0, .7), (.04, .42, .04), n) for s in (-1, 1)]; m.caja((0, -.42, .12), (.4, .16, .03), n); [m.tubo((s*.15, -.2, .48), (s*.15, -.4, .13), .015, n) for s in (-1, 1)]; [m.tubo((s*.22, .29, 1.0), (s*.22, .42, 1.02), .018, n) for s in (-1, 1)]
+    for s in (-1, 1):
+        m.cil((s*.31, .1, .36), .06, .04, "#C9A24B", v=10, rot=Ry(90)); m.cil((s*.2, -.33, .09), .09, .03, n, v=12, rot=Ry(90))
+        for i in range(16):
+            a = i*math.pi/8; b = a+math.pi/8; m.tubo((s*.31, .1+.34*math.cos(a), .36+.34*math.sin(a)), (s*.31, .1+.34*math.cos(b), .36+.34*math.sin(b)), .022, n, v=6)
+            if i % 2: m.tubo((s*.31, .1, .36), (s*.31, .1+.34*math.cos(a), .36+.34*math.sin(a)), .008, "#C9A24B", v=4)
+@pieza
 def llave(m): c = "#C9CDD6"; m.tubo((0, .9, 0), (0, -.1, 0), .13, c, v=16, met=.6); m.tubo((0, -.1, .02), (0, -.1, -.34), .13, c, v=16, met=.6); m.ico((0, -.1, 0), .145, c, met=.6); m.cil((0, -.1, -.36), .16, .08, c, v=16, met=.6); m.tubo((0, .25, .1), (0, .25, .34), .05, c, met=.6)
 @pieza
 def valvula(m): m.tubo((-.26, 0, 0), (.26, 0, 0), .05, "#C73B35"); m.tubo((0, -.26, 0), (0, .26, 0), .05, "#C73B35"); m.cil((0, 0, 0), .09, .1, "#C73B35"); [m.ico(p, .07, "#C73B35") for p in ((-.26, 0, 0), (.26, 0, 0), (0, -.26, 0), (0, .26, 0))]
@@ -215,6 +223,14 @@ def x_papa(m): _pelo_corto(m, "#A9A59C"); _ojos(m); _cejas(m, "#A9A59C"); m.cil(
 def x_mama(m): m.ico((0, .03, 1.69), .152, "#8C8780", (1, 1, .9), h=hd); m.ico((0, .13, 1.77), .08, "#8C8780", h=hd); _ojos(m); _cejas(m, "#8C8780", -3)
 def x_chico(m): _pelo_corto(m, "#3A2418"); _ojos(m); _cejas(m, "#3A2418", -5)
 def x_traje(m): _pelo_corto(m, "#1B1C23"); m.caja((0, -.13, 1.632), (.2, .02, .045), "#101116", h=hd); m.caja((0, -.15, 1.2), (.05, .012, .34), "#B8262C", h=ch)
+def x_johnny(m):
+    c, g = "#E9CF86", "#6FA8DC"; _ojos(m, "#2F6FA3"); _cejas(m, "#C9A95C"); m.cil((0, .01, 1.735), .158, .1, g, v=14, r2=.15, h=hd); m.ico((0, .02, 1.78), .15, g, (1, 1.02, .62), h=hd); m.cil((0, .01, 1.692), .164, .03, "#F3EFE6", v=14, h=hd)
+    [m.caja((s*.03, -.15, 1.75), (.014, .02, .06), "#F0B9C8", rot=Ry(s*10), h=hd, emi=.2) for s in (-1, 1)]; m.caja((0, -.15, 1.775), (.05, .02, .014), "#F0B9C8", h=hd, emi=.2); [m.caja((s*.135, .02, 1.58), (.035, .15, .22), c, rot=Ry(-s*8), h=hd) for s in (-1, 1)]; m.caja((0, .12, 1.57), (.25, .06, .24), c, h=hd)
+    [m.caja((x, -.135, z), (.045, .012, .045), "#F6D75B", rot=Ry(45), h=ch, emi=.2) for x, z in ((-.07, 1.3), (.07, 1.3), (0, 1.2))]
+def x_gyro(m):
+    c, g = "#E8C95E", "#8A5A3C"; _ojos(m, "#3E8F6A"); _cejas(m, "#B9983C"); m.cil((0, 0, 1.72), .29, .025, g, v=18, h=hd); m.cil((0, 0, 1.79), .165, .13, g, v=16, r2=.13, h=hd); m.cil((0, 0, 1.745), .17, .035, "#D9B25F", v=16, h=hd); [m.caja((s*.06, -.165, 1.775), (.07, .02, .04), "#2E2320", h=hd) for s in (-1, 1)]
+    [m.caja((s*.13, .03, 1.46), (.05, .14, .46), c, rot=Ry(-s*5), h=hd) for s in (-1, 1)]; m.caja((0, .13, 1.42), (.28, .07, .55), c, h=hd); [m.caja((x, -.122, 1.508), (.016, .02, .05), "#B9983C", h=hd) for x in (-.05, 0, .05)]; m.caja((0, -.128, 1.558), (.06, .012, .012), "#5FAE7B", h=hd)
+    m.caja((0, .02, 1.36), (.42, .3, .07), "#C9A3C4", h=ch); m.cil((.13, -.12, 1.02), .05, .05, "#4FA36A", v=12, rot=Rx(90), h=HI["hips"], met=.5); m.cil((-.13, -.12, 1.02), .05, .05, "#4FA36A", v=12, rot=Rx(90), h=HI["hips"], met=.5)
 ELENCO = dict(
     bruno=(dict(skin="#D9A07A", hair="#2A1A14", red=BRU, red2="#BF6322", black="#F4EFE6", manga=BRU, pants="#2F3B55", boot="#F1EDE4", grey="#D9A441"), x_bruno),
     leo=(dict(skin="#8F5F40", hair="#17110E", red=LEO, red2="#2F74AE", black="#E4EAEE", pants="#454B5C", boot="#5A3A2A", grey="#C9CDD6"), x_leo),
@@ -226,6 +242,8 @@ ELENCO = dict(
     papa=(dict(skin="#A8714A", red="#D8C9A6", red2="#C3B28C", black="#F4EFE6", pants="#5B6B52", boot="#5A3A2A", grey="#C9A24B"), x_papa),
     mama=(dict(skin="#A8714A", red="#B4587A", red2="#9A4767", black="#F4EFE6", manga="#B4587A", pants="#5A4B6B", boot="#5A3A2A", grey="#E9C46A"), x_mama),
     chico=(dict(skin="#D9A07A", red="#5E9E6A", red2="#4C8757", black="#F4EFE6", pants="#3F5C8C", boot="#F1EDE4", grey="#5A3A2A"), x_chico),
+    johnny=(dict(skin="#F0C8A4", red="#8FC1E8", red2="#6FA8DC", black="#F3EFE6", manga="#F0C8A4", pants="#5E8FC4", boot="#D9B25F", grey="#F6D75B"), x_johnny),
+    gyro=(dict(skin="#EDBE96", red="#8E6FA8", red2="#765A90", black="#4F8F6E", pants="#6B5140", boot="#4A3226", grey="#D9B25F"), x_gyro),
     traje=(dict(skin="#D9B08C", red="#15171F", red2="#0E1016", black="#E8ECF2", manga="#15171F", pants="#15171F", boot="#0B0C10", grey="#8A93A6"), x_traje))
 _L = {}
 def abre_elenco(ruta):
