@@ -50,7 +50,7 @@ def _(e, t, d, R):
     host(e, t, d, "der", [(0, "explica"), (R("cuantas"), "dedo"), (R("Al"), "mesa"), (R("numero"), "senala")]); sombra_lado(e, "l", .5); u = sale(t, .5); barra(e, 420, 470, 560, 330, "#141824", u*.92, 28, "#2C3448"); letra(e, "VERDADES QUE ROMPES", 420, 365, 34, "#AEB6C8", u, peso="Bold"); k = R("cuantas"); n = 0 if t < k else min(3, 1+int((t-k)/.55)); letra(e, f"*{n}* / 7", 420, 485, 170, a=u, ac="#FF6A62"); [barra(e, 246+i*58, 595, 46, 12, ROJO if i < n else "#39425A", u, 6) for i in range(7)]
 @toma("gancho.8")
 def _(e, t, d, R):
-    lug(e, "datos"); cam(e, t, d, (-1.6, -5.4, 1.7), (.6, .8, .85), 36, (1.25, -1.2, 1.0), (2.72, 1.3, .62)); lapidas(e, 9, 7, 7); rotulo(e, t, "LA *7* VACÍA MÁS CUENTAS", R("vacia"), tam=80, ac="#FF7A70")
+    lug(e, "datos"); cam(e, t, d, (-.4, -7.2, 1.8), (.2, .8, .85), 36, (.6, -6.2, 1.5), (.75, 0, .9)); lapidas(e, 9, 7, 7, av=suave((t-R("septima")+.3)/1.0)); rotulo(e, t, "LA *7* VACÍA MÁS CUENTAS", R("vacia"), y=190, tam=92, ac="#FF7A70")
 # ================= VERDAD 1 =================
 @capitulo("v1.1")
 def _(e, t, d, R): lug(e, "oficina", dof=.8, vin=.8); cam(e, t, d, (.1, -4.9, 1.5), (.0, 0, 1.25), 38, (.15, -4.4, 1.45), (.1, 0, 1.25)); actor(e, "leo", (1.5, .1, 0), -14, "cintura"); actor(e, "bruno", (2.15, .35, 0), -20, "cruza"); portada(e, t, d, R, "v1")
