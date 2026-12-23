@@ -6,6 +6,10 @@ on:
   push:
     paths:
       - 'despacho/**'
+      - '!despacho/apk/**'      # lo que no toca al bot no gasta el cupo de Gemini (es el mismo que usa el bot)
+      - '!despacho/docs/**'
+      - '!despacho/README.md'
+      - '!despacho/PUBLICAR'
       - '.github/workflows/despacho-pruebas.yml'
 permissions:
   contents: read
