@@ -45,12 +45,20 @@ Con el plan gratis de ElevenLabs hay que poner "elevenlabs.io" en el título o e
 > Voz: elevenlabs.io
 
 ## Respuesta para quien escriba FUNDADOR
-> ¡Gracias por escribir! Antes de mandarte la solicitud, contéstame tres cosas:
-> 1. ¿En qué provincia vives?
+> ¡Gracias por escribir! Soy (tu nombre), quien hace Fi.OS. Antes de mandarte la solicitud, contéstame esto:
+> 1. ¿En qué provincia vives? ¿Tienes 18 años o más?
 > 2. ¿Qué teléfono usas? (marca y modelo)
-> 3. ¿Puedes usar la app unos minutos al día durante 14 días y decirme qué no se entiende?
+> 3. En una nota de voz corta: ¿cómo manejas tu quincena y qué quisieras mejorar?
+>
+> La prueba es de 14 días, unos minutos al día. Es gratis y no te voy a pedir dinero ni claves.
 
-A quien conteste se le manda la solicitud (`beta.html`). El enlace de la app solo se manda después de aprobar.
+A quien conteste las tres se le manda la solicitud (`beta.html`). El enlace de la app solo se manda después de aprobar.
+
+## Mensaje para quien ya firmó la versión 1 del acuerdo
+> Hola, (nombre). Gracias por ser parte de Fi.OS. Quiero ser transparente contigo: soy un desarrollador joven, vivo en RD, y
+> el premio (1 año de Plan Pro y tu tarjeta de Miembro Fundador) lo entrego cuando la app esté validada con ustedes y una
+> fintech la financie. Todavía no hay fecha: te aviso cuando se logre, o si no se puede. ¿Estás de acuerdo? Respóndeme
+> "De acuerdo" y seguimos.
 
 ## Cómo se vuelve a hacer
 Archivos en `tools/video/fundadores/`. Este video tiene su propia escena (`escena.html` y `escena.js`), sus pantallas
