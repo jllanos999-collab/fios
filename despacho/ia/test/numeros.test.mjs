@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { montoYMedio, parsearMonto, palabrasANumero, equivalente } from '../lib/numeros.js';
+import { montoYMedio, preciosYMedio, parsearMonto, palabrasANumero, equivalente } from '../lib/numeros.js';
 
 test('palabras a número', () => {
   assert.equal(palabrasANumero('mil quinientos'), 1500);
@@ -58,4 +58,11 @@ test('dominicano: "tres y medio" son 350 pesos', () => {
   for (const [t, x] of [['cincuenta y dos', 52], ['ochocientos noventa y dos', 892], ['veinte cinco', 25], ['mil quinientos', 1500], ['ciento cincuenta', 150], ['dos mil trescientos', 2300]]) assert.equal(v(t), x, t);
   assert.equal(parsearMonto('veinte y medio'), null);
   assert.equal(montoYMedio('dos y media libras de pollo'), null);
+});
+
+test('precios dichos dentro del pedido', () => {
+  assert.deepEqual(preciosYMedio('un pica pollo de dos y medio y un jugo de uno y medio'), ['dos y medio', 'uno y medio']);
+  assert.deepEqual(preciosYMedio('mándeme devuelta de tres y medio'), []);
+  assert.deepEqual(preciosYMedio('pago con tres y medio'), []);
+  assert.deepEqual(preciosYMedio('un pollo de dos y media libras'), []);
 });

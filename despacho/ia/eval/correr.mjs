@@ -61,6 +61,7 @@ for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
   if (e.show_photos && String(res.salida.show_photos ?? '') !== String(e.show_photos)) fallas.push(`show_photos=${res.salida.show_photos ?? '(vacío)'} (esperaba ${e.show_photos})`);
   if (e.show_menu && res.salida.show_menu !== e.show_menu) fallas.push(`show_menu=${res.salida.show_menu ?? '(vacío)'} (esperaba ${e.show_menu})`);
   if (e.cart_min && (res.salida.cart_ops ?? []).length < e.cart_min) fallas.push(`cart_ops ${(res.salida.cart_ops ?? []).length} < ${e.cart_min}`);
+  if (e.item && !new RegExp(e.item, 'i').test(JSON.stringify(res.salida.cart_ops ?? []).replace(/"evidence":"[^"]*"/g, ''))) fallas.push('cart_ops=' + JSON.stringify(res.salida.cart_ops ?? []));
   if (e.qty && Number(res.salida.cart_ops?.[0]?.qty ?? 1) !== e.qty) fallas.push(`qty=${res.salida.cart_ops?.[0]?.qty} (esperaba ${e.qty})`);
   for (const m of e.montos ?? []) if (!v.montos.some((x) => x.minor === m)) fallas.push(`sin monto ${m / 100}: ${JSON.stringify(res.salida.order_fields?.money_mentions ?? [])}`);
   if (e.sin_fotos && (res.salida.show_photos ?? []).length) fallas.push('puso show_photos y no hay foto');

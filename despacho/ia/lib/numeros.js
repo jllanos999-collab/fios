@@ -49,6 +49,15 @@ export function montoYMedio(texto) {
   return { cita: m[0], n, mil: !!m[2], value: m[2] ? n * 1000 + 500 : n * 100 + 50 };
 }
 
+// Precios de lo que piden: "un pica pollo DE dos y medio y un jugo DE uno y medio" → las citas de cada uno.
+// "devuelta de dos y medio" no es precio: es con cuánto paga.
+export function preciosYMedio(texto) {
+  const t = normalizar(texto);
+  return [...t.matchAll(new RegExp(Y_MEDIO.source, 'g'))]
+    .filter((m) => /(?<![a-z])de $/.test(t.slice(0, m.index)) && !/(devuelta|vuelta|vuelto|menudo|cambio|billete|papeleta) de $/.test(t.slice(0, m.index)))
+    .map((m) => m[0]);
+}
+
 // "mil quinientos" → 1500 ; "ochocientos noventa y dos" → 892 ; null si no son números
 export function palabrasANumero(frase) {
   const tokens = normalizar(frase).replace(/[^a-z\s]/g, ' ').split(' ').filter((w) => w && w !== 'y');

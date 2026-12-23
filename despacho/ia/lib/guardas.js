@@ -5,7 +5,7 @@
 //   retry    → la salida violó una regla de forma; se reintenta una vez con el error
 //   escalate → humano + alarma
 import { validar } from './esquema.js';
-import { normalizar, parsearMonto, montoYMedio, HAY_MEDIDA, equivalente, formatear } from './numeros.js';
+import { normalizar, parsearMonto, montoYMedio, preciosYMedio, HAY_MEDIDA, equivalente, formatear } from './numeros.js';
 
 const limpio = (t) => normalizar(t).replace(/[^a-z0-9$ ]/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -97,8 +97,16 @@ export function verificarTurnoCliente(salida, schema, ctx) {
     if (Number(op.qty) !== ym.n + 0.5) continue;
     op.qty = 1;
     r.motivos.push('precio_tomado_como_cantidad');
+  }
+  // El precio dicho ("de dos y medio") se anota aunque la IA lo haya olvidado; en productos del catálogo manda el catálogo
+  if ((salida.cart_ops ?? []).some((op) => op.free_text && !op.catalog_item_id && ['add', 'set_qty'].includes(op.op))) {
     const f = (salida.order_fields ??= {});
-    if (!op.catalog_item_id && !(f.money_mentions ?? []).length) f.money_mentions = [{ kind: 'budget', evidence: ym.cita }];
+    for (const cita of preciosYMedio(ctx.texto)) {
+      const v = parsearMonto(cita).value;
+      if ((f.money_mentions ?? []).some((m) => parsearMonto(m.evidence)?.value === v)) continue;
+      f.money_mentions = [...(f.money_mentions ?? []), { kind: 'budget', evidence: cita }];
+      r.motivos.push('precio_anotado_por_sistema');
+    }
   }
 
   for (const op of salida.cart_ops ?? []) {

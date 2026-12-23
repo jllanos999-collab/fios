@@ -798,7 +798,7 @@
           "tool": "search_catalog",
           "args": {
             "tool": "search_catalog",
-            "query": "pizza"
+            "query": "pica pollo"
           },
           "result": {
             "items": [],
@@ -809,11 +809,11 @@
           "tool": "lookup_business",
           "args": {
             "tool": "lookup_business",
-            "query": "Little Caesars"
+            "query": "Pica Pollo Yulissa"
           },
           "result": {
             "encontrado": true,
-            "nombre": "Little Caesars",
+            "nombre": "Pica Pollo Yulissa",
             "abierto_ahora": true
           }
         }
@@ -843,7 +843,7 @@
           "tool": "search_catalog",
           "args": {
             "tool": "search_catalog",
-            "query": "pizza"
+            "query": "pollo"
           },
           "result": {
             "items": [],
@@ -854,11 +854,11 @@
           "tool": "lookup_business",
           "args": {
             "tool": "lookup_business",
-            "query": "Little Caesars"
+            "query": "Colmado La Fe"
           },
           "result": {
             "encontrado": true,
-            "nombre": "Little Caesars",
+            "nombre": "Colmado La Fe",
             "abierto_ahora": true
           }
         }
@@ -870,9 +870,11 @@
         ],
         "sin_motivos": [
           "ia_pide_humano",
-          "ai_guard"
+          "ai_guard",
+          "precio_"
         ],
-        "qty": 2.5
+        "cart_min": 1,
+        "item": "2[.,]5|dos (libras )?y media"
       }
     }
   ],
