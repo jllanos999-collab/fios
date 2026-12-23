@@ -73,7 +73,7 @@ class Grid {
     }
     if (cfg.open && this.wrap) for (let i = 1; i < NR; i++) for (let j = 0; j < NA / 2; j++) link(id(i, j), id(i, j + NA / 2), 0, 0.12, cfg.open);
     this.nc = C.length; this.ci = Int32Array.from(C.flatMap((c) => [c[0] * 3, c[1] * 3])); this.cl = Float64Array.from(C.map((c) => c[2])); this.cs = Float64Array.from(C.map((c) => c[3])); this.cc = Float64Array.from(C.map((c) => c[4]));
-    this.near = [];
+    this.near = []; this.sideOf = new Map(); // de qué lado de su propio brazo está cada partícula (ver _armSide)
   }
 
   /** Brazo propio: para recoger la manga hacia el codo y dejarle sitio junto al torso. */
@@ -103,13 +103,13 @@ class Grid {
     for (let k = NA; k < NA * NR; k++) { const j = k % NA; off(k, j); for (let c = 0; c < 3; c++) out[k * 3 + c] = out[j * 3 + c] + _b.getComponent(c); }
   }
 
-  reset() { this._goals(this.g1); if (!this.local) this._hang(this.g1); this.g0.set(this.g1); this.x.set(this.g1); this.p.set(this.g1); this.fresh = this.cfg.settle || 0; }
+  reset() { this.sideOf.clear(); this.fix = 0; this._goals(this.g1); if (!this.local) this._hang(this.g1); this.g0.set(this.g1); this.x.set(this.g1); this.p.set(this.g1); this.fresh = this.cfg.settle || 0; }
 
   begin(caps) {
     const { g0, g1, x, N } = this; g0.set(g1); this._goals(g1);
     // salto brusco (carga, cambio de lugar): la tela empieza de nuevo en su forma en vez de dar un latigazo
     let far = 0; for (const k of this.pins) { const q = k * 3; far = Math.max(far, Math.hypot(g1[q] - g0[q], g1[q + 1] - g0[q + 1], g1[q + 2] - g0[q + 2])); }
-    if (far > DRAPE.jump) this.reset();
+    if (far > DRAPE.jump) { this.reset(); for (const c of caps) c.q0.set(c.q1); }
     // solo se prueban los choques con lo que está cerca
     let cx = 0, cy = 0, cz = 0; for (let q = 0; q < N * 3; q += 3) { cx += x[q]; cy += x[q + 1]; cz += x[q + 2]; } cx /= N; cy /= N; cz /= N;
     let r = 0; for (let q = 0; q < N * 3; q += 3) r = Math.max(r, Math.hypot(x[q] - cx, x[q + 1] - cy, x[q + 2] - cz)); r += 0.06 + far;
@@ -124,7 +124,7 @@ class Grid {
     for (const c of caps) {
       if (this.arms && c.own) continue;
       const own = this.side && c.own === this.side; if (segDist(c.q1, cx, cy, cz) > r + c.r && segDist(c.q0, cx, cy, cz) > r + c.r) continue;
-      const R = own ? c.r + this.cfg.own : Math.min(c.r, this._room(c)); if (R > 0) this.near.push({ c, r: R + this.cfg.margin });
+      const R = own ? c.r + this.cfg.own : Math.min(c.r, this._room(c)); if (R > 0) this.near.push({ c, r: R + this.cfg.margin, own });
     }
   }
 
@@ -141,7 +141,7 @@ class Grid {
     for (let k = 0, q = 0; k < N; k++) for (let c = 0; c < 3; c++, q++) {
       const goal = g0[q] + (g1[q] - g0[q]) * u; if (!w[k]) { p[q] = x[q] = goal; continue; }
       const mv = (g1[q] - g0[q]) * cf; x[q] += mv; p[q] += mv; // la tela acompaña en parte al brazo
-      const v = (x[q] - p[q]) * damp; p[q] = x[q]; x[q] += v + (goal - x[q]) * mem[k] - (c === 1 ? gy : 0);
+      const v = (x[q] - p[q]) * damp; p[q] = x[q]; x[q] += v + (goal - x[q]) * (this.fix > 0 ? Math.max(mem[k], 0.14) : mem[k]) - (c === 1 ? gy : 0);
     }
     for (let it = 0; it < DRAPE.iters; it++) {
       const { ci, cl, cs, cc, nc } = this;
@@ -152,9 +152,11 @@ class Grid {
       }
       if (this.hand) this._roll();
       if (this.arms) { this._between(); this._lift(); }
-      for (const o of this.near) this._collide(o.c.p, o.r);
+      for (const o of this.near) if (!o.own) this._collide(o.c.p, o.r);
+      if (!(this.fix > 0)) for (const o of this.near) if (o.own) this._armSide(o.c, o.r); // el propio brazo, lo último: nadie empuja la tela a través de él
       this._ground(seat);
     }
+    if (this.fix > 0) this.fix -= h; else if (this.hand) for (const o of this.near) if (o.own) this._armSide(o.c, o.r, true);
   }
 
   /** La manga puede recogerse hacia el codo, pero no darse la vuelta. */
@@ -197,6 +199,38 @@ class Grid {
       const d = Math.sqrt(d2) || 1e-9, e = (r - d) / d; x[q] += px * e; x[q + 1] += py * e; x[q + 2] += pz * e;
       p[q] += (x[q] - p[q]) * 0.3; p[q + 1] += (x[q + 1] - p[q + 1]) * 0.3; p[q + 2] += (x[q + 2] - p[q + 2]) * 0.3; // roce
     }
+  }
+
+  /** Propio brazo: cada punto de la manga recuerda de qué lado está, así un movimiento rápido no lo pasa al otro lado. */
+  _armSide(cap, r, keep) {
+    const { x, p, w, N } = this, c = cap.p, ax = c[0], ay = c[1], az = c[2], bx = c[3] - ax, by = c[4] - ay, bz = c[5] - az, l2 = bx * bx + by * by + bz * bz || 1e-9, far = r * 2.6;
+    let U = this.sideOf.get(cap); if (!U) this.sideOf.set(cap, (U = new Float64Array(N * 3)));
+    for (let k = 0, q = 0; k < N; k++, q += 3) {
+      if (!w[k]) continue; let px = x[q] - ax, py = x[q + 1] - ay, pz = x[q + 2] - az;
+      let t = (px * bx + py * by + pz * bz) / l2; const inside = t > 0 && t < 1; t = t < 0 ? 0 : t > 1 ? 1 : t; px -= bx * t; py -= by * t; pz -= bz * t;
+      const d2 = px * px + py * py + pz * pz, d = Math.sqrt(d2) || 1e-9;
+      if (keep) { if (inside) { U[q] = px / d; U[q + 1] = py / d; U[q + 2] = pz / d; } else U[q] = U[q + 1] = U[q + 2] = 0; continue; }
+      const ux = U[q], uy = U[q + 1], uz = U[q + 2], a = px * ux + py * uy + pz * uz, crossed = inside && a < 0 && d < far;
+      if (d >= r && !crossed) continue;
+      let ex, ey, ez; // de vuelta a su lado, hasta la superficie del brazo
+      if (crossed || (inside && a > 0 && d < r * 0.5)) { const sx = px - ux * a, sy = py - uy * a, sz = pz - uz * a, s2 = Math.min(1, r / (Math.hypot(sx, sy, sz) || 1e-9)), m = Math.sqrt(Math.max(0, r * r - (d2 - a * a) * s2 * s2)); ex = ux * m + sx * s2 - px; ey = uy * m + sy * s2 - py; ez = uz * m + sz * s2 - pz; }
+      else { const m = (r - d) / d; ex = px * m; ey = py * m; ez = pz * m; }
+      x[q] += ex; x[q + 1] += ey; x[q + 2] += ez; for (let i = 0; i < 3; i++) p[q + i] += (x[q + i] - p[q + i]) * (crossed ? 0.8 : 0.3); // roce
+    }
+  }
+
+  /** ¿El antebrazo atraviesa la tela? (cruces del eje codo-muñeca con la manga) */
+  pierced() {
+    const { x, NA, NR } = this, e = this.root.matrixWorld.elements, h = this.hand.matrixWorld.elements; let dx = h[12] - e[12], dy = h[13] - e[13], dz = h[14] - e[14]; const L = Math.hypot(dx, dy, dz); dx /= L; dy /= L; dz /= L;
+    const ox = e[12] + dx * 0.03, oy = e[13] + dy * 0.03, oz = e[14] + dz * 0.03;
+    const hit = (a, b, c) => {
+      const ux = x[b] - x[a], uy = x[b + 1] - x[a + 1], uz = x[b + 2] - x[a + 2], vx = x[c] - x[a], vy = x[c + 1] - x[a + 1], vz = x[c + 2] - x[a + 2], px = dy * vz - dz * vy, py = dz * vx - dx * vz, pz = dx * vy - dy * vx, det = ux * px + uy * py + uz * pz;
+      if (Math.abs(det) < 1e-12) return false; const tx = ox - x[a], ty = oy - x[a + 1], tz = oz - x[a + 2], u = (tx * px + ty * py + tz * pz) / det; if (u < 0 || u > 1) return false;
+      const qx = ty * uz - tz * uy, qy = tz * ux - tx * uz, qz = tx * uy - ty * ux, v = (dx * qx + dy * qy + dz * qz) / det; if (v < 0 || u + v > 1) return false;
+      const t = (vx * qx + vy * qy + vz * qz) / det; return t > 0 && t < L - 0.02;
+    };
+    for (let i = 0; i < NR - 1; i++) for (let j = 0; j < NA; j++) { const a = (i * NA + j) * 3, b = (i * NA + (j + 1) % NA) * 3, c = b + NA * 3, d = a + NA * 3; if (hit(a, b, c) || hit(a, c, d)) return true; }
+    return false;
   }
 
   /** Suelo y asiento ({x, y, z, c, n, w, d}: caja girada). */
@@ -281,6 +315,8 @@ export class Drapes {
   sub(u, n, h, seat) { for (const g of this.grids) g.sub(u, n, h, seat); }
   apply() {
     if (!this.mesh) return; _inv.copy(this.mesh.matrixWorld).invert();
+    // si aun así el brazo quedó fuera de la manga, la tela vuelve a rodearlo en un instante
+    for (const g of this.grids) if (g.hand && !(g.fix > 0) && g.pierced()) { g.fix = 0.2; g.sideOf.clear(); }
     for (const g of this.grids) g.write(this.data, this.width, g.x, _inv); this.tex.needsUpdate = true;
   }
 }

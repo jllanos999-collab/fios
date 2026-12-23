@@ -46,6 +46,8 @@ Página de prueba: `fia3d/index.html` (en GitHub Pages: `/fios/fia3d/`).
 - **`drape.js` · mangas y chaqueta.** Rejillas finas de partículas que cuelgan por su peso: al señalar, la
   tela cae por debajo del brazo. La malla las sigue con curvas suaves (B-spline) que calcula la tarjeta
   gráfica, sin huesos. Los ajustes están en `DRAPE`.
+  Cada punto de la manga recuerda de qué lado del brazo está, para que un gesto rápido no la atraviese; si aun así
+  pasa, `pierced()` lo detecta y la tela vuelve a rodear el brazo en unas décimas de segundo.
 - **`body.js` · piernas y movimiento.** Cinemática inversa: cada pie se queda clavado en el suelo mientras
   apoya. Posturas (`STANCES`), ciclo de caminar y correr (`GAIT`), girar, saltar, dar una vuelta y pasitos.
 - **`avatar.js` · API pública** (`createFia`, `FiaAvatar`) y cambio de ropa (`OUTFITS`): conserva la pose, el
@@ -100,7 +102,7 @@ calidad), `?plano=busto`, `?ropa=playa` (empieza en la playa).
 
 ## Números del modelo
 
-- Uniforme: 96 mil triángulos, 4 mallas, 11 materiales, 9.9 MB. Playa: 87 mil triángulos, 5 mallas,
+- Uniforme: 96 mil triángulos, 4 mallas, 11 materiales, 10 MB. Playa: 87 mil triángulos, 5 mallas,
   12 materiales (uno transparente para la chaqueta), 10.2 MB. La ropa va en un solo material con atlas.
 - 37 draw calls en el estudio y 36 en la playa, contando fondo y bloom.
 - Movimiento y tela: entre 1.1 y 1.8 ms de cálculo por cuadro en un computador (sin medir en un teléfono real).

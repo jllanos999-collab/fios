@@ -738,31 +738,40 @@ def skirt(body, M):
     def hem_z(th, zhem):
         a = ang(th)
         return zhem + 0.007 * (1 - math.cos(a)) / 2 + 0.006 * knee(th)      # detrás cubre más; la rodilla la levanta
-    def layer(name, zhem, flare, amp, mat, under=False, ztop=zw, rows=18, hems=((0.0, 0.0095), (0.021, 0.0032))):
+    def layer(name, zhem, flare, amp, mat, under=False, ztop=zw, rows=18, hems=((0.0, 0.0095), (0.021, 0.0032)), woven=False):
+        # woven: las franjas azules son parte de la propia tela (filas a su altura exacta), así nunca se hunden en los pliegues
+        cuts = sorted({u for up, h_ in hems for u in (up, up + h_)}, reverse=True) if woven else []
+        if woven: rows += len(cuts) - 1
         shift = 0.0
         bm = bmesh.new(); grid = []
         for i in range(rows + 1):
             s_ = i / rows; row = []
             for j in range(cols):
                 th = ths[j] + shift; zh = hem_z(th, zhem)
-                z = ztop - (ztop - zh) * s_
+                n_ = rows - len(cuts) + 1
+                z = ztop - (ztop - zh) * s_ if not woven else zh + cuts[i - n_] if i >= n_ else ztop - (ztop - zh - cuts[0]) * i / n_
                 R_ = R(j, z, zh, flare, amp, under)
                 row.append(Vector((math.sin(th) * R_, cy - math.cos(th) * R_, z)))
             grid.append(row)
         V = [[bm.verts.new(p) for p in row] for row in grid]
         for i in range(rows):
             for j in range(cols):
-                bm.faces.new((V[i][j], V[i][(j + 1) % cols], V[i + 1][(j + 1) % cols], V[i + 1][j]))
+                f = bm.faces.new((V[i][j], V[i][(j + 1) % cols], V[i + 1][(j + 1) % cols], V[i + 1][j]))
+                if woven and i >= rows - len(cuts) + 1 and any(abs(cuts[i - rows + len(cuts) - 1] - up - h_) < 1e-6 for up, h_ in hems): f.material_index = 1
         bm.normal_update()
         if sum((f.normal.xy.dot(f.calc_center_median().xy) for f in bm.faces)) < 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
         # aristas de los pliegues marcadas (solo las verticales de cada pliegue); los paneles quedan lisos
         sharp = [bm.edges.get((V[i][j], V[i + 1][j])) for i in range(rows) for j in range(cols) if j % CP in (0, CP - 1)]
         sharp = [e for e in sharp if e is not None]
         bmesh.ops.split_edges(bm, edges=sharp)
+        mi = [f.material_index for f in bm.faces]
         o = mesh_obj(name, bm); setmat(o, mat); smooth(o, 0); P.append(o)
+        if woven:
+            o.data.materials.append(M['trim'])
+            for f, m_ in zip(o.data.polygons, mi): f.material_index = m_
         o.modifiers.new('sol', 'SOLIDIFY').thickness = 0.0016
         # bandas azules (siguen los pliegues)
-        for k, (up, hgt) in enumerate(hems):
+        for k, (up, hgt) in enumerate(() if woven else hems):
             lo_r = []; hi_r = []
             for j in range(cols):
                 th = ths[j] + shift; zh = hem_z(th, zhem)
@@ -772,15 +781,20 @@ def skirt(body, M):
             P.append(band_mesh(name + 'band%d' % k, lo_r, hi_r, M['trim']))
         return o
     layer('fia_skirt_under', 0.776, FL, 0.005, M['cloth2'], under=True, ztop=0.9, rows=10, hems=((0.0, 0.0045),))
-    layer('fia_skirt', ZH, FL, AMP, M['skirt'])
+    layer('fia_skirt', ZH, FL, AMP, M['skirt'], rows=9, woven=True)
     # marcas azules delante: tres barras a un lado, cuatro rayitas al otro (sobre la arista del pliegue más cercano)
-    def mark(th, z, w, h):
-        j = int(round(th / (2 * math.pi) * cols / CP)) * CP % cols; th = ths[j] + 0.5 * 2 * math.pi / cols
-        R_ = (R(j, z, ZH, FL, AMP) + R((j + 1) % cols, z, ZH, FL, AMP)) / 2 + 0.0026
-        c = Vector((math.sin(th) * R_, cy - math.cos(th) * R_, z))
-        P.append(F.box('fia_skmark', c, (w, 0.0015, h), M['trim'], bev=0, rot=(0, 0, th)))
-    for k in range(3): mark(math.radians(-42 + k * 5.0), 0.829, 0.0062, 0.015)
-    for k in range(4): mark(math.radians(26 + k * 5.2), 0.822, 0.0085, 0.0042)
+    def mark(th, up, w, h):               # rectángulo apoyado en el panel del pliegue, a la altura up sobre el borde
+        j = int(round(th / (2 * math.pi) * cols / CP)) * CP % cols; th0, th1 = ths[j], ths[j] + 2 * math.pi / cols; zb = hem_z(ths[j], ZH) + up
+        def at(a, z):
+            f = R(j, z, hem_z(ths[j], ZH), FL, AMP) * (1 - a) + R((j + 1) % cols, z, hem_z(ths[j], ZH), FL, AMP) * a; t = th0 + (th1 - th0) * a
+            return Vector((math.sin(t) * f, cy - math.cos(t) * f, z))
+        half = min(0.42, w / 2 / max(1e-6, (at(1, zb) - at(0, zb)).length)); q = [at(0.5 - half, zb), at(0.5 + half, zb), at(0.5 + half, zb + h), at(0.5 - half, zb + h)]
+        n = (q[1] - q[0]).cross(q[3] - q[0]).normalized(); n = n if n.x * q[0].x + n.y * (q[0].y - cy) > 0 else -n
+        bm = bmesh.new(); f = bm.faces.new([bm.verts.new(p + n * 0.0022) for p in q]); bm.normal_update()
+        if f.normal.dot(n) < 0: f.normal_flip()
+        o = mesh_obj('fia_skmark', bm); setmat(o, M['trim']); P.append(o)
+    for k in range(3): mark(math.radians(-42 + k * 5.0), 0.031, 0.0062, 0.015)
+    for k in range(4): mark(math.radians(26 + k * 5.2), 0.031, 0.0085, 0.0042)
     for o in P: bone_parent(o, 'J_Bip_C_Hips')
     return P
 

@@ -263,7 +263,7 @@ TAGS = (('_skirt', ('fia_skirt', 'fia_skirt_under', 'fia_skirtband', 'fia_skirt_
 # simplificación por pieza (fracción de triángulos que se queda); los ribetes en tubo eran muy densos
 DECIM = (('fia_toptrim', 0.2), ('fia_seam', 0.35), ('fia_sleevetrim', 0.35), ('fia_collartrim', 0.4),
          ('fia_boottrim', 0.5), ('fia_lace', 0.5), ('hp_led', 0.3), ('hp_cupring', 0.4),
-         ('fia_skirt_under', 0.45), ('fia_skirt', 0.6), ('fia_vest', 0.7))
+         ('fia_skirt_under', 0.45), ('fia_vest', 0.7))
 SINGLE = ('lock', 'bang_lock', 'ahoge')      # mechones de una sola capa (el material del pelo es de doble cara)
 
 def to_skinned_mesh(o):

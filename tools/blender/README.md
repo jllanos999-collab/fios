@@ -179,4 +179,4 @@ python3 vrm_pack.py --base sample.vrm --rt rt/fia-playa.glb --out ../../fia3d/fi
 FIA_BASE=base.glb python3 fia_poses.py --vrm ../../fia3d/fia.vrm --out ../../fia3d/poses.json
 ```
 
-Resultado: uniforme de 96 mil triángulos (9.9 MB) y traje de playa de 87 mil (10.2 MB).
+Resultado: uniforme de 96 mil triángulos (10 MB) y traje de playa de 87 mil (10.2 MB).
