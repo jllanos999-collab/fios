@@ -198,7 +198,7 @@ def cuerpo(i):
         if 2 <= e < 7: im = Image.blend(im, Image.new('RGB', im.size, (255, 246, 210)), .5 * (1 - (e - 2) / 5))
     if n == 'martillo' and t > b - .30 or n == 'puno' and HIT - .25 < t < HIT: G.lineas(im, (W * .55, H * .45), i // 2, 160)
     if n == 'alza' and t < cu('f1', 'roca') + .3: G.lineas(im, (W * .5, H * .45), i // 2, 70, .75)
-    onoma(im, 'ZZZ', t, PL['siesta'][0] + .45, (.30, .40), 130, (58, 88, 190), 9, 14); onoma(im, '¡CRAC!', t, HIT + .03, (.52, .30), 210, dur=1.1); onoma(im, '¡CRAC!', t, CRAC + .05, (.42, .33), 190, dur=.8); onoma(im, '¡SPLASH!', t, HUNDE + .15, (.40, .36), 160, (40, 130, 200), .7); onoma(im, '¡PUM!', t, S1 + .36, (.5, .34), 190, dur=.7); onoma(im, '¡PRRRT!', t, SUDA + .03, (.40, .30), 160, (168, 22, 56), .7); onoma(im, '¡BOOM!', t, ROCA + .1, (.5, .30), 200, (255, 140, 40), .8)
+    onoma(im, 'ZZZ', t, PL['siesta'][0] + .45, (.30, .40), 130, (58, 88, 190), PL['siesta'][1] - PL['siesta'][0] - .45, 14); onoma(im, '¡CRAC!', t, HIT + .03, (.52, .30), 210, dur=1.1); onoma(im, '¡CRAC!', t, CRAC + .05, (.42, .33), 190, dur=.8); onoma(im, '¡SPLASH!', t, HUNDE + .15, (.40, .36), 160, (40, 130, 200), .7); onoma(im, '¡PUM!', t, S1 + .36, (.5, .34), 190, dur=.7); onoma(im, '¡PRRRT!', t, SUDA + .03, (.40, .30), 160, (168, 22, 56), .7); onoma(im, '¡BOOM!', t, ROCA + .1, (.5, .30), 200, (255, 140, 40), .8)
     marcador(im, t, n)
     if n == 'manana' and t > cu('g7', 'día') - .05: o = Image.new('RGBA', im.size); placa(o, 'DÍA 101', 262, 84, (208, 44, 50), .5 + .5 * reb(t, cu('g7', 'día') - .05)); im.paste(o.convert('RGB'), (0, 0), o.getchannel('A'))
     subtitulo(im, t); return im
