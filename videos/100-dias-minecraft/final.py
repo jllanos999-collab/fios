@@ -187,7 +187,7 @@ def sonido():
 
 def volumen(f):
     """Lleva la mezcla a -14 LUFS con ganancia fija (no aplasta los silencios) y un limitador a -2 dB."""
-    r = subprocess.run(['ffmpeg', '-hide_banner', '-f', 'f32le', '-ar', str(SR), '-ac', '2', '-i', f, '-af', 'ebur128', '-f', 'null', '-'], capture_output=True, text=True).stderr; i = float(r[r.rindex('I:') + 2:].split()[0]); return f'volume={-14 - i + .4:.2f}dB,aresample=192000,alimiter=limit=0.776:attack=3:release=60:level=0,aresample={SR}'
+    r = subprocess.run(['ffmpeg', '-hide_banner', '-f', 'f32le', '-ar', str(SR), '-ac', '2', '-i', f, '-af', 'ebur128', '-f', 'null', '-'], capture_output=True, text=True).stderr; i = float(r[r.rindex('I:') + 2:].split()[0]); return f'volume={-14 - i + .4:.2f}dB,aresample=192000,alimiter=limit=0.68:attack=3:release=60:level=0,aresample={SR}'
 
 
 if __name__ == '__main__':
