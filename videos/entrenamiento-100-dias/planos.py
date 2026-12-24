@@ -77,9 +77,9 @@ def desmayo(sc, cam, r, d, tex):
     for n in ('cuello', 'hombro.L', 'hombro.R'): p.data.bones[n].inherit_scale = 'NONE'
     def f(t):
         v = 2 * pi * (1.6 * t + .62 * t * t); re = (.5 - .5 * cos(v)) if t < AP - .30 else 0; P.set_face('dolor' if t < AP - .30 else 'susto' if t < AP + .32 else 'cansado', tex); mezcla(p, a, i, re) if t < AP - .3 else mezcla(p, i, q, rebote(t, AP - .3, AP - .1))
-        e = 1 + .20 * re; p.pose.bones['pecho'].scale = (e, e, e); an = -64 * entra(t, AP, AP + .34, 2.2) + 5 * math.exp(-(t - AP - .34) * 6) * sen((t - AP - .34) * 26) * (t > AP + .34); m = Matrix.Translation((0, .43, 0)) @ Matrix.Rotation(math.radians(an), 4, 'X') @ Matrix.Translation((0, -.43, 0)); p.matrix_world = m @ base
+        e = 1 + .20 * re; p.pose.bones['pecho'].scale = (e, e, e); an = -78 * entra(t, AP, AP + .34, 2.2) + 5 * math.exp(-(t - AP - .34) * 6) * sen((t - AP - .34) * 26) * (t > AP + .34); m = Matrix.Translation((0, .43 - .95 * sua(t, AP, AP + .40), 0)) @ Matrix.Rotation(math.radians(an), 4, 'X') @ Matrix.Translation((0, -.43, 0)); p.matrix_world = m @ base
         for o, w in si: o.matrix_world = m @ w
-        k = sua(t, AP - .1, AP + .4); z = sua(t, 0, AP); camara(cam, mz(mz((-.15, -3.4, 1.35), (-.42, -2.5, 1.32), z), (.25, -3.5, 1.5), k), mz(mz((-.52, 0, 1.18), (-.54, 0, 1.16), z), (-.45, .4, .85), k), 34, 3 * z * (1 - k))
+        k = sua(t, AP - .1, AP + .4); z = sua(t, 0, AP); camara(cam, mz(mz((-.15, -3.4, 1.35), (-.42, -2.5, 1.32), z), (-.15, -3.6, 2.75), k), mz(mz((-.52, 0, 1.18), (-.54, 0, 1.16), z), (-.45, .10, .42), k), 34, 3 * z * (1 - k))
     return f
 
 
