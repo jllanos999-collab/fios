@@ -88,7 +88,7 @@ def g2(sc, cam, r, tex):
             for i, (o, sg) in enumerate(zip(h, (1, -1))): x = sale(s, 0, .8, 3); o.matrix_world = Matrix.Translation(Vector((sg * (.10 + .60 * x), 0, 0))) @ Matrix.Translation(piv) @ Matrix.Rotation(math.radians(sg * (2 + 17 * x)), 4, 'Y') @ Matrix.Translation(-piv)
             for o, v, q in zip(cas, vel, org): z = q[2] + v[2] * s - 5.5 * s * s; o.location = (q[0] + v[0] * s, q[1] + v[1] * s, max(z, .04)); o.rotation_euler = (math.radians(v[3] * s), math.radians(v[3] * .7 * s), 0)
             e = .6 + 1.3 * sale(s, 0, .7); pol.matrix_world = Matrix.Translation((.12, 1.0, 1.1)) @ Matrix.Scale(e, 4) @ Matrix.Translation((-.12, -1.2, -1.0))
-        p = j.matrix_world @ j.pose.bones['mano.L'].tail; de.location = p + Vector((.22, 0, 0) if s < .10 else (0, -.12, 0)); de.rotation_euler = (0, 0, math.radians(-90 if s < .10 else 0)); e = (.16 + .34 * sua(s, -.8, -.1)) * (1 + .12 * math.sin(s * 60)) if s < 0 else 1.5 * (1 - sua(s, .1, .6)); de.scale = (max(e, .001),) * 3
+        p = j.matrix_world @ j.pose.bones['mano.L'].tail; de.location = p + Vector((.22, 0, 0) if s < .10 else (0, -.12, 0)); de.rotation_euler = (0, 0, math.radians(-90 if s < .10 else 0)); e = (.16 + .34 * sua(s, -.8, -.1)) * (1 + .12 * math.sin(s * 60)) if s < 0 else 1.5 * (1 - sua(s, .1, .6)); de.scale = (max(e, .001),) * 3; de.hide_render = s < -.05
         if s < .10:                                          # de lado: se lee el golpe
             q = sua(s, -.87, 0); yaw = -90; cy = -.95 + .15 * q + 1.55 * k; camara(cam, (-6.3 + .7 * q, cy - .05, .78), (0, cy, 1.36 + .06 * q), 32, -4 * q)
         else:                                                # corte por detras: la roca se abre en dos

@@ -20,7 +20,7 @@ def subtitulo(im, t):
         if not a <= t < min(b, g[-1]['end'] + .45): continue
         s = 104; tx = [w['text'].upper().strip(',') for w in g]; f = ft(s)
         while f.getlength(' '.join(tx)) > W * .84: s -= 4; f = ft(s)
-        k = 1 + .16 * max(0, 1 - (t - a) / .12); f = ft(int(s * k)); x = W / 2 - f.getlength(' '.join(tx)) / 2; y = 1400; d = ImageDraw.Draw(im)
+        k = 1 + .16 * max(0, 1 - (t - a) / .12); f = ft(int(s * k)); x = W / 2 - f.getlength(' '.join(tx)) / 2; y = 560 if i == len(GR) - 1 else 1400; d = ImageDraw.Draw(im)
         for w, q in zip(g, tx): act = w['start'] - .03 <= t; d.text((x, y), q, font=f, anchor='lm', fill=FUERTE.get(w['text'], (255, 226, 92)) if act and (w['text'] in FUERTE or t < w['end'] + .06) else (255, 255, 255), stroke_width=int(s * .11), stroke_fill=(18, 12, 26)); x += f.getlength(q + ' ')
 
 

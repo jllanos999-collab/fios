@@ -1,6 +1,6 @@
 # 100 días de entrenamiento de Jonathan Joestar (video vertical en Blender)
 
-Estado: **personajes aprobados; escenarios y guion v3 en revisión**. Después: gancho y retención, animación, pulido.
+Estado: **personajes aprobados; escenarios y guion v3 aprobados; gancho animado en revisión**. Después: el resto de bloques y pulido.
 
 - `personaje.py`: modelo 3D (mono de tiburón), cel-shading con contorno, esqueleto y función `pose()`.
 - `cara.py`: expresiones dibujadas (`chill`, `decidido`, `dolor`, `susto`, `feliz`, `cansado`).
@@ -8,6 +8,7 @@ Estado: **personajes aprobados; escenarios y guion v3 en revisión**. Después: 
 - `jonathan_cabeza.py`: su rostro (`serio`, `sonrie`, `grito`, `calma`), orejas y peinado.
 - `arte.py`: mallas a partir de volúmenes, sombreado anime de tres tonos y tinta pintada.
 - `escenarios.py`: los diez escenarios con los personajes a escala. `decorado.py`: materiales, rocas, agua, cielos y utilería.
+- `animacion.py`: planos animados (15 dibujos por segundo). `montaje.py`: voz, subtítulos, impacto y sonido a 30 fps.
 - `hoja.py`: renders de validación. `lamina.py`: arma las hojas de personaje.
 
 ```
