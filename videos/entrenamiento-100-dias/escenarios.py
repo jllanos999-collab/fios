@@ -239,8 +239,8 @@ def monta(nombre, tex, vacio=False):
             else: pose = pose if pose.get('root') else J.apoya(rig, pose); P.pose(rig, **pose); P.pose(rig, **J.hombreras(rig, pose))
             J.set_face(cara_, tex)
         rig.location = (*xy, z); rig.rotation_euler = (0, 0, rad(giro_)); bpy.context.view_layer.update(); return rig
-    p, t, lente = SETS[nombre](act); cam.location = p; cam.rotation_euler = (Vector(t) - Vector(p)).to_track_quat('-Z', 'Y').to_euler(); cam.data.lens = lente; cam.data.sensor_fit = 'VERTICAL'; cam.data.sensor_height = 24; cam.data.clip_end = 300
-    tinte_personajes(rigs.values()); sc.render.film_transparent = False; return sc, cam
+    p, t, lente = (nombre if callable(nombre) else SETS[nombre])(act); cam.location = p; cam.rotation_euler = (Vector(t) - Vector(p)).to_track_quat('-Z', 'Y').to_euler(); cam.data.lens = lente; cam.data.sensor_fit = 'VERTICAL'; cam.data.sensor_height = 24; cam.data.clip_end = 300
+    tinte_personajes(rigs.values()); sc['rigs'] = {q: r.name for q, r in rigs.items()}; sc.render.film_transparent = False; return sc, cam
 
 
 if __name__ == '__main__':
