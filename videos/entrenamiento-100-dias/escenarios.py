@@ -227,7 +227,7 @@ def monta(nombre, tex, vacio=False):
     bpy.ops.wm.read_factory_settings(use_empty=True); sc, cam = hoja.setup((1080, 1920)); rigs = {}
 
     def act(q, xy, giro_, pose, cara_, z=0., cabeza=None):
-        f, r = (('protagonista', 'rig'), ('jonathan', 'rig_j'))[q == 'j']; ruta = os.path.join(P.HERE, 'entrega', f + '.blend')
+        f, r = (('protagonista', 'rig'), ('jonathan', 'rig_j'))[q in 'jz']; ruta = os.path.join(P.HERE, 'entrega', f + '.blend')
         with bpy.data.libraries.load(ruta) as (a, b): b.objects = [n for n in a.objects if n != 'cam']
         [bpy.context.collection.objects.link(o) for o in b.objects]; rig = next(o for o in b.objects if o.type == 'ARMATURE'); rigs[q] = rig
         for o in b.objects: o.hide_render = vacio or o is rig
@@ -237,7 +237,7 @@ def monta(nombre, tex, vacio=False):
         else:
             if isinstance(pose, str): J.coloca(rig, pose)
             else: pose = pose if pose.get('root') else J.apoya(rig, pose); P.pose(rig, **pose); P.pose(rig, **J.hombreras(rig, pose))
-            J.set_face(cara_, tex)
+            if q == 'j': J.set_face(cara_, tex)
         rig.location = (*xy, z); rig.rotation_euler = (0, 0, rad(giro_)); bpy.context.view_layer.update(); return rig
     p, t, lente = (nombre if callable(nombre) else SETS[nombre])(act); cam.location = p; cam.rotation_euler = (Vector(t) - Vector(p)).to_track_quat('-Z', 'Y').to_euler(); cam.data.lens = lente; cam.data.sensor_fit = 'VERTICAL'; cam.data.sensor_height = 24; cam.data.clip_end = 300
     tinte_personajes(rigs.values()); sc['rigs'] = {q: r.name for q, r in rigs.items()}; sc.render.film_transparent = False; return sc, cam

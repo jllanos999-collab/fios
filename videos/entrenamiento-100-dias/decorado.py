@@ -334,7 +334,7 @@ def espada(name, c, mats, L=.98, R=None):
 
 def copa(name, c, vidrio, vino, h=.19, k=1.):
     c = np.array(c, float); torno(name + '_pie', [(.036 * k, 0), (.034 * k, .004), (.005 * k, .010), (.0045 * k, h * .48)], vidrio, c, th=.002)
-    torno(name + '_vino', [(.004 * k, h * .50), (.026 * k, h * .57), (.036 * k, h * .70), (.0375 * k, h * .80)], vino, c, th=0); torno(name + '_caliz', [(.005 * k, h * .47), (.029 * k, h * .55), (.040 * k, h * .72), (.036 * k, h)], vidrio, c, th=.002)
+    torno(name + '_vino', [(.004 * k, h * .50), (.033 * k, h * .56), (.045 * k, h * .70), (.0445 * k, h * .82)], vino, c, th=0); torno(name + '_caliz', [(.005 * k, h * .47), (.029 * k, h * .55), (.040 * k, h * .72), (.036 * k, h)], vidrio, c, th=.002)
 
 
 def pesa(name, c, r, mats, kilos='50'):
