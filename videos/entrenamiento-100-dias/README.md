@@ -1,6 +1,6 @@
 # 100 días de entrenamiento de Jonathan Joestar (video vertical en Blender)
 
-Estado: **personajes, guion v3, escenarios, voz y gancho aprobados; video completo (2:16) en render final**.
+Estado: **personajes, guion v3, escenarios, voz y gancho aprobados; video completo (2:16) entregado**.
 
 - `personaje.py`: modelo 3D (mono de tiburón), cel-shading con contorno, esqueleto y función `pose()`.
 - `cara.py`: expresiones dibujadas (`chill`, `decidido`, `dolor`, `susto`, `feliz`, `cansado`).
