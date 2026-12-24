@@ -131,7 +131,7 @@ def shade(c, k=.52):
     return tuple(min(1, x * k * t) for x, t in zip(c, (.92, .88, 1.10)))
 
 
-def toon(name, base, layers=(), img=None, rim=True, hair=False, edge=.12, cast=True):
+def toon(name, base, layers=(), img=None, rim=True, hair=False, edge=.12, cast=True, gloss=(.115, .085, .095), brillo=.80):
     """layers: (atributo, color) -> pinta el color donde atributo > 0. Bordes siempre nitidos."""
     s = NT(name); geo = s.n('ShaderNodeNewGeometry')
     col, sh = base, shade(base)
@@ -150,8 +150,8 @@ def toon(name, base, layers=(), img=None, rim=True, hair=False, edge=.12, cast=T
         lit = s.val('MULTIPLY', lit, s.val('SUBTRACT', 1, rc.outputs[0]))
     out = s.mix(lit, sh, col)
     if hair:                                            # brillo en banda
-        g = s.step(dot.outputs['Value'], .80, .02)
-        out = s.mix(s.val('MULTIPLY', g, lit), out, (.115, .085, .095))
+        g = s.step(dot.outputs['Value'], brillo, .012)
+        out = s.mix(s.val('MULTIPLY', g, lit), out, gloss)
     if img:
         uv = s.n('ShaderNodeAttribute', attribute_name='cara'); t = s.n('ShaderNodeTexImage', extension='CLIP'); t.name = 'CARA'
         t.image = img; s.l(uv.outputs['Vector'], t.inputs[0])
@@ -335,17 +335,17 @@ def bones():
     return B
 
 
-def set_weights(ob, v, names, sharp=7., only=None):
+def set_weights(ob, v, names, sharp=7., esqueleto=None, esc=(1, 1, 1)):
     """Pesos por distancia a cada hueso; corte suave en las articulaciones."""
-    B = {b[0]: b for b in bones()}; D = []
+    B = {b[0]: b for b in (esqueleto or bones())}; D = []; u = v * np.array(esc)      # esc: lleva las medidas a las del protagonista
     for n in names:
         _, _, a, b = B[n]; d = np.maximum(cap(v, a, b, 0), .004)
         if n.endswith('.L'): d = d + np.clip(-v[:, 0], 0, None) * 4
         if n.endswith('.R'): d = d + np.clip(v[:, 0], 0, None) * 4
-        ax = np.abs(v[:, 0])
-        if n.startswith(('brazo', 'antebrazo')): d = d + np.clip(.150 - ax, 0, None) * 2.2 + np.clip(1.27 - v[:, 2] - np.clip(ax - .17, 0, None) * 1.6, 0, None) * .9 * (ax < .30)
-        if n.startswith(('muslo', 'pierna')): d = d + np.clip(v[:, 2] - .90, 0, None) * 1.5
-        if n in ('cadera', 'torso', 'pecho') and 'brazo.L' in names: d = d + np.clip(.80 - v[:, 2], 0, None) * 3 + np.clip(ax - .20, 0, None) * 3
+        ax = np.abs(u[:, 0])
+        if n.startswith(('brazo', 'antebrazo')): d = d + np.clip(.150 - ax, 0, None) * 2.2 + np.clip(1.27 - u[:, 2] - np.clip(ax - .17, 0, None) * 1.6, 0, None) * .9 * (ax < .30)
+        if n.startswith(('muslo', 'pierna')): d = d + np.clip(u[:, 2] - .90, 0, None) * 1.5
+        if n in ('cadera', 'torso', 'pecho') and 'brazo.L' in names: d = d + np.clip(.80 - u[:, 2], 0, None) * 3 + np.clip(ax - .20, 0, None) * 3
         D.append(d)
     w = 1 / np.array(D)**sharp
     w /= w.sum(0); w = np.clip(w - .02, 0, None); w /= w.sum(0)
@@ -373,11 +373,11 @@ CREASES = [
     ('b', [(.150, 1.020), (.115, 1.000), (.090, .995)], .0032)]
 
 
-def creases(body, v, W, names, add):
+def creases(body, v, W, names, add, lista=None, mat=None):
     from mathutils.bvhtree import BVHTree
     bvh = BVHTree.FromPolygons(v.tolist(), [tuple(p.vertices) for p in body.data.polygons]); V, F = [], []
     for si in (1, -1):
-        for vw, pts, w in CREASES:
+        for vw, pts, w in lista or CREASES:
             s = -1 if vw == 'f' else 1; c = cara.curve(pts, 10); hit = []
             for x, z in c:
                 h = bvh.ray_cast(Vector((x * si, s * .8, z)), Vector((0, -s, 0)))
@@ -393,7 +393,7 @@ def creases(body, v, W, names, add):
     for n, row in zip(names, W[:, idx]):
         g = ob.vertex_groups.new(name=n)
         for i in np.nonzero(row)[0]: g.add([int(i)], float(row[i]), 'REPLACE')
-    add(ob, solid('m_trazo', (.055, .065, .095)), 0)
+    add(ob, mat or solid('m_trazo', (.055, .065, .095)), 0)
 
 
 def build(expr='chill', buff=0., tex=None):
@@ -495,10 +495,10 @@ def build(expr='chill', buff=0., tex=None):
     return rig
 
 
-def set_face(expr, tex=None):
-    path = os.path.join(tex or os.path.join(HERE, 'out'), f'cara_{expr}.png')
-    if not os.path.exists(path): cara.face(expr, path)
-    bpy.data.materials['m_piel_cara'].node_tree.nodes['CARA'].image = bpy.data.images.load(path, check_existing=True)
+def set_face(expr, tex=None, mat='m_piel_cara', pre='cara', dibuja=None):
+    path = os.path.join(tex or os.path.join(HERE, 'out'), f'{pre}_{expr}.png')
+    if not os.path.exists(path): (dibuja or cara.face)(expr, path)
+    bpy.data.materials[mat].node_tree.nodes['CARA'].image = bpy.data.images.load(path, check_existing=True)
 
 
 # ---------- poses ----------
@@ -524,7 +524,7 @@ def pose(rig, dirs=None, rot=None, curl=(.25, .25), root=(0, 0, 0), root_rot=Non
             if b.name.startswith('pul'): 
                 if 'a.' in b.name: ax, dg = H.to_3x3() @ arm.cross(palm), 38 * c
                 else: ax, dg = H.to_3x3() @ (arm + ac * .6).cross(-ac + palm * .25), 88 * c
-            else: ax = H.to_3x3() @ arm.cross(palm); dg = (82 if 'a.' in b.name else 100) * c
+            else: ax = H.to_3x3() @ arm.cross(palm); dg = (84 if 'a.' in b.name else 128) * c
             q = Quaternion(ax.normalized(), math.radians(dg)) @ q
         m = Matrix.Translation(base.translation) @ q.to_matrix().to_4x4() @ Matrix.Translation(-base.translation) @ base
         M[b.name] = m; pb = rig.pose.bones[b.name]; pb.rotation_mode = 'QUATERNION'; pb.matrix_basis = base.inverted() @ m
