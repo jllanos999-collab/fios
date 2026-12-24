@@ -58,8 +58,11 @@ const DOLAR = /d[oó]lar|us\$|usd|verdes?\b/i;
 // "Quiero una pizza de Little Caesars" y la IA contesta solo "¿qué te llevamos hoy?": ya lo dijo, hay que anotarlo
 const PREGUNTA_QUE = /qu[ée] (te|le|les) (llevamos|traemos|mandamos|buscamos|enviamos)|qu[ée] (quieres|deseas|necesitas|vas a (querer|pedir))|en qu[ée] (te|le) (podemos |puedo )?ayud/i;
 const PIDE_ALGO = /(?<!\p{L})(quiero|dame|m[aá]nda(me|nos)|tr[aá]e(me|nos)|c[oó]mpra(me|nos)|b[uú]sca(me|nos)|necesito)\s+(un|una|uno|unos|unas|dos|tres|cuatro|cinco|medi[ao]|\d+)\s+\p{L}{3,}/iu;
+// …o sigue adelante ("para mandártelo necesito tu ubicación") sin haber anotado nada
+const SIGUE_PEDIDO = /para (mand|llev|ped|busc|tra)\p{L}+.{0,80}necesito|(?<!\p{L})(anotad[oa]|te (lo |la |los |las )?(mandamos|llevamos))|que te busco/iu;
+const NO_SE_PUEDE = /cerrad|no (lo |la |los |las )?(hay|tienen?|tenemos|encontr|aparece|llega|podemos)|otra opci[oó]n/i;
 export const yaLoDijo = (salida, texto) => salida?.action === 'reply' && ['build_order', 'greeting'].includes(salida.intent) && !salida.cart_ops?.length &&
-  PREGUNTA_QUE.test(salida.reply ?? '') && PIDE_ALGO.test(texto ?? '') && !/qu[ée] sucursal|de qu[ée] negocio/i.test(salida.reply);
+  (PREGUNTA_QUE.test(salida.reply ?? '') || (SIGUE_PEDIDO.test(salida.reply ?? '') && !NO_SE_PUEDE.test(salida.reply))) && PIDE_ALGO.test(texto ?? '') && !/qu[ée] sucursal|de qu[ée] negocio/i.test(salida.reply);
 
 export function verificarTurnoCliente(salida, schema, ctx) {
   const r = resultado();
@@ -113,6 +116,13 @@ export function verificarTurnoCliente(salida, schema, ctx) {
       f.money_mentions = [...(f.money_mentions ?? []), { kind: 'budget', evidence: cita }];
       r.motivos.push('precio_anotado_por_sistema');
     }
+  }
+
+  // "Pago con 500": con cuánto paga se anota aunque la IA lo haya olvidado
+  const paga = /(?<!\p{L})(?:pago|pagar[eé]?|voy a pagar)\s+con\s+((?:RD|US)?\$?\s?\d[\d,.]{1,6}(?!\d)(?:\s*(?:pesos|d[oó]lares|usd))?)/iu.exec(ctx.texto ?? '');
+  if (paga && !salida.order_fields?.money_mentions?.length && parsearMonto(paga[1])) {
+    (salida.order_fields ??= {}).money_mentions = [{ kind: 'tender', evidence: paga[1].trim() }];
+    r.motivos.push('pago_anotado_por_sistema');
   }
 
   for (const op of salida.cart_ops ?? []) {

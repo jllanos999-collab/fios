@@ -198,5 +198,20 @@ test('ya dijo lo que quiere: la IA no se lo vuelve a preguntar', async () => {
   assert.ok(yaLoDijo(s('¡Buenas! Chamaquito Express a la orden 🛵 ¿Qué te llevamos hoy?'), 'Quiero una pizza de tres y medio de Little Caesars'));
   assert.ok(!yaLoDijo(s('¿Qué te llevamos hoy?', { cart_ops: [{ op: 'add' }] }), 'Quiero una pizza'));
   assert.ok(!yaLoDijo(s('¿Qué te llevamos hoy?'), 'Hola, buenas'));
-  assert.ok(!yaLoDijo(s('Anotado. Mándame tu ubicación'), 'Quiero una pizza'));
+  // Dice que va a mandarlo, pero no anotó nada (respuestas reales de la evaluación)
+  for (const [reply, txt] of [
+    ['Para mandarte tus arepas y la malta necesito:\n1️⃣ Tu ubicación', 'Quiero dos reina pepiada y una malta de la Arepera'],
+    ['Dámelo en un segundo que te busco eso.', 'Buena, yo quiero una pisa de tre y medio de litel sisar'],
+    ['Claro que sí, te mandamos a buscar tu pizza. Para pedírtela necesito:', 'Quiero una pizza de tres y medio']]) assert.ok(yaLoDijo(s(reply), txt), reply);
+  assert.ok(!yaLoDijo(s('Está cerrado ahora. ¿Te busco otra opción?'), 'Comprame una pizza'));
+  assert.ok(!yaLoDijo(s('Ese producto no lo tienen. ¿Quieres otro?'), 'Quiero una pizza'));
+});
+
+test('"pago con 500" se anota aunque la IA lo olvide; "con tarjeta" no', () => {
+  const v = (texto) => verificarTurnoCliente({ ...base, action: 'reply', intent: 'build_order', reply: 'Listo', cart_ops: [] }, CLI, ctxCliente(texto));
+  const r = v('Ok mándamelo, pago con 500 en efectivo');
+  assert.deepEqual(r.montos.map((m) => [m.kind, m.minor, m.currency]), [['tender', 50000, 'DOP']]);
+  assert.deepEqual(v('pago con 20 dólares').montos.map((m) => [m.minor, m.currency]), [[2000, 'USD']]);
+  assert.equal(v('pago con 1,000.').montos[0].minor, 100000);
+  for (const t of ['pago con tarjeta', 'pago con transferencia', 'pago con 4111111111111111']) assert.equal(v(t).montos.length, 0, t);
 });
