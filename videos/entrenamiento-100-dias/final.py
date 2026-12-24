@@ -173,7 +173,7 @@ def fuerza(im, t):
     n = int(u); pts = [tuple(p) for p in P[:n + 1]]
     if n < len(P) - 1: pts.append(tuple(P[n] + (P[n + 1] - P[n]) * (u - n)))
     o = Image.new('RGBA', im.size); d = ImageDraw.Draw(o); [(d.line(pts, fill=c, width=w, joint='curve'), [d.ellipse([x - w / 2, y - w / 2, x + w / 2, y + w / 2], fill=c) for x, y in pts]) for c, w in (((255, 180, 40, 110), 62), ((255, 214, 64, 255), 30), ((255, 252, 220, 255), 12))]; x, y = pts[-1]; r = 44 + 8 * sen(t * 40); d.ellipse([x - r, y - r, x + r, y + r], fill=(255, 246, 190, 255), outline=(255, 170, 40, 255), width=9); im.paste(o.convert('RGB'), (0, 0), o.getchannel('A'))
-    for w, tx, i, dx in ((0, 'PIE', 0, -30), (1, 'CADERA', 2, -210), (2, 'MANO', 6, 30)):
+    for w, tx, i, dx in ((1, 'CADERA', 2, -210), (2, 'MANO', 6, 30)):
         if t > a[w] - .05 and not t > a[w] + 1.3: rotul(ImageDraw.Draw(im), tx, min(W - 170, max(170, P[i][0] + dx)), P[i][1] - 105, 70 * (.5 + .5 * reb(t, a[w] - .05)), (255, 226, 92))
 
 
