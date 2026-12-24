@@ -297,6 +297,18 @@ def copa_arbol(name, c, r, mat, seed=0):
     o, _ = malla(name, f, [-2.0 * r, -1.3 * r, -1.2 * r], [2.0 * r, 1.3 * r, 1.4 * r], r * .055, 1); o.location = c; o.data.materials.append(mat); P.outline(o, .02); return o
 
 
+def ondas_hamon(name, focos, col=(226, 255, 250), a=.85, z=0., achata=1.):
+    """Ondas de Hamon: aros translucidos que se cruzan, con el borde de fuera nitido. focos = [(x, y, [radios])]."""
+    V, F, U, n, c = [], [], [], 96, 0
+    for x, y, rs in focos:
+        for R in rs:
+            k = len(V); c += 1; ban = [(.70, 0), (.88, .16), (.955, .30), (.962, 1), (1., 1), (1.004, 0)]
+            for r, u in ban:
+                for q in np.arange(n) * 2 * math.pi / n: V.append((x + R * r * math.cos(q), y + R * r * math.sin(q) * achata, z + .0012 * c)); U.append(u * (.62 + .38 * math.sin(q * 2 + c * 1.7)))
+            F += [(k + i * n + j, k + (i + 1) * n + j, k + (i + 1) * n + (j + 1) % n, k + i * n + (j + 1) % n) for i in range(len(ban) - 1) for j in range(n)]
+    s = P.NT(name); ob = objeto(name, V, F, s.m, th=0, fuera=False); P.attr(ob, 'onda', U); t = s.n('ShaderNodeAttribute', attribute_name='onda'); transparente(s, lin(col), s.val('MULTIPLY', t.outputs['Fac'], a)); return ob
+
+
 # ---------- utileria ----------
 def pega(ob, rig, hueso, mundo=False):
     """Une un objeto modelado en pose de reposo a un hueso."""

@@ -34,8 +34,8 @@ Vertical 9:16, ~2 min, narrador serio tipo documental. Va **por semanas**: cada 
 ## Semanas 6 y 7 · Control del agua y equilibrio · `rio`
 | Narrador | Imagen |
 |---|---|
-| Semana seis: postura, meditación y movimientos lentos dentro de un río, para calmar su energía. | Jonathan fluye sobre la piedra; salen ondas doradas. |
-| Quince centímetros de corriente rápida bastan para tumbarte. | En un pie, brazos abiertos… la corriente se lo lleva. Queda una chancla flotando. |
+| Semana seis: postura, meditación y movimientos lentos en un río. Con el Hamon, Jonathan camina sobre el agua. | Cada paso suelta ondas claras que se cruzan, como las de Zeppeli. |
+| Tú das un paso y te hundes. Y quince centímetros de corriente rápida bastan para tumbarte. | Da el paso con toda la fe… agua hasta el pecho. La corriente se lo lleva. Queda una chancla flotando. |
 | Versión humana: lo mismo, pero en la orilla. Lento, un pie, respirando. | Agua quieta en los tobillos. Tiembla… y lo logra. Primera sonrisa. |
 
 ## Semanas 8 y 9 · Canalizar la Onda · `castillo`
