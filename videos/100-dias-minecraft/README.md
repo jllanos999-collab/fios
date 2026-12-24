@@ -11,3 +11,9 @@ Reusa el motor y al protagonista de `../entrenamiento-100-dias` (necesita su `en
 ```
 python escenarios.py out bosque cama --res 960      # sin nombres: todos
 ```
+
+## Gancho (10 s)
+
+- `voz.py`: narración y efectos (ElevenLabs). `python voz.py entrega/voz` y `python voz.py entrega/sfx --sfx`.
+- `gancho.py`: los cinco planos animados a 30 dibujos por segundo. `python gancho.py CARPETA g1 --sigue` (g1 a g5).
+- `montaje.py`: subtítulos, rótulos, golpes de cámara y mezcla. `python montaje.py CARPETA entrega/gancho.mp4`.

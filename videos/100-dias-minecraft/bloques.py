@@ -128,7 +128,7 @@ MATERIAL = dict(diamante=((92, 234, 226), (186, 252, 248)), madera=((176, 132, 7
 
 
 def item(A, name, dib, mat='diamante', esc=.075, padre=None, c=(0, 0, 0), roto=False):
-    h, l = MATERIAL[mat]; col = dict(H=h, h=l, P=(112, 76, 44), G=(60, 118, 128), A=(64, 132, 226)); H = len(dib)
+    h, l = MATERIAL[mat]; col = dict(H=h, h=l, P=(112, 76, 44), G={'madera': (112, 78, 46), 'hierro': (120, 120, 130)}.get(mat, (60, 118, 128)), A=(64, 132, 226)); H = len(dib)
     C = {(x, 0, H - 1 - y): col[q] for y, f in enumerate(dib) for x, q in enumerate(f) if q != '.'}
     if roto: C = {k: v for k, v in C.items() if not (k[2] > H - 4 and k[0] > 6)}
     o = vacio(name, c, padre); cuelga(voxeles(A, name, C, esc, (-esc, -esc / 2, -esc), .008), o); return o
@@ -168,7 +168,7 @@ def en_puno(A, E, dib, mat='diamante', q='d', giro_=(0, 0, 0), esc=.075, **k):
 # ---------- fauna ----------
 def dragona(A, c, giro_=0, esc=.16, aleteo=22, boca=18, cuello=0):
     """Mira a -y. Cuerpo oscuro, ojos morados, alas de membrana."""
-    n1, n2, n3 = (34, 30, 44), (46, 40, 60), (112, 106, 128); r = vacio('dragona', c); r.rotation_euler = (0, 0, rad(giro_)); f = lambda i, j, k: n2 if (i * 5 + j * 3 + k * 7) % 5 == 0 else n1
+    n1, n2, n3 = (52, 46, 68), (68, 60, 90), (136, 128, 156); r = vacio('dragona', c); r.rotation_euler = (0, 0, rad(giro_)); f = lambda i, j, k: n2 if (i * 5 + j * 3 + k * 7) % 5 == 0 else n1
     def pieza(n, C, p, rot=(0, 0, 0), padre=r, luz_=None): e = vacio('dr_' + n, tuple(np.array(p) * esc), padre); e.rotation_euler = [rad(a) for a in rot]; cuelga(voxeles(A, 'dr_' + n, C, esc, (0, 0, 0), .02), e); luz_ and cuelga(voxeles(A, 'dr_l' + n, luz_, esc, (0, -.02, 0), 0, True), e); return e
     pieza('cuerpo', {**bloque({}, (-4, 0, -4), (4, 16, 4), f), **{(i, j, 4): n3 for i in (-1, 0) for j in (1, 2, 6, 7, 11, 12)}}, (0, 0, 0))
     for i in range(5): t = i / 4; pieza(f'cuello{i}', {**bloque({}, (-2, -3, -2), (2, 0, 2), f), (-1, -2, 2): n3, (0, -2, 2): n3}, (0, -3 * i, 1.2 * math.sin(t * 2.2) * 3 + cuello * t * t), (0, 0, 0))
