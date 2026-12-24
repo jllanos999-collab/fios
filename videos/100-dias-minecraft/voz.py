@@ -11,7 +11,17 @@ LINEAS = {
     'e1': 'Semana nueve: otra dimensión. Steve tarda nueve segundos en sacar cada bloque de obsidiana.', 'e2': 'El humano le da un martillazo... ¡y la rompe a la primera!', 'e3': 'Porque es vidrio de volcán. Y la hizo pedacitos.', 'e4': 'Adentro, Steve pasea entre lava.', 'e5': 'El humano dura once segundos.',
     'f1': 'Semana doce: el Fin. Regla uno: no mires a los altos a los ojos.', 'f2': 'Los miró.',
     'g1': 'Día cien. La dragona.', 'g2': 'Steve brinca, rompe los cristales, y pega como en película.', 'g3': 'El humano hace lo que mejor le sale.', 'g4': 'Rendirse.', 'g5': 'Dato: en esta dimensión, las camas explotan.', 'g6': 'La mató... dormido.', 'g7': 'Cien días de Minecraft son treinta y tres horas. Él necesitó cien de verdad.', 'g8': 'Y la choza... ya no está.'}
-SFX = dict(musica=('Energetic playful chiptune adventure loop with punchy orchestral drums, plucky square-wave melody, driving bass, heroic and funny, instrumental, 128 bpm, seamless loop', 15, .35), rugido=('Gigantic dragon roar, deep and terrifying, close up, long tail echo', 3, .5), caida=('Huge heavy iron structure slams onto metal platform, single massive clang impact, short', 1.2, .5),
+SFX = dict(calma=('Playful calm sandbox building game background music, soft plucky marimba and warm electric piano, light shaker groove, 100 bpm, cheerful and curious, seamless loop, instrumental, no vocals', 20, .5),
+           batalla=('Epic comedic boss battle music, fast 8-bit chiptune lead with orchestral drums and brass stabs, 150 bpm, seamless loop, instrumental, no vocals', 15, .5),
+           explosion=('Huge deep cartoon explosion, massive low boom with debris falling, no music', 3, .5),
+           mecha=('Fuse hissing rising in intensity right before an explosion, close, no explosion', 1.5, .5),
+           portal=('Magic portal opening whoosh, deep swirling warbling ethereal drone', 3, .5),
+           cerdo=('Single short cute cartoon pig oink', 1, .5),
+           vidrio=('Thick volcanic glass block shattering into many pieces after a heavy sledgehammer hit', 1.5, .5),
+           fuego=('Roaring flames burning close, crackling fire', 2.5, .5),
+           ronquido=('Funny cartoon man snoring peacefully, one inhale snore and one whistling exhale', 2.8, .5),
+           crujido=('Comedic wooden tool snapping and splintering, single crack', 1.2, .5),
+           musica=('Energetic playful chiptune adventure loop with punchy orchestral drums, plucky square-wave melody, driving bass, heroic and funny, instrumental, 128 bpm, seamless loop', 15, .35), rugido=('Gigantic dragon roar, deep and terrifying, close up, long tail echo', 3, .5), caida=('Huge heavy iron structure slams onto metal platform, single massive clang impact, short', 1.2, .5),
            aleteo=('Giant dragon wings flapping, two heavy slow whooshes of air', 2, .5), resbala=('Cartoon rubber sandals squeaking and slipping on ground, fast scrabble, then slip', 1.5, .5), oro=('Person straining and grunting with effort pushing something very heavy, comedic', 1.8, .5))
 
 

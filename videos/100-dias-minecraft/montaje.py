@@ -92,17 +92,25 @@ def comprime(x, umbral=.16, razon=3., at=.005, rel=.09):
     g = np.where(s > umbral, (s / umbral)**(1 / razon - 1), 1.); return x * np.interp(np.arange(len(x)), np.arange(len(g)) * m + m / 2, g)
 
 
-def sonido():
-    N = int(FIN * SR); v = np.zeros(N); s = np.zeros((N, 2)); g = np.random.default_rng(1); T = lambda d: np.arange(int(d * SR)) / SR; norm = lambda x: x / (np.abs(x).max() + 1e-9)
+T = lambda d: np.arange(int(d * SR)) / SR; norm = lambda x: x / (np.abs(x).max() + 1e-9)
+bom = lambda d, f0: np.sin(2 * np.pi * np.cumsum(f0 * np.exp(-T(d) * 5) + 34) / SR) * np.exp(-T(d) * 4.5); tono = lambda d, f, k: np.sin(2 * np.pi * f * T(d)) * np.exp(-T(d) * k); cuad = lambda d, f, k: filtro(np.sign(np.sin(2 * np.pi * f * T(d))), 0, 5000) * np.exp(-T(d) * k)
+def agudo(x, r): return np.interp(np.arange(0, len(x), r), np.arange(len(x)), x)                              # cambia el tono
+
+
+def voces(N, V):
+    v = np.zeros(N)
+    for k, a in V.items(): x = lee(f'{ENT}/voz/{k}.mp3'); x = x / np.sqrt((x[np.abs(x) > .01]**2).mean()) * .14; i = int(a * SR); b = min(N, i + len(x)); v[i:b] += x[:b - i]
+    v = filtro(v, 75); v = v + .22 * filtro(v, 2600, 7500); return comprime(v)                               # quita retumbe, da claridad, empareja
+
+
+def efectos(N, g):
+    """Efectos del gancho en una pista estereo de N muestras; devuelve la pista y la funcion que coloca sonidos en ella."""
+    s = np.zeros((N, 2))
     def pon(t0, x, k, pan=0.):
         a = int(t0 * SR); x = x[max(0, -a):]; a = max(0, a); b = min(N, a + len(x))
         if b > a: s[a:b, 0] += k * x[:b - a] * np.cos((pan + 1) * np.pi / 4) * 1.414; s[a:b, 1] += k * x[:b - a] * np.sin((pan + 1) * np.pi / 4) * 1.414
-    for k, a in VOZ.items(): x = lee(f'{ENT}/voz/{k}.mp3'); x = x / np.sqrt((x[np.abs(x) > .01]**2).mean()) * .14; i = int(a * SR); b = min(N, i + len(x)); v[i:b] += x[:b - i]
-    v = filtro(v, 75); v = v + .22 * filtro(v, 2600, 7500); v = comprime(v)                                   # quita retumbe, da claridad, empareja
-    S = {k: norm(lee(f'{ENT}/sfx/{k}.mp3')) for k in ('musica', 'rugido', 'caida', 'aleteo', 'resbala', 'oro')}
-    bom = lambda d, f0: np.sin(2 * np.pi * np.cumsum(f0 * np.exp(-T(d) * 5) + 34) / SR) * np.exp(-T(d) * 4.5); tono = lambda d, f, k: np.sin(2 * np.pi * f * T(d)) * np.exp(-T(d) * k); cuad = lambda d, f, k: filtro(np.sign(np.sin(2 * np.pi * f * T(d))), 0, 5000) * np.exp(-T(d) * k)
+    S = {k: norm(lee(f'{ENT}/sfx/{k}.mp3')) for k in ('rugido', 'caida', 'aleteo', 'resbala', 'oro')}
     def soplo(d, lo, hi, p=1.): x = T(d); return norm(filtro(g.normal(size=len(x)), lo, hi)) * np.sin(np.pi * x / d)**p
-    def agudo(x, r): return np.interp(np.arange(0, len(x), r), np.arange(len(x)), x)                          # cambia el tono
     for i, q in enumerate(CAEN): pon(q - .02, agudo(S['caida'], .92 + .07 * i), .30 + .03 * i, (-.5, 0, .5, -.3, .3, 0)[i]); pon(q, bom(.4, 95), .30); pon(q, cuad(.16, 330 * 1.122**(2 * i), 16), .07)
     x = T(.52); pon(1.98, np.sin(2 * np.pi * np.cumsum(1500 - 2300 * x) / SR) * np.minimum(1, (.52 - x) * 12) * np.minimum(1, x * 30), .10); x = T(.11); pon(BOLSA, np.sin(2 * np.pi * (260 * x + 3600 * x * x)) * np.exp(-x * 26), .42); [pon(BOLSA + .07 + .07 * i, cuad(.22, f, 13), .07) for i, f in enumerate((784, 1047, 1568))]
     for a, _ in list(PLANOS.values())[1:]: pon(a - .13, soplo(.24, 500, 6000), .12)
@@ -113,7 +121,11 @@ def sonido():
     pon(RUGE - .05, S['rugido'], .62); pon(RUGE, bom(1.5, 120), .55); pon(ROMPE, soplo(.05, 900, 7000, .3), .40); pon(ROMPE + .01, cuad(.07, 190, 40), .28); pon(ROMPE + .55, tono(.12, 420, 26), .22)
     for q in np.arange(9.17, 9.95, .112): pon(q, soplo(.045, 200, 1800, .5), .16, -.4 - .6 * (q - 9.17))                             # Steve se va de puntitas
     x = T(.42); pon(SUSTO, np.sign(np.sin(2 * np.pi * np.cumsum(500 + 900 * np.sin(x * 27)) / SR)) * norm(filtro(g.normal(size=len(x)), 400, 5000)) * (1 - x / .42), .13); pon(SUSTO, bom(.8, 100), .42); pon(SUSTO + .10, S['rugido'][:int(.55 * SR)] * np.linspace(.3, 1, int(.55 * SR)), .13)
-    m = S['musica'][:N]; m = np.pad(m, (0, N - len(m))); t = np.arange(N) / SR; e = np.minimum(1, t / .03 + .3); e = np.where((t > RUGE - .08) & (t < RUGE + .95), .22, e); e = np.where((t > ROMPE), 0, e); e = np.convolve(e, np.ones(1200) / 1200, 'same'); duck = np.convolve(np.abs(v), np.ones(5000) / 5000, 'same'); duck = np.clip(duck / .05, 0, 1)
+    return s, pon
+
+
+def sonido():
+    N = int(FIN * SR); v = voces(N, VOZ); s, _ = efectos(N, np.random.default_rng(1)); m = norm(lee(f'{ENT}/sfx/musica.mp3'))[:N]; m = np.pad(m, (0, N - len(m))); t = np.arange(N) / SR; e = np.minimum(1, t / .03 + .3); e = np.where((t > RUGE - .08) & (t < RUGE + .95), .22, e); e = np.where((t > ROMPE), 0, e); e = np.convolve(e, np.ones(1200) / 1200, 'same'); duck = np.convolve(np.abs(v), np.ones(5000) / 5000, 'same'); duck = np.clip(duck / .05, 0, 1)
     m = m / np.sqrt((m**2).mean()) * .055 * e * (1 - .58 * duck); d = int(.011 * SR); mus = np.stack([m, .75 * m + .25 * np.roll(m, d)], 1)
     y = v[:, None] * 1.0 + s * .52 * (1 - .50 * duck[:, None]) + mus; y = np.tanh(y * 1.35) / 1.35; y[-700:] *= np.linspace(1, 0, 700)[:, None]; y *= .9 / np.abs(y).max(); y.astype(np.float32).tofile(f'{G}/mezcla.f32')
     f = lambda q: np.sqrt((q[np.abs(v) > .01]**2).mean()); print('voz sobre lo demas:', round(20 * np.log10(f(v) / f((s * .52 * (1 - .50 * duck[:, None]) + mus).mean(1))), 1), 'dB')
