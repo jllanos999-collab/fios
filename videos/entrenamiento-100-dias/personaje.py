@@ -131,7 +131,7 @@ def shade(c, k=.52):
     return tuple(min(1, x * k * t) for x, t in zip(c, (.92, .88, 1.10)))
 
 
-def toon(name, base, layers=(), img=None, rim=True, hair=False, edge=.12, cast=True, gloss=(.115, .085, .095), brillo=.80):
+def toon(name, base, layers=(), img=None, rim=True, hair=False, edge=.12, cast=True, gloss=(.115, .085, .095), brillo=.80, luz=None):
     """layers: (atributo, color) -> pinta el color donde atributo > 0. Bordes siempre nitidos."""
     s = NT(name); geo = s.n('ShaderNodeNewGeometry')
     col, sh = base, shade(base)
@@ -148,6 +148,8 @@ def toon(name, base, layers=(), img=None, rim=True, hair=False, edge=.12, cast=T
         o2 = s.n('ShaderNodeVectorMath', operation='ADD'); s.l(off.outputs[0], o2.inputs[0]); o2.inputs[1].default_value = LIGHT * .035
         s.l(o2.outputs[0], rc.inputs['Position']); rc.inputs['Direction'].default_value = LIGHT; rc.inputs['Length'].default_value = 1.2
         lit = s.val('MULTIPLY', lit, s.val('SUBTRACT', 1, rc.outputs[0]))
+    if luz:                                             # zona siempre iluminada (cara limpia, estilo anime)
+        lz = s.n('ShaderNodeAttribute', attribute_name=luz); lit = s.val('MAXIMUM', lit, s.step(lz.outputs['Fac'], 0, .0010))
     out = s.mix(lit, sh, col)
     if hair:                                            # brillo en banda
         g = s.step(dot.outputs['Value'], brillo, .012)

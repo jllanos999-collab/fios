@@ -1,40 +1,76 @@
-# Guion v1 · «100 días entrenando como Jonathan Joestar»
+# Guion v2 · «100 días entrenando como Jonathan Joestar»
 
-Vertical 9:16, ~80 s, narrador en tercera persona, una frase por toma.
+Vertical 9:16, ~95 s, narrador serio tipo documental. Va **por semanas**: cada bloque es un entrenamiento de Jonathan con tres golpes:
+**él lo hace → qué te pasa si lo copias → cómo se hace siendo humano.**
 
-| # | Narrador | Imagen |
-|---|---|---|
-| 1 | Este tipo va a entrenar como Jonathan Joestar cien días. | Mono de tiburón junto a Jonathan; le llega al pecho. |
-| 2 | El día dos casi pierde un riñón. | Corte seco: en el piso, cara de dolor. |
-| 3 | Jonathan dominó el Hamon en una semana. | Jonathan golpea, onda dorada. |
-| 4 | Él pensó: ¿qué tan difícil puede ser? | Media sonrisa, chanclas al frente. |
-| 5 | Día uno. Respira rápido y fuerte, como un maestro. | Inhala; el mono se infla. |
-| 6 | Pero así bota demasiado CO2, y al cerebro le llega menos sangre. | Rayos X estilizados: vasos que se cierran. |
-| 7 | Luces fuera. | Cae tieso hacia la cámara. |
-| 8 | Día dos. Mil flexiones, sin haber hecho ni diez. | Contador que vuela, brazos temblando. |
-| 9 | El músculo se rompe, cae a la sangre y tapa los riñones. | Fibra que se deshace; riñón en rojo. |
-| 10 | Se llama rabdomiólisis. Y si orinas color Coca-Cola, es hospital. | Vaso oscuro; cara de susto. |
-| 11 | Jonathan lo mira. «Otra vez… pero como humano». | Jonathan le tiende la mano. |
-| 12 | Día diez. Tres días de pesas por semana. Y descanso. | Sentadilla; luego duerme con el mono. |
-| 13 | Treinta respiraciones al día contra resistencia. Ese es el Hamon real. | Aparato en la boca, brillo dorado leve. |
-| 14 | Día cuarenta. Corre lento, tan lento que lo pasa una señora. | Señora con bolsas lo rebasa. |
-| 15 | Pero ya no se ahoga. | Sonríe y sigue. |
-| 16 | Día setenta. El mono empieza a quedarle chico. | Se rompe una costura del brazo. |
-| 17 | Día cien. Unos dos kilos y medio de músculo. Casi la mitad más de fuerza. | Mismo encuadre que la toma 1, ya más ancho. |
-| 18 | No rompe piedras. No mata vampiros. | Golpea una roca; se queja de la mano. |
-| 19 | Pero Jonathan nació siendo una bestia. Él empezó en chanclas. | Los dos frente a frente; Jonathan asiente. |
-| 20 | Respira hondo… y la chancla suelta una chispa. | Chispa dorada. Los dos la miran. |
-| 21 | «Eso ya estaba así». | Negro. |
+## Gancho (0-6 s)
+| Narrador | Imagen |
+|---|---|
+| Jonathan Joestar entrenó atado a pesas bajo el agua, hasta partir una roca. | Jonathan hundido con cadenas; corte: la roca estalla. |
+| Este tipo va a intentarlo cien días. | Mono de tiburón, chanclas. Mira la roca. |
+| Y la primera semana casi se muere. | Burbujas. Negro. |
+
+## Semana 1 · Respiración Hamon
+| Narrador | Imagen |
+|---|---|
+| Semana uno: respirar. Jonathan saca energía del aire. | Jonathan inhala, onda dorada. |
+| Él respira rápido y fuerte… y se apaga. Sin CO2, al cerebro le llega menos sangre. | El mono se infla. Cae tieso. |
+| Versión humana: treinta respiraciones al día contra resistencia. Cinco minutos. | Aparato en la boca, sentado en la cocina. |
+
+## Semanas 2 y 3 · Atado a pesas bajo el agua
+| Narrador | Imagen |
+|---|---|
+| Semana dos: el fondo del lago, con pesas amarradas. | Jonathan de pie en el fondo, tranquilo. |
+| Tú te desmayas sin aviso. Y con pesas, no flotas. | Él baja, ojos en blanco, pesas al fondo. |
+| Versión humana: pesas en tierra, y piscina con alguien mirando. | Camina en agua a la cintura; una señora lo vigila. |
+
+## Semanas 4 a 6 · Combate con Zeppeli
+| Narrador | Imagen |
+|---|---|
+| Semana cuatro: pelear contra su maestro todos los días. | Jonathan esquiva golpes (silueta con sombrero de copa). |
+| Si te matas entrenando de golpe, el músculo se rompe, pasa a la sangre y daña los riñones. | Rayos X: fibra que se deshace, riñón en rojo. |
+| Versión humana: técnica, guantes, y días de descanso. | Pega al saco; luego ronca con el mono puesto. |
+
+## Semanas 7 a 9 · La copa de vino
+| Narrador | Imagen |
+|---|---|
+| Semana siete: pelear sin derramar una gota de vino. | Jonathan golpea, copa intacta. |
+| Él derrama hasta la botella. | Mono de tiburón teñido de rojo. |
+| Versión humana: equilibrio en un pie, con un vaso de agua. | Tiembla… y lo logra. Primera sonrisa. |
+
+## Semanas 10 a 13 · Levantar la roca
+| Narrador | Imagen |
+|---|---|
+| Semana diez: cargar una roca gigante. | Jonathan la alza. |
+| La espalda dice que no. | Crac. Cara de dolor. |
+| Versión humana: peso muerto, sumando poquito cada semana. | Barra que crece; el mono se revienta en los brazos. |
+
+## Semana 14 · Partir la roca
+| Narrador | Imagen |
+|---|---|
+| Semana catorce. Día cien. Partir la roca. | Mismo encuadre del gancho, él más ancho. |
+| Un puño no parte una roca. Se parte el puño. | Cámara lenta hacia la piedra… |
+| Por eso trajo un martillo. | Mazo. La roca se abre en dos. |
+| Más fuerte, con más aire, y vivo. Eso Jonathan no lo hizo mejor. | Jonathan aplaude, orgulloso. |
+| Mañana empieza el día ciento uno. | Jonathan le señala una roca del tamaño de una casa. |
 
 ## Retención
-- **0-4 s:** promesa y consecuencia antes de explicar nada (1 y 2).
-- **Pregunta abierta:** ¿qué le pasó el día dos? Se resuelve en la 10.
-- **Contador «DÍA N»** siempre visible: marca avance y empuja al día cien.
-- **Giro** en la 11, a mitad del video. **Bucle:** la 17 repite el encuadre de la 1.
+- La roca aparece en el segundo 2 y no se resuelve hasta el final: esa es la pregunta abierta.
+- Rótulo «SEMANA N» y barra de 14 semanas siempre visibles.
+- El mono se ajusta y se rompe un poco más en cada bloque.
+- Último plano igual al primero: el video hace bucle.
 
-## Datos y su solidez
-- Jonathan domina el Hamon tras cerca de una semana: [JoJo Wiki](https://jojowiki.com/Jonathan/History). «Mil flexiones» es exageración nuestra, no del manga.
-- +2,5 ± 0,8 kg de masa magra y +40-50 % en press y prensa en 12 semanas: [estudio](https://pubmed.ncbi.nlm.nih.gov/17111010/) con solo 8 novatos que entrenaban **5** días por semana. Con 3 días el resultado puede variar.
-- Rabdomiólisis y riñón: [revisión](https://pmc.ncbi.nlm.nih.gov/articles/PMC5117086), [AAFP](https://www.aafp.org/pubs/afp/issues/2002/0301/p907.html).
-- Entrenar los músculos de la respiración mejora su fuerza: [metaanálisis](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC9855123/). La dosis de 30 al día **falta confirmarla**.
-- Hiperventilar baja el CO2 y el flujo de sangre al cerebro: fisiología básica, **falta añadir fuente**.
+## De dónde sale cada cosa
+**Entrenamientos**
+- Confirmado en la wiki: [cerca de una semana con Zeppeli](https://jojowiki.com/Episode_4), [combates de práctica](https://jojowiki.com/Chapter_20), [respiración constante](https://jojowiki.com/Chapter_24) y [la copa de vino](https://jojowiki.com/Chapter_23) (es una prueba final, no un ejercicio).
+- La roca levantada: el director contó que [la agregó al anime](https://jojowiki.com/Episode_4).
+- **Pesas bajo el agua y partir la roca: indicadas por el autor del video.** La wiki no describe qué se ve en el montaje del episodio 4 (10:45-12:55). Revisar ahí antes de animar.
+- El orden y las semanas son adaptación nuestra: él lo hizo todo en una.
+
+**Ciencia**
+- 30 respiraciones al día contra resistencia, 6 semanas: [bajó unos 9 mmHg la presión sistólica](https://pubmed.ncbi.nlm.nih.gov/34184544/) en adultos de 50 a 79 años.
+- Hiperventilar baja el CO2 y estrecha los vasos del cerebro: [hipocapnia](https://en.wikipedia.org/wiki/Hypocapnia). Desmayo bajo el agua: [StatPearls](https://www.ncbi.nlm.nih.gov/books/NBK554620/).
+- Músculo roto y riñón: [revisión](https://pmc.ncbi.nlm.nih.gov/articles/PMC5117086).
+- El guion ya no promete kilos ni porcentajes de fuerza.
+
+**Seguridad:** rótulo en la semana 2: «Nunca aguantes la respiración solo en el agua».
