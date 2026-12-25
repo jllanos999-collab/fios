@@ -90,13 +90,6 @@ def nether(suelo_=True):
 def el_fin(): C = X._fin(); A = Atlas(); voxeles(A, 'mundo', C); halo('aura', (.2, 24, 9), 13, (150, 84, 214), .55); return A
 
 
-# De espaldas la cola se ve de canto y se lee mal: en estos planos va de lado y coleando (grados; + = a la derecha de la imagen).
-COLA = {'d_64': 58, 'd_capa': -58, 'c_mansion': 80, 'f_fin': 58, 'g_choza': 58}
-def colea(p, t, g):
-    for b, sube, gira_ in (('cola1', 16, g + 9 * sen(t * 6)), ('cola2', 0, .45 * g + 12 * sen(t * 6 - .9))):
-        R = p.data.bones[b].matrix_local.to_3x3(); q = Matrix.Rotation(rad(gira_), 3, 'Z') @ Matrix.Rotation(rad(sube), 3, 'X'); pb = p.pose.bones[b]; pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = (R.inverted() @ q @ R).to_quaternion()
-
-
 def corre(ARMA, PLANOS, argv):
     """python archivo.py SALIDA plano [--res --de --a --paso --muestras --sigue]"""
     out, n = argv[1:3]; a = argv[3:]; op = lambda k, d: int(a[a.index(k) + 1]) if k in a else d; H = op('--res', 1920); caras = os.path.join(out, 'caras'); os.makedirs(caras, exist_ok=True)

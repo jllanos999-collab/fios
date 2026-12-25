@@ -133,6 +133,13 @@ def g5(sc, cam, r, d, tex):
     return f
 
 
+# De espaldas la cola se ve de canto y se lee mal: en estos planos va de lado y coleando (grados; + = a la derecha de la imagen).
+COLA = {'g4': 58, 'd_64': 58, 'd_capa': -58, 'c_mansion': 80, 'f_fin': 58, 'g_choza': 58}
+def colea(p, t, g):
+    for b, sube, gira_ in (('cola1', 16, g + 9 * sen(t * 6)), ('cola2', 0, .45 * g + 12 * sen(t * 6 - .9))):
+        R = p.data.bones[b].matrix_local.to_3x3(); q = Matrix.Rotation(rad(gira_), 3, 'Z') @ Matrix.Rotation(rad(sube), 3, 'X'); pb = p.pose.bones[b]; pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = (R.inverted() @ q @ R).to_quaternion()
+
+
 ARMA = dict(g1=(s1, g1), g2=(s2, g2), g3=(s3, g3), g4=(s4, g4), g5=(s5, g5))
 
 if __name__ == '__main__':
@@ -140,9 +147,9 @@ if __name__ == '__main__':
     u0, u1 = PLANOS[n]; total = round((u1 - u0) * FPS); de, ha, paso_ = op('--de', 0), min(op('--a', total), total), op('--paso', 1); t = time.time()
     sc, cam = E.monta(ARMA[n][0], caras); sc.render.resolution_x, sc.render.resolution_y = H * 9 // 16, H; sc.cycles.samples = op('--muestras', 8); sc.render.threads_mode = 'FIXED'; sc.render.threads = op('--hilos', 1)
     for o in bpy.data.objects: [setattr(m, 'show_viewport', False) for m in o.modifiers]
-    f = ARMA[n][1](sc, cam, {q: bpy.data.objects[x] for q, x in sc['rigs'].items()}, u1 - u0, caras); t1 = time.time()
+    rigs = {q: bpy.data.objects[x] for q, x in sc['rigs'].items()}; f = ARMA[n][1](sc, cam, rigs, u1 - u0, caras); t1 = time.time()
     for i in range(ha):
-        ruta = os.path.abspath(f'{out}/{n}_{i:03d}.png'); f(i / FPS)          # se recorre todo: hay estados que dependen del dibujo anterior
+        ruta = os.path.abspath(f'{out}/{n}_{i:03d}.png'); f(i / FPS); n in COLA and colea(rigs['p'], i / FPS, COLA[n])          # se recorre todo: hay estados que dependen del dibujo anterior
         if i < de or (i - de) % paso_ or (os.path.exists(ruta) and '--sigue' in a): continue
         sc.render.filepath = ruta + '.tmp.png'; bpy.ops.render.render(write_still=True); os.replace(ruta + '.tmp.png', ruta)
     print(n, ha - de, 'dibujos; arma', round(t1 - t, 1), 's; total', round(time.time() - t, 1), 's', flush=True)
