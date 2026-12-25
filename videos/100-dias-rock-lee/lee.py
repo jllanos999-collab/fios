@@ -7,6 +7,7 @@ from mathutils import Vector, Matrix, Quaternion
 from PIL import Image, ImageDraw, ImageFont
 AQUI = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(AQUI, '..', 'entrenamiento-100-dias'))
 import personaje as P, cara, hoja as H
+from arte import malla                                   # triangulos parejos: sin puntos negros al doblar
 from personaje import smin, ell, cap, box, SH, EL, WR, HP, KN, AN, FT, ARM
 
 ESC = .92                                               # a escala del protagonista: 1.61 m
@@ -156,7 +157,7 @@ def sdf_cabeza(p0):
     d = smin(d, ell(p, (.022, -.040, 1.522), (.040, .046, .036)), .035)
     d = smin(d, ell(p, (0, -.058, 1.489), (.021, .030, .022)), .045)
     d = smin(d, cap(p, (0, -.098, 1.556), (0, -.1035, 1.545), .004, .0062), .014)
-    return smin(d, cap(p, (0, .018, 1.53), (0, .016, 1.42), .043, .043), .03)
+    return smin(d, cap(p, (0, .018, 1.53), (0, .016, 1.49), .043, .040), .03)
 
 
 def diente(a, n, k=.62): t = (a * n / (2 * math.pi)) % 1; return np.where(t < k, t / k, (1 - t) / (1 - k))      # sierra dispareja, 0..1
@@ -279,7 +280,7 @@ def build(tex, expr='firme'):
         ob.data.materials.append(mat); ob.parent = rig; ob.modifiers.new('rig', 'ARMATURE').object = rig; th and P.outline(ob, th)
     def fijo(ob, b): ob.vertex_groups.new(name=b).add(range(len(ob.data.vertices)), 1, 'REPLACE')
     tr = ['cadera', 'torso', 'pecho']; todo = tr + [f'{b}.{s}' for b in ('hombro', 'brazo', 'antebrazo', 'muslo', 'pierna') for s in 'LR']; piel = P.toon('l_piel', PIEL)
-    ob, v = P.mesh_from('l_traje', sdf_traje, (-.50, -.20, .24), (.50, .20, 1.49), .0060); W = P.set_weights(ob, v, todo); add(ob, P.toon('l_verde', VERDE)); cs = ob.modifiers.new('alisa', 'CORRECTIVE_SMOOTH'); cs.factor, cs.iterations = .5, 8; ob.modifiers.move(2, 1); P.creases(ob, v, W, todo, add, ARRUGAS, P.solid('l_trazo', lin(16, 42, 36)))
+    ob, v = malla('l_traje', sdf_traje, (-.50, -.20, .24), (.50, .20, 1.49), .0060, 3); W = P.set_weights(ob, v, todo); add(ob, P.toon('l_verde', VERDE)); P.creases(ob, v, W, todo, add, ARRUGAS, P.solid('l_trazo', lin(16, 42, 36)))
     ob, v = P.mesh_from('l_cuello', sdf_cuello, (-.10, -.10, 1.34), (.10, .12, 1.49), .0034); fijo(ob, 'cuello'); add(ob, bpy.data.materials['l_verde'], .0026)
     ob, v = P.mesh_from('l_nuca', sdf_cuello_piel, (-.07, -.06, 1.35), (.07, .09, 1.53), .0050); P.set_weights(ob, v, ['cuello', 'cabeza']); add(ob, piel, 0)
     ob, v = P.mesh_from('l_cinta', sdf_cinta, (-.20, -.13, .90), (.15, .17, 1.05), .0030); fijo(ob, 'cadera'); add(ob, P.toon('l_rojo', ROJO), .0024)
@@ -369,4 +370,4 @@ if __name__ == '__main__':
                     if i.type == 'VECTOR' and not i.is_linked and (i.name == 'Direction' or (q.type == 'VECT_MATH' and q.operation == 'DOT_PRODUCT')): i.default_value = gira
                 if q.type == 'VECT_MATH' and q.operation == 'ADD' and not q.inputs[1].is_linked: q.inputs[1].default_value = gira * .035
         H.shoot(sc, cam, *c); sc.render.resolution_x = int(R * .62) if n in ('frente', 'tres', 'lado', 'atras', 'atras3') else R; sc.render.filepath = f'{os.path.abspath(out)}/{n}.png'; bpy.ops.render.render(write_still=True); print(n, flush=True)
-    if blend: posa(rig, **QUIETO); cara_l('furia' if tipo == 'puertas' else 'firme', tex); rig.location = (0, 0, 0); bpy.ops.file.pack_all(); bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(blend), compress=True)
+    if blend: posa(rig, **QUIETO); cara_l('furia' if tipo == 'puertas' else 'firme', tex); rig.location = (0, 0, 0); bpy.context.preferences.filepaths.save_version = 0; bpy.ops.file.pack_all(); bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(blend), compress=True)
