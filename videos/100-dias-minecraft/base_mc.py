@@ -90,15 +90,22 @@ def nether(suelo_=True):
 def el_fin(): C = X._fin(); A = Atlas(); voxeles(A, 'mundo', C); halo('aura', (.2, 24, 9), 13, (150, 84, 214), .55); return A
 
 
+# De espaldas la cola se ve de canto y se lee mal: en estos planos va de lado y coleando (grados; + = a la derecha de la imagen).
+COLA = {'d_64': 58, 'd_capa': -58, 'c_mansion': 80, 'f_fin': 58, 'g_choza': 58}
+def colea(p, t, g):
+    for b, sube, gira_ in (('cola1', 16, g + 9 * sen(t * 6)), ('cola2', 0, .45 * g + 12 * sen(t * 6 - .9))):
+        R = p.data.bones[b].matrix_local.to_3x3(); q = Matrix.Rotation(rad(gira_), 3, 'Z') @ Matrix.Rotation(rad(sube), 3, 'X'); pb = p.pose.bones[b]; pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = (R.inverted() @ q @ R).to_quaternion()
+
+
 def corre(ARMA, PLANOS, argv):
     """python archivo.py SALIDA plano [--res --de --a --paso --muestras --sigue]"""
     out, n = argv[1:3]; a = argv[3:]; op = lambda k, d: int(a[a.index(k) + 1]) if k in a else d; H = op('--res', 1920); caras = os.path.join(out, 'caras'); os.makedirs(caras, exist_ok=True)
     u0, u1 = PLANOS[n]; total = round(u1 * FPS) - round(u0 * FPS); de, ha, pa = op('--de', 0), min(op('--a', total), total), op('--paso', 1); t = time.time()
     sc, cam = E.monta(ARMA[n][0], caras); sc.render.resolution_x, sc.render.resolution_y = H * 9 // 16, H; sc.cycles.samples = op('--muestras', 4); sc.render.threads_mode = 'FIXED'; sc.render.threads = 1
     for o in bpy.data.objects: [setattr(m, 'show_viewport', False) for m in o.modifiers]
-    f = ARMA[n][1](sc, cam, {q: bpy.data.objects[x] for q, x in sc['rigs'].items()}, u1 - u0, caras); hechos = 0
+    rigs = {q: bpy.data.objects[x] for q, x in sc['rigs'].items()}; f = ARMA[n][1](sc, cam, rigs, u1 - u0, caras); hechos = 0
     for i in range(ha):
-        ruta = os.path.abspath(f'{out}/{n}_{i:03d}.png'); f(i / FPS)
+        ruta = os.path.abspath(f'{out}/{n}_{i:03d}.png'); f(i / FPS); n in COLA and colea(rigs['p'], i / FPS, COLA[n])
         if i < de or (i - de) % pa or (os.path.exists(ruta) and '--sigue' in a): continue
         sc.render.filepath = ruta + '.tmp.png'; bpy.ops.render.render(write_still=True); os.replace(ruta + '.tmp.png', ruta); hechos += 1
     print(n, hechos, 'dibujos en', round(time.time() - t, 1), 's', flush=True)
