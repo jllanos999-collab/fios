@@ -89,6 +89,9 @@ def poste(name, x, y, h, r, m, cuerda=None):
     for i, z in enumerate(np.arange(cuerda[0], cuerda[1], .052) if cuerda else ()): torno(f'{name}_c{i}', [(r + .004, -.022), (r + .026, -.010), (r + .026, .010), (r + .004, .022)], m[2], (x, y, z + .004 * math.sin(i * 2.3)), th=.004, n=24)
 
 
+def gotas(n=9): a = luz('sudor', (170, 224, 255)); return [objeto(f'gota{i}', [(-.018, 0, 0), (0, 0, -.022), (.018, 0, 0), (0, 0, .040)], [(0, 1, 2, 3)], a, th=0, fuera=False) for i in range(n)]
+
+
 def tronco(): return [M('corteza', manchas((150, 108, 78), (126, 88, 68), 3, .5, (3, 3, .5), (7, .02))), M('corte', (222, 182, 130)), M('mecate', (220, 196, 146))]
 
 
@@ -140,7 +143,7 @@ def calendario(c, m, giro_=0):
 
 
 # ---------- gancho y dia 100: el patio del hospital, de noche ----------
-def patio(act):
+def _patio(flor=(-.62, -1.45, .95)):
     ambiente((70, 100, 158), 12, 70, (92, 92, 164), (142, 150, 204), 6, (190, 204, 246))
     def estrellas(im):
         d = ImageDraw.Draw(im); g = np.random.default_rng(4)
@@ -152,9 +155,13 @@ def patio(act):
     caja('cornisa', ((X0 + X1) / 2, Y - .05, 9.45), (X1 - X0 + .5, .5, .28), M('cornisa', (166, 84, 84)), .03); [caja(f'faja{i}', ((X0 + X1) / 2, Y - .03, z), (X1 - X0 + .1, .1, .12), M('faja', (166, 84, 84)), .01) for i, z in enumerate((3.05, 5.85))]
     def f(d, w, h): d.rounded_rectangle([4, 4, w - 5, h - 5], 24, fill=(250, 248, 240, 255), outline=(60, 50, 70, 255), width=8); d.rectangle([h * .22, h * .42, h * .78, h * .58], fill=(212, 56, 56, 255)); d.rectangle([h * .42, h * .22, h * .58, h * .78], fill=(212, 56, 56, 255)); d.text((h + (w - h) * .47, h / 2), '木ノ葉病院', font=F(h * .46, True), fill=(50, 40, 60, 255), anchor='mm', stroke_width=5, stroke_fill=(50, 40, 60, 255))
     cartel('letrero', (1.35, Y - .16, 3.02), 3.3, .70, f); m = tronco(); ho = copas(((52, 110, 104), (40, 92, 96)), ((66, 126, 108), (52, 106, 100))); [arbol(i, *q, ho, m[0]) for i, q in enumerate(((-3.9, 10, .9), (-6.4, 12, 1.6), (4.3, 7.5, 1.1)))]
-    pasto(((70, 128, 98), (56, 108, 92), (88, 146, 104)), ((56, 112, 88), (104, 160, 112), (78, 134, 100))); narciso(-.62, -1.45, .95)
-    r = lee((1.0, 1.75), 0, UNA, 'esfuerzo', tipo='lee_vendado', piso=False, cabeza=((1, 0, 0), -46)); acuesta(r, None, -56); h = humano(act, (-1.05, -.15), 0, TIRADO, 'cansado', cabeza=((0, 0, 1), -78), piso=False); acuesta(h, 90, 64)
-    halo('claro', (-.1, 3.2, .7), 2.6, (150, 180, 255), .22); return (0, -5.9, 1.95), (0, .4, 1.28), 33
+    pasto(((70, 128, 98), (56, 108, 92), (88, 146, 104)), ((56, 112, 88), (104, 160, 112), (78, 134, 100))); narciso(*flor)
+    halo('claro', (-.1, 3.2, .7), 2.6, (150, 180, 255), .22)
+
+
+def patio(act):
+    _patio(); r = lee((1.0, 1.75), 0, UNA, 'esfuerzo', tipo='lee_vendado', piso=False, cabeza=((1, 0, 0), -46)); acuesta(r, None, -56); h = humano(act, (-1.05, -.15), 0, TIRADO, 'cansado', cabeza=((0, 0, 1), -78), piso=False); acuesta(h, 90, 64)
+    return (0, -5.9, 1.95), (0, .4, 1.28), 33
 
 
 # ---------- semanas 1, 5 y 9: el campo de entrenamiento ----------

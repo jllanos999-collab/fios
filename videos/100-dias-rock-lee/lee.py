@@ -209,7 +209,7 @@ def hebras(v):
 
 # ---------- rostro ----------
 # ab: apertura del ojo, pu: pupila, ce/gi: alto y giro de la ceja, bo: boca
-EXPR = dict(firme=dict(gi=.0068, bo='linea'), sonrisa=dict(gi=.0064, ce=.001, bo='dientes'), esfuerzo=dict(gi=.0095, ce=-.004, ab=.80, bo='aprieta', sudor=1), llanto=dict(gi=-.0070, ce=.004, bo='tiembla', cerrado=1, lagrimas=1), sorpresa=dict(gi=-.0030, ce=.007, pu=.55, bo='o'), feliz=dict(gi=-.002, ce=.005, cerrado=2, bo='risa'), furia=dict(gi=.0100, ce=-.003, ab=.90, pu=0, bo='aprieta', venas=1))
+EXPR = dict(firme=dict(gi=.0068, bo='linea'), sonrisa=dict(gi=.0064, ce=.001, bo='dientes'), esfuerzo=dict(gi=.0095, ce=-.004, ab=.80, bo='aprieta', sudor=1), llanto=dict(gi=-.0070, ce=.004, bo='tiembla', cerrado=1, lagrimas=1), sorpresa=dict(gi=-.0030, ce=.007, pu=.55, bo='o'), feliz=dict(gi=-.002, ce=.005, cerrado=2, bo='risa'), furia=dict(gi=.0100, ce=-.003, ab=.90, pu=0, bo='aprieta', venas=1), guino=dict(gi=.0040, ce=.002, bo='dientes', guino=1), apagado=dict(gi=-.0030, bo='linea', cerrado=1))
 EX, EZ, RO = .0380, 1.5790, .0186
 
 
@@ -219,8 +219,8 @@ def rostro(expr='firme', out=None):
     xs = np.linspace(-.115, .115, 400); cara.poly(dr, [(-.115, 1.725)] + [(x, z) for x, z in zip(xs, mechon(xs) - .0060 + .055 * PUERTAS)] + [(.115, 1.725)], SO)            # sombra del flequillo
     for s in (-1, 1):
         x0 = s * EX; f = lambda x, z: (x0 + s * x, EZ + z)
-        if e['cerrado']:
-            k = .008 if e['cerrado'] == 2 else -.008
+        if e['cerrado'] or (e.get('guino') and s > 0):
+            k = .008 if e['cerrado'] == 2 or e.get('guino') else -.008
             T([f(-.019, -k * .6), f(-.009, k * .7), f(.006, k * .8), f(.020, -k * .6)], .0046)
         else:
             a = e['ab']; r = RO
