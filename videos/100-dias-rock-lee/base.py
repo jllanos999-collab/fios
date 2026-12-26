@@ -106,9 +106,20 @@ def sin_luces(sc):
     for m in bpy.data.materials: m.cycles.emission_sampling = 'NONE'
 
 
+def solo_solidos():
+    """El brillo de dolor es una lona transparente: sin esto le pinta un cuadro de sombra al mono. Dos impactos = cuerpo solido; uno = lona."""
+    for m in bpy.data.materials:
+        t = m.node_tree; R = [n for n in t.nodes if n.bl_idname == 'ShaderNodeRaycast'] if t else []
+        if len(R) != 1 or not R[0].outputs[0].is_linked: continue
+        r = R[0]; D_ = [k.to_socket for k in r.outputs[0].links]; di = Vector(r.inputs['Direction'].default_value); o = t.nodes.new('ShaderNodeVectorMath'); o.operation = 'ADD'; o.inputs[1].default_value = di * .002; q = t.nodes.new('ShaderNodeRaycast'); y = t.nodes.new('ShaderNodeMath'); y.operation = 'MULTIPLY'
+        t.links.new(r.outputs['Hit Position'], o.inputs[0]); t.links.new(o.outputs[0], q.inputs['Position']); q.inputs['Direction'].default_value = di; q.inputs['Length'].default_value = r.inputs['Length'].default_value; t.links.new(r.outputs[0], y.inputs[0]); t.links.new(q.outputs[0], y.inputs[1])
+        for d in D_: t.links.new(y.outputs[0], d)
+
+
 def anima(n, mod, out, H, de, ha, paso, muestras, hilos, sigue):
     t = time.time(); caras = os.path.join(out, 'caras_' + n); os.makedirs(caras, exist_ok=True); sc, cam = S.monta(getattr(mod, 's_' + n), caras); sc.render.resolution_x, sc.render.resolution_y = H * 9 // 16, H; sc.cycles.samples = muestras; sc.render.threads_mode = 'FIXED'; sc.render.threads = hilos; sc.render.use_persistent_data = True
     c = C(n, sc, cam, {q: bpy.data.objects[x] for q, x in sc['rigs'].items()}, S.TEX); f = getattr(mod, 'g_' + n)(c); total = round(c.d * FPS); sin_luces(sc)
+    if 'dol1' in bpy.data.objects: solo_solidos()
     for o in bpy.data.objects: [setattr(m, 'show_viewport', False) for m in o.modifiers]
     t1 = time.time(); k = 0
     for i in range(min(ha, total)):
