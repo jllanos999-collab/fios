@@ -92,7 +92,7 @@ def g_f_carga(c):
         for w, s in zip(W_, 'LR'): w.location = c.p.en('pierna.' + s, k=.50) + Vector((0, -.135, .06)); w.rotation_euler = (rad(-4), 0, 0)
         hd = c.l.en('cabeza', k=.45)
         for o, (f0, s, v) in zip(G_, I): u = (f0 + t * 1.7) % 1; o.scale = (.85,) * 3; o.location = hd + Vector((s * (.09 + .30 * u * v), -.24, .06 + .55 * u * v - 1.1 * u * u))
-        z = sua(t, q - .1, q + .25); c.mira(mz((.2, -5.0 + .15 * t, 1.25), (.35, -3.9, .70), z), mz((0, .4, 1.28), (.0, .4, 1.0), z), 34, -5 * z)
+        z = sua(t, q - .1, q + .25); c.mira(mz((.2, -5.0 + .15 * t, 1.25), (.35, -4.9, .80), z), mz((0, .4, 1.28), (.0, .4, 1.36), z), 34, -5 * z)
     return f
 
 
