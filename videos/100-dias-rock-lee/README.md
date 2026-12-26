@@ -1,6 +1,6 @@
 # 100 días entrenando como Rock Lee (video vertical en Blender)
 
-Estado: **gancho aprobado; cuerpo animado y en dibujo final**. Se anima a 15 dibujos por segundo.
+Estado: **video completo (2:57), en revisión**. Se anima a 15 dibujos por segundo.
 
 - `GUION.md`: guion por semanas (inicio y cierre), qué es canon y qué no.
 - `lee.py`: modelo, caras, poses y pesas. Reusa el motor y los huesos de `../entrenamiento-100-dias`.
