@@ -13,7 +13,7 @@ CORTES = ['Este niño', 'tiene un brazo', 'y una pierna', 'destrozados.', 'Y se 
 PAL = [dict(w, start=w['start'] + VOZ[k], end=w['end'] + VOZ[k]) for k in VOZ for w in json.load(open(f'{ENT}/voz/{k}.json'))]; GR, _k = [], 0
 for c in CORTES: n = len(c.split()); GR.append(PAL[_k:_k + n]); _k += n
 assert _k == len(PAL) and all(' '.join(w['text'] for w in g) == c for g, c in zip(GR, CORTES)), 'los cortes no cuadran con la voz'
-B.GR, B.FIN, B.ENT = GR, FIN, ENT; B.FUERTE = {'brazo': (255, 110, 92), 'pierna': (255, 110, 92), 'destrozados.': (255, 110, 92), 'doscientas': (255, 214, 64), 'noventa': (255, 214, 64), 'nueve.': (255, 214, 64), 'seis.': (120, 206, 255), 'cien': (124, 230, 130), 'días.': (124, 230, 130)}
+B.GR, B.FIN, B.ENT, B.Y_SUB = GR, FIN, ENT, 1570; B.FUERTE = {'brazo': (255, 110, 92), 'pierna': (255, 110, 92), 'destrozados.': (255, 110, 92), 'doscientas': (255, 214, 64), 'noventa': (255, 214, 64), 'nueve.': (255, 214, 64), 'seis.': (120, 206, 255), 'cien': (124, 230, 130), 'días.': (124, 230, 130)}
 placa, onoma, lineas, reb, c01 = B.placa, B.onoma, B.lineas, B.reb, B.c01
 FASES = [4.2 + (-1.7 + (1.7**2 + 6.2 * n)**.5) / 3.1 for n in range(1, 12)]; FASES = [q for q in FASES if q < 6.13]                     # segundo en que acaba cada lagartija del conteo
 

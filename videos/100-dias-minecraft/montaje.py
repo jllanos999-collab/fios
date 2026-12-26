@@ -18,6 +18,7 @@ PAL = [dict(w, start=w['start'] + VOZ[k], end=w['end'] + VOZ[k]) for k in VOZ fo
 CORTES = ['Steve carga', 'seis torres Eiffel', 'en la bolsa.', 'Este tipo', 'no puede', 'ni con un bloque.', 'Y en cien días...', 'tiene que matar', 'a una dragona.']; GR, _k = [], 0
 for c in CORTES: n = len(c.split()); GR.append(PAL[_k:_k + n]); _k += n
 assert _k == len(PAL) and all(' '.join(w['text'] for w in g) == c for g, c in zip(GR, CORTES)), 'los cortes no cuadran con la voz'
+Y_SUB = 1450
 FUERTE = {'seis': (255, 214, 64), 'bolsa.': (110, 236, 226), 'bloque.': (255, 214, 64), 'cien': (255, 214, 64), 'días...': (255, 214, 64), 'dragona.': (226, 130, 255)}
 
 
@@ -27,7 +28,7 @@ def subtitulo(im, t):
         if not a <= t < min(b, g[-1]['end'] + .30): continue
         tx = [w['text'].upper().strip(',').replace('...', '') for w in g]; s = 106
         while ft(s).getlength(' '.join(tx)) > W * .86: s -= 3
-        f = ft(s * (1 + .15 * max(0, 1 - (t - a) / .12))); x = W / 2 - f.getlength(' '.join(tx)) / 2; y = 1450; d = ImageDraw.Draw(im); e = max(8, int(f.size * .12))
+        f = ft(s * (1 + .15 * max(0, 1 - (t - a) / .12))); x = W / 2 - f.getlength(' '.join(tx)) / 2; y = Y_SUB; d = ImageDraw.Draw(im); e = max(8, int(f.size * .12))
         d.text((x + 5, y + 9), ' '.join(tx), font=f, anchor='lm', fill=(18, 12, 26), stroke_width=e, stroke_fill=(18, 12, 26))
         for w, q in zip(g, tx): act = w['start'] - .03 <= t; c = FUERTE.get(w['text'], (255, 226, 92)) if act and (w['text'] in FUERTE or t < w['end'] + .05) else (255, 255, 255); d.text((x, y), q, font=f, anchor='lm', fill=c, stroke_width=e, stroke_fill=(18, 12, 26)); x += f.getlength(q + ' ')
 
