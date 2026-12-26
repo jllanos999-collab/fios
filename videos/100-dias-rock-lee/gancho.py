@@ -179,6 +179,7 @@ if __name__ == '__main__':
     if S.EXTRA: rigs['l'] = S.EXTRA[0]
     f = ARMA[n][1](sc, cam, rigs, u1 - u0, S.TEX)
     for o in bpy.data.objects: [setattr(m, 'show_viewport', False) for m in o.modifiers]
+    sc.cycles.use_light_tree = False; [setattr(m.cycles, 'emission_sampling', 'NONE') for m in bpy.data.materials]          # todo es color plano
     t1 = time.time()
     for i in range(ha):                                     # se recorre todo: hay estados que dependen del dibujo anterior
         ruta = os.path.abspath(f'{out}/{n}_{i:03d}.png'); f(i / FPS)

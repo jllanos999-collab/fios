@@ -125,12 +125,15 @@ def monte(y=62, z=9, w=60, h=26):
     im = sierra(1600, 700, [(0, .42), (.12, .62), (.2, .84), (.5, .90), (.8, .84), (.88, .60), (1, .44)], ((214, 178, 146), (182, 142, 122)), 4, rug=.02); lona('monte', caras_piedra(im, 460, 300, 205), (0, y, z), w, h)
 
 
-def pizarra(c, m, giro_=0):
+def pizarra(c, m, giro_=0, a='6', b='10', pie='SEMANA 1', tit='LAGARTIJAS', solo=None):
     R = giro((0, 0, 1), giro_); g = lambda *q: np.array(c) + R @ np.array(q); caja('piz_m', g(0, .03, 1.42), (1.32, .05, .98), m[0], .015, R); caja('piz', g(0, -.002, 1.42), (1.20, .02, .86), M('verde_p', (44, 92, 80)), .004, R, 0)
     [cil(f'piz_p{s}', g(s * .52, .06, 0), g(s * .40, .05, 1.0), .035, m[0], n=8) for s in (-1, 1)]; cil('piz_p3', g(0, .65, 0), g(0, .07, 1.7), .03, m[0], n=8)
-    def f(d, w, h):
-        b = (246, 246, 236, 255); d.text((w / 2, h * .14), 'LAGARTIJAS', font=F(h * .135), fill=b, anchor='mm'); d.line([w * .10, h * .25, w * .90, h * .24], fill=b, width=6); d.text((w * .27, h * .60), '6', font=F(h * .50), fill=(188, 206, 196, 255), anchor='mm'); d.line([w * .12, h * .76, w * .43, h * .42], fill=(240, 110, 100, 255), width=18); d.text((w * .68, h * .60), '10', font=F(h * .56), fill=(255, 226, 110, 255), anchor='mm'); d.text((w / 2, h * .925), 'SEMANA 1', font=F(h * .085), fill=b, anchor='mm')
-    cartel('piz_t', g(0, -.020, 1.42), 1.16, .82, f, R)
+    def f(d, w, h, a=a, n=b, solo=False):
+        b = (246, 246, 236, 255); d.text((w / 2, h * .14), tit, font=F(h * .135), fill=b, anchor='mm'); d.line([w * .10, h * .25, w * .90, h * .24], fill=b, width=6); d.text((w / 2, h * .925), pie, font=F(h * .085), fill=b, anchor='mm')
+        if solo: d.text((w / 2, h * .60), a, font=F(h * .56), fill=(255, 226, 110, 255), anchor='mm'); return
+        d.text((w * .27, h * .60), a, font=F(h * .50), fill=(188, 206, 196, 255), anchor='mm'); d.line([w * .12, h * .76, w * .43, h * .42], fill=(240, 110, 100, 255), width=18); d.text((w * .68, h * .60), n, font=F(h * .56), fill=(255, 226, 110, 255), anchor='mm')
+    if solo is not False: cartel('piz_s', g(0, -.020, 1.42), 1.16, .82, lambda d, w, h: f(d, w, h, solo=True), R)          # solo el numero de inicio
+    if not solo: cartel('piz_t', g(0, -.024, 1.42), 1.16, .82, f, R)
 
 
 def calendario(c, m, giro_=0):
@@ -172,7 +175,7 @@ def _campo(utileria=True):
 
 
 def campo(act):
-    m = _campo(); cerca(6.6, -6, 6.6, m); [poste(f'po{i}', x, 5.2, 1.75, .19, m, (.55, 1.25)) for i, x in enumerate((-1.15, 0, 1.15))]; pizarra((-1.12, 2.9, 0), m, 8); calendario((1.12, 3.2, 0), m, -8)
+    m = _campo(); cerca(6.6, -6, 6.6, m); [poste(f'po{i}', x, 5.2, 1.75, .19, m, (.55, 1.25)) for i, x in enumerate((-1.15, 0, 1.15))]; pizarra((-1.12, 2.9, 0), m, 8, solo=False); calendario((1.12, 3.2, 0), m, -8)
     r = [M(f'marca{i}', c, sombra=False) for i, c in enumerate(((226, 70, 60), (244, 188, 66)))]; lee((-.12, 1.0), 6, L.PULGAR, 'sonrisa'); h = humano(act, (1.12, .30), 0, LAGARTIJA, 'dolor', piso=False, cabeza=((1, 0, 0), -68)); acuesta(h, None, -46)
     return (0, -6.6, 1.75), (0, .5, 1.42), 33
 
@@ -189,7 +192,7 @@ def tortuga(c, giro_, k=1.):
     tubo('t_boca', [g(-.06, -.705, .505), g(0, -.720, .488), g(.06, -.705, .505)], .006 * k, luz('boca_t', (90, 40, 40)), th=0); cil('t_rab', g(0, .36, .24), g(0, .50, .20), .04 * k, pi, .005, 10)
 
 
-def muralla(act):
+def _muralla():
     ambiente((224, 228, 222), 16, 90, (112, 98, 164), (204, 190, 210), 12, (255, 250, 240)); cielo([(0, (58, 136, 214)), (.5, (128, 196, 238)), (.72, (240, 240, 218)), (1, (240, 240, 218))], ((.32, .52, .24), (.72, .47, .24), (.52, .62, .20))); monte(64, 9.5, 52, 24)
     Y = 9.5; mu = M('muralla', manchas((226, 196, 150), (212, 178, 136), .5, .52)); hu = [(20 - 1.75, 20 + 1.75, 0, 6.3)]; pared('mur', (-20, Y), (20, Y), 0, 8.6, mu, hu); so = M('mur_d', (186, 148, 116)); pared('mur_i', (-1.75, Y + 2), (-1.75, Y), 0, 6.3, so); pared('mur_e', (1.75, Y), (1.75, Y + 2), 0, 6.3, so); [caja(f'mur_f{i}', (s * 11.4, Y - .06, z), (17.4, .16, .22), M('mur_b', (176, 92, 70)), .02) for i, (s, z) in enumerate(((-1, 7.6), (1, 7.6), (-1, .5), (1, .5)))]; [caja(f'pil{s}', (s * 2.15, Y - .12, 3.6), (.9, .7, 7.2), M('pilar', (150, 76, 62)), .04) for s in (-1, 1)]
     V = lambda n, c, t, mat: caja(n, c, t, mat, .04); V('viga', (0, Y - .2, 6.75), (8.0, .9, .85), M('viga', (72, 128, 96))); te = M('teja', ladrillo('xz', .34, .22, .02, (206, 88, 64), (190, 74, 60), (112, 46, 50)))
@@ -201,7 +204,10 @@ def muralla(act):
     cols = [((240, 214, 160), (206, 92, 70)), ((226, 164, 118), (92, 140, 118)), ((236, 226, 200), (82, 116, 164)), ((222, 184, 140), (190, 110, 60))]      # casas dentro
     for i, (x, y, w, h) in enumerate(((-3.4, 17, 2.4, 3.6), (3.3, 18, 2.6, 4.2), (-4.2, 24, 3, 5.2), (4.4, 26, 3.2, 5.6), (-1.6, 33, 2.6, 5), (1.9, 34, 3, 6.4))): p, t = cols[i % 4]; caja(f'casa{i}', (x, y, h / 2), (w, 2, h), M(f'casa{i % 4}', p), .03); torno(f'tejado{i}', [(w * .78, 0), (w * .62, .28), (.12, .95)], M(f'tej{i % 4}', t), (x, y, h), n=6, suave=False, th=.03); [caja(f'cv{i}{j}', (x + (j % 2 - .5) * w * .5, y - 1.02, h * (.42 + .3 * (j // 2))), (.42, .05, .55), M('vent_c', (92, 120, 150)), .01) for j in range(4)]
     pasto(((144, 184, 100), (120, 164, 92), (166, 202, 110)), ((96, 154, 84), (164, 200, 100), (122, 174, 90)), libre=lambda x, y: abs(x) < 2.4 + .12 * y or y > 9, zona=(-7, 7, -3, 9)); tb = M('camino', manchas((226, 196, 150), (212, 178, 134), 1., .5, (1, .5, 1))); objeto('camino', [(-2.3, -9, .004), (2.3, -9, .004), (2.9, 11, .004), (3, 44, .004), (-3, 44, .004), (-2.9, 11, .004)], [(0, 1, 2, 5), (5, 2, 3, 4)], tb, th=0, fuera=False)
-    r = lee((-.84, .60), 0, MANOS, 'feliz', piso=False); r.rotation_euler = (Matrix.Rotation(rad(-24), 3, 'Z') @ Matrix.Rotation(rad(180), 3, 'Y')).to_euler(); apoya(r); humano(act, (.72, .85), -34, TROTE, 'cansado', cabeza=[((1, 0, 0), -8), ((0, 1, 0), 14)]); tortuga((.34, -.95, 0), -52, .95)
+
+
+def muralla(act):
+    _muralla(); r = lee((-.84, .60), 0, MANOS, 'feliz', piso=False); r.rotation_euler = (Matrix.Rotation(rad(-24), 3, 'Z') @ Matrix.Rotation(rad(180), 3, 'Y')).to_euler(); apoya(r); humano(act, (.72, .85), -34, TROTE, 'cansado', cabeza=[((1, 0, 0), -8), ((0, 1, 0), 14)]); tortuga((.34, -.95, 0), -52, .95)
     pv = M('polvo', (244, 226, 190), edge=(.2, -.3)); [torno(f'pv{i}', [(max(.001, r * math.cos(rad(t))), r * .8 * math.sin(rad(t))) for t in np.linspace(-90, 90, 9)], pv, (x, y, z), th=.008, n=18) for i, (x, y, z, r) in enumerate(((.95, 1.45, .10, .13), (1.14, 1.6, .16, .18), (.78, 1.65, .10, .11), (.28, -.18, .06, .07), (.40, -.10, .10, .10)))]
     return (0, -6.9, 1.35), (0, 1.0, 1.85), 32
 
@@ -214,7 +220,7 @@ def _hoyos(x, y):
     return z
 
 
-def crater(act):
+def _crater():
     ambiente((236, 212, 176), 9, 60, (112, 90, 156), (204, 176, 196), 8, (255, 246, 230)); cielo([(0, (70, 142, 206)), (.45, (146, 196, 220)), (.68, (246, 222, 176)), (1, (246, 222, 176))], ((.30, .46, .22), (.72, .50, .22))); monte(); m = tronco(); ho = copas(((106, 158, 92), (86, 136, 86)), ((136, 180, 92), (112, 160, 86))); [arbol(i, *q, ho, m[0]) for i, q in enumerate(((-5.6, 11, 1.4), (5.6, 12, 1.5), (-8, 16, 1.7), (8.4, 17, 1.8)))]; cerca(7.4, -6, 6.6, m)
     t = M('tierra', manchas((214, 172, 124), (192, 146, 106), 1.1, .5, (1, 1, 1), (1.5, .012), (228, 190, 142))); suelo('tierra', (-4.2, 4.2), (-6, 6), 0, t, 200, _hoyos); suelo('lejos', (-24, 24), (5.9, 46), -.01, M('pasto_c', manchas((138, 176, 98), (114, 154, 90), .5, .5)), 1); [suelo(f'lado{s}', (4.15, 24) if s > 0 else (-24, -4.15), (-9, 6), -.01, bpy.data.materials['pasto_c'], 1) for s in (-1, 1)]
     ng, g = luz('grieta', (72, 40, 44)), np.random.default_rng(7)                                                        # grietas en estrella
@@ -230,12 +236,15 @@ def crater(act):
     pv = [M('polvo1', (250, 230, 194), edge=(.25, -.25), sombra=False), M('polvo2', (240, 210, 168), edge=(.35, -.1), sombra=False)]
     for i, (cx, cy, r, _) in enumerate(HOYOS):                                                                         # columnas de polvo
         for j in range(22): a = g.uniform(0, 2 * math.pi); h = g.uniform(0, 1)**1.4; q = r * (1.15 - .55 * h + .5 * max(0, h - .6)) * g.uniform(.7, 1.15); k = g.uniform(.22, .42) * (1 - .25 * h); y = cy + .75 + .5 * abs(math.sin(a)); torno(f'co{i}{j}', [(max(.001, k * math.cos(rad(t))), k * .88 * math.sin(rad(t))) for t in np.linspace(-90, 90, 9)], pv[j % 2], (cx * 1.22 + q * .8 * math.cos(a), y, .15 + 3.1 * h), th=0, n=20)
-    lee((-.18, 1.75), 4, L.QUIETO, 'firme'); h = humano(act, (.80, -.30), -10, VUELA, 'susto', z=.55, piso=False); h.location.z = .46; ch = M('chancla', (34, 34, 42)); caja('chan', (.10, -.5, 2.42), (.16, .40, .05), ch, .016, giro((0, 1, 0), 40) @ giro((1, 0, 0), 30)); tubo('chan_t', [np.array((.10, -.5, 2.42)) + (giro((0, 1, 0), 40) @ giro((1, 0, 0), 30)) @ np.array(q) for q in ((-.08, -.07, .02), (-.045, -.07, .11), (.045, -.07, .11), (.08, -.07, .02))], .026, ch)
+
+
+def crater(act):
+    _crater(); lee((-.18, 1.75), 4, L.QUIETO, 'firme'); h = humano(act, (.80, -.30), -10, VUELA, 'susto', z=.55, piso=False); h.location.z = .46; ch = M('chancla', (34, 34, 42)); caja('chan', (.10, -.5, 2.42), (.16, .40, .05), ch, .016, giro((0, 1, 0), 40) @ giro((1, 0, 0), 30)); tubo('chan_t', [np.array((.10, -.5, 2.42)) + (giro((0, 1, 0), 40) @ giro((1, 0, 0), 30)) @ np.array(q) for q in ((-.08, -.07, .02), (-.045, -.07, .11), (.045, -.07, .11), (.08, -.07, .02))], .026, ch)
     return (0, -6.7, 2.45), (0, .6, 1.42), 32
 
 
 # ---------- semana 7: el tronco ----------
-def bosque(act):
+def _bosque():
     ambiente((192, 226, 172), 7, 34, (78, 92, 146), (162, 186, 188), 7, (240, 252, 236)); im = degradado(1000, 1300, [(0, (92, 164, 124)), (.45, (164, 214, 156)), (.70, (232, 244, 190)), (1, (190, 222, 160))]); lona('cielo', im, (0, 40, 12), 44, 57)
     m = tronco(); bk = [M('tr_a', manchas((128, 100, 86), (102, 78, 76), 1.6, .5, (2.4, 2.4, .35), (3.2, .02))), M('tr_b', manchas((112, 98, 92), (90, 78, 84), 1.6, .5, (2.4, 2.4, .35)))]; g = np.random.default_rng(12)
     for i, (x, y, r) in enumerate(((-3.1, 4.2, .62), (3.3, 5.0, .72), (-1.7, 9.5, .55), (1.9, 11, .62), (-5.2, 9, .8), (5.6, 10.5, .85), (-3.6, 16, .7), (.2, 19, .6), (4.0, 18, .75), (-7, 17, .9), (7.4, 18, .9))):
@@ -246,7 +255,10 @@ def bosque(act):
     pasto(((104, 162, 96), (80, 138, 88), (136, 188, 104)), ((66, 132, 82), (142, 190, 98), (96, 158, 88)), n=1300, alto=(.12, .34), zona=(-6, 6, -3, 12)); [haz(f'sol{i}', [(x, y, 8), (x + w, y, 8), (x + 2.3 + w * 1.4, y, 0), (x + 2.3, y, 0)], (255, 252, 206), a) for i, (x, y, w, a) in enumerate(((-3.4, 3, 1.0, .34), (-1.4, 5.5, 1.4, .30), (.6, 7.5, 1.0, .26)))]
     poste('tronco_e', 0, .55, 2.05, .23, m, (.92, 1.62)); [cil(f'br{i}', a, b, .045, m[0], .035, 10) for i, (a, b) in enumerate((((.15, .5, 1.76), (.62, .28, 1.84)), ((-.15, .5, 1.30), (-.60, .26, 1.24)), ((.15, .5, .72), (.56, .22, .62))))]
     s = M('astilla', (244, 212, 160), sombra=False); [caja(f'as{i}', (g.uniform(-.7, .7), g.uniform(-.5, .3), .015), (.10, .025, .015), s, .003, giro((0, 0, 1), g.uniform(0, 180)), .003) for i in range(16)]; v = M('vendita', (236, 234, 240)); [torno(f'ven{i}', [(.05, 0), (.05, .07)], v, c, e, 18, th=.005) for i, (c, e) in enumerate((((-.42, -.80, 0), (0, 0, 1)), ((-.25, -.86, 0), (0, 0, 1))))]; tubo('ven_t', [(-.42, -.80, .005), (-.60, -.95, .01), (-.85, -.86, .008), (-1.0, -1.05, .008)], .014, v, 6)
-    lee((-.72, .10), 26, L.GUARDIA, 'firme'); humano(act, (.80, .02), -18, {**L.GUARDIA, 'dirs': {**L.GUARDIA['dirs']}}, 'decidido'); return (0, -6.3, 1.25), (0, .4, 1.62), 34
+
+
+def bosque(act):
+    _bosque(); lee((-.72, .10), 26, L.GUARDIA, 'firme'); humano(act, (.80, .02), -18, {**L.GUARDIA, 'dirs': {**L.GUARDIA['dirs']}}, 'decidido'); return (0, -6.3, 1.25), (0, .4, 1.62), 34
 
 
 # ---------- semana 12: la arena del examen ----------
@@ -260,7 +272,7 @@ def manos_piedra(m):
 
 
 smin, cap, box = P.smin, P.cap, P.box
-def arena(act):
+def _arena():
     ambiente((52, 74, 88), 10, 46, (74, 70, 124), (134, 138, 172), 9, (226, 246, 226)); mu = M('muro_a', ladrillo('xz', 1.5, .75, .018, (150, 146, 142), (136, 134, 138), (78, 74, 92))); mz = M('muro_b', ladrillo('yz', 1.5, .75, .018, (124, 122, 130), (112, 112, 124), (70, 68, 88)))
     pared('fondo', (-6, 12), (6, 12), 0, 14, mu); pared('izq', (-6, 12), (-6, -9), 0, 14, mz); pared('der', (6, -9), (6, 12), 0, 14, mz); suelo('piso', (-6, 6), (-9, 12), 0, M('losas', ladrillo('xy', 1.1, 1.1, .022, (178, 170, 156), (162, 156, 148), (96, 88, 98), 0)), 1)
     ob = manos_piedra(M('estatua', manchas((186, 178, 160), (164, 156, 148), 1.1, .5, (1, 1, 1), (.9, .012)))); ob.scale = (2.1,) * 3; ob.location = (0, 9.6, 3.55); [caja(f'base{i}', (0, 9.4, z), t, M('base_e', (128, 122, 128)), .05) for i, (z, t) in enumerate(((.35, (7.4, 3.4, .7)), (.95, (6.2, 2.8, .5))))]
@@ -274,7 +286,10 @@ def arena(act):
     halo('au1', (cx, 1.25, 1.5), 2.1, (110, 255, 160), .42); halo('au2', (cx, 1.15, 1.1), 1.35, (220, 255, 200), .55); V, Q = [], []                 # llamas de chakra verde
     for i in range(20): a = g.uniform(-1, 1); x = cx + a * .82; h = g.uniform(1.1, 2.7) * (1.1 - .55 * abs(a)); w = g.uniform(.04, .10); y = .98 + .1 * g.uniform(-1, 1); n = len(V); V += [(x - w, y, .05), (x + w, y, .05), (x + w * 1.1 + a * .12, y, h * .5), (x + a * .30, y, h), (x - w * .6 + a * .12, y, h * .55)]; Q.append((n, n + 1, n + 2, n + 3, n + 4))
     s = P.NT('chakra'); transparente(s, lin((170, 255, 178)), .50); objeto('chakra', V, Q, s.m, th=0, fuera=False)
-    lee((cx, .5), 10, OCHO, 'furia', tipo='lee_puertas'); humano(act, (.86, .15), -14, PUJA, 'dolor'); halo('pf', (.98, .75, .55), .55, (214, 232, 170), .75); return (0, -6.2, .95), (0, .6, 1.95), 33
+
+
+def arena(act):
+    _arena(); lee((-.62, .5), 10, OCHO, 'furia', tipo='lee_puertas'); humano(act, (.86, .15), -14, PUJA, 'dolor'); halo('pf', (.98, .75, .55), .55, (214, 232, 170), .75); return (0, -6.2, .95), (0, .6, 1.95), 33
 
 
 # ---------- dia 100: amanece de golpe, con olas ----------
@@ -288,7 +303,7 @@ def ola(name, x, y, k, m, s=1):
     im = im if s > 0 else im.transpose(Image.FLIP_LEFT_RIGHT); lona(name, im, (x, y, .80 * k), 3.33 * k, 2. * k)
 
 
-def dia100(act):
+def _dia100(flor=(0, -1.05, .95)):
     ambiente((255, 214, 150), 12, 80, (136, 92, 146), (222, 168, 176), 8, (255, 238, 214))
     def rayos(im):
         for k in range(22): a, b = rad(180 + 180 * k / 22), rad(180 + 180 * (k + .45) / 22); o = Image.new('RGBA', im.size); ImageDraw.Draw(o).polygon([(700, 1235), (700 + 2400 * math.cos(a), 1235 + 2400 * math.sin(a)), (700 + 2400 * math.cos(b), 1235 + 2400 * math.sin(b))], fill=(255, 246, 190, 62)); im.alpha_composite(o)
@@ -296,8 +311,11 @@ def dia100(act):
     agua('mar', (-40, 40), (3.4, 58), -.25, ((40, 126, 162), (70, 164, 184), (246, 186, 128), (255, 244, 206)), 1., (.6, 1.4), .8, .63); lu = luz('reflejo', (255, 242, 184)); g = np.random.default_rng(2); [objeto(f're{i}', [(-w, y, -.22), (0, y - .12 - y * .006, -.22), (w, y, -.22), (0, y + .12 + y * .006, -.22)], [(0, 1, 2, 3)], lu, th=0, fuera=False) for i, (y, w) in enumerate((y, g.uniform(.6, 1.6) * (.6 + y * .05)) for y in np.arange(9, 56, 1.7))]
     ola('ola1', -2.35, 6.2, 1.75, None, 1); ola('ola2', 2.45, 5.6, 1.70, None, -1); ola('ola3', -.2, 13, 1.5, None, 1)
     al = lambda x, y: -.9 * np.clip((y - 2.1 - .25 * np.sin(x * 1.7)) / 1.0, 0, 1)**1.4 + .03 * np.sin(x * 1.3) * np.sin(y); suelo('pasto', (-9, 9), (-9, 3.6), 0, M('pasto', manchas((170, 178, 88), (140, 152, 84), .7, .5, (1, .6, 1), None, (206, 198, 100))), 90, al); ms = [M(f'h{i}', c, tono=False) for i, c in enumerate(((116, 142, 76), (208, 200, 98), (156, 170, 84)))]; hierba('mata', (-4, 4, -3, 2.4), 650, ms, (.08, .24), 2, lambda x, y: abs(x) < 1.5 and y < 1.2, al); hierba('corta', (-2, 2, -2.6, 1.6), 260, ms, (.03, .08), 5, z=al)
-    [roca(f'ro{i}', (x, y, -.1), (k, k * .8, k * .8), M('roca_m', manchas((190, 138, 130), (150, 104, 124), 1.2, .5)), 20 + i, 20, .014) for i, (x, y, k) in enumerate(((-2.5, 2.5, .55), (2.7, 2.3, .62), (-3.4, 1.7, .4), (1.9, 3.0, .30)))]; narciso(0, -1.05, .95)
-    d = D(brazo_L=(.72, -.62, .10), antebrazo_L=(.25, -.85, .55), mano_L=(.0, -1, .10)); PD = {**L.PULGAR, 'rot': {'mano.L': ((0, 1, 0), 30)}}; esp = lambda p: {**p, 'dirs': {k.replace('.L', '.#').replace('.R', '.L').replace('.#', '.R'): (-v[0], *v[1:]) for k, v in p['dirs'].items()}, 'rot': {'mano.R': ((0, 1, 0), -30)}, 'pul': 'R'}
+    [roca(f'ro{i}', (x, y, -.1), (k, k * .8, k * .8), M('roca_m', manchas((190, 138, 130), (150, 104, 124), 1.2, .5)), 20 + i, 20, .014) for i, (x, y, k) in enumerate(((-2.5, 2.5, .55), (2.7, 2.3, .62), (-3.4, 1.7, .4), (1.9, 3.0, .30)))]; flor and narciso(*flor)
+
+
+def dia100(act):
+    _dia100(); d = D(brazo_L=(.72, -.62, .10), antebrazo_L=(.25, -.85, .55), mano_L=(.0, -1, .10)); PD = {**L.PULGAR, 'rot': {'mano.L': ((0, 1, 0), 30)}}; esp = lambda p: {**p, 'dirs': {k.replace('.L', '.#').replace('.R', '.L').replace('.#', '.R'): (-v[0], *v[1:]) for k, v in p['dirs'].items()}, 'rot': {'mano.R': ((0, 1, 0), -30)}, 'pul': 'R'}
     lee((-.56, .15), 12, esp(PD), 'feliz'); humano(act, (.60, .10), -10, PD, 'feliz'); return (0, -6.1, 1.25), (0, .5, 1.60), 34
 
 
