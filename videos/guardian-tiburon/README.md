@@ -1,6 +1,6 @@
 # ¿Qué pasaría si fueras un guerrero de las constelaciones?
 
-Universo propio del canal: los **Guardianes** mantienen encendidas las estrellas y **Ocaso** las apaga.
+Universo propio del canal: los caballeros de la **Orden de la Última Luz** mantienen encendidas las estrellas y **Ocaso** las apaga.
 
 - `mundo.py`: el Desierto de las Estrellas Caídas, la sala y Ocaso (coloso de piedra con un eclipse por cabeza).
 - `apertura.py`: los siete planos del gancho. `python apertura.py SALIDA a1 a2 a3 a4 a5 a6 a7 --res 1600 --muestras 6 --sigue`
@@ -17,3 +17,9 @@ Universo propio del canal: los **Guardianes** mantienen encendidas las estrellas
 
 ### Estilo aprobable: versión limpia
 - `estilo.py`: los seis caballeros y Ocaso en forma de dios, con metal liso, melenas y capas. `python estilo.py SALIDA ocaso tres busto`. Usa piezas de `orden.py` y `guardianes.py`.
+
+## Video completo
+- `tiempos.py`: planos y tiempos, sacados de la voz. `python3 tiempos.py` los lista.
+- `lugares.py`: escenarios. `figuras.py`: personajes con poses, gestos y utilería. `caras.py`: dibuja los gestos de los caballeros.
+- `motor.py`: dibuja planos. `cuerpo_1.py` (estrella, escalera, cascada), `cuerpo_2.py` (hielo, lava, armadura, examen), `cuerpo_3.py` (Ocaso, final y tomas nuevas del gancho): `python cuerpo_2.py SALIDA b_bruno b_pega --sigue`
+- `montaje.py`: une gancho y cuerpo con rótulos, subtítulos y sonido. `python montaje.py DIBUJOS video.mp4`; con `revisa` dice qué dibujos faltan.

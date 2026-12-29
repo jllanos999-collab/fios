@@ -8,11 +8,11 @@ G, OUT = sys.argv[1:3]; W, H, FPS, SR, ENT = B.W, B.H, 30, B.SR, f'{AQUI}/entreg
 PLANOS = dict(a1=(0, 1.6), a2=(1.6, 2.8667), a3=(2.8667, 4.1333), a4=(4.1333, 5.3333), a5=(5.3333, 6.9333), a6=(6.9333, 8.9333), a7=(8.9333, 14.2)); FIN = 14.2
 VOZ = dict(h1=.05, h2=5.38, h3=9.0); ROJO, VERDE, AZUL, ORO, MORA = (206, 58, 48), (44, 132, 78), (52, 84, 170), (214, 150, 30), (88, 64, 168)
 APAGA, POP, CAE, DEDO, TIRA = 2.05, 4.1333 + .52, 4.1333 + .88, 6.9333 + .62, 12.97; PAPAS = TIRA + .36
-CORTES = ['Este tipo', 'está frente al ser', 'que apaga', 'las estrellas.', 'Sin armadura.', 'Y en chanclas.', 'Solo tiene', 'que aguantar', 'hasta que lleguen', 'los otros Guardianes.', 'Pero hace', 'tres años,', 'lo más pesado', 'que levantaba', 'era el control', 'de la tele.']
+CORTES = ['Este tipo', 'está frente al ser', 'que apaga', 'las estrellas.', 'Sin armadura.', 'Y en chanclas.', 'Solo tiene', 'que aguantar', 'hasta que lleguen', 'los otros caballeros.', 'Pero hace', 'tres años,', 'lo más pesado', 'que levantaba', 'era el control', 'de la tele.']
 PAL = [dict(w, start=w['start'] + VOZ[k], end=w['end'] + VOZ[k]) for k in VOZ for w in json.load(open(f'{ENT}/voz/{k}.json'))]; GR, _k = [], 0
 for c in CORTES: n = len(c.split()); GR.append(PAL[_k:_k + n]); _k += n
 assert _k == len(PAL) and all(' '.join(w['text'] for w in g) == c for g, c in zip(GR, CORTES)), 'los cortes no cuadran con la voz'
-OR_, RJ, CE = (255, 214, 64), (255, 110, 92), (120, 206, 255); B.GR, B.FIN, B.ENT, B.Y_SUB = GR, FIN, ENT, 1500; B.FUERTE = {'apaga': RJ, 'estrellas.': OR_, 'armadura.': RJ, 'chanclas.': OR_, 'aguantar': RJ, 'Guardianes.': CE, 'tres': OR_, 'años,': OR_, 'control': OR_, 'tele.': OR_}
+OR_, RJ, CE = (255, 214, 64), (255, 110, 92), (120, 206, 255); B.GR, B.FIN, B.ENT, B.Y_SUB = GR, FIN, ENT, 1500; B.FUERTE = {'apaga': RJ, 'estrellas.': OR_, 'armadura.': RJ, 'chanclas.': OR_, 'aguantar': RJ, 'caballeros.': CE, 'tres': OR_, 'años,': OR_, 'control': OR_, 'tele.': OR_}
 placa, onoma, lineas, reb, c01 = B.placa, B.onoma, B.lineas, B.reb, B.c01
 
 
