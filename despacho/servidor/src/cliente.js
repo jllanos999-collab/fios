@@ -1,8 +1,9 @@
 // Turno de un CLIENTE: herramientas de solo lectura → salida JSON → guardas → aplicar/confirmar/escalar.
-import { verificarTurnoCliente, yaLoDijo } from '../../ia/lib/guardas.js';
+import { enMenu, escalaSinRazon, itemDe, olvidoAnotar, queQueda, verificarTurnoCliente, yaLoDijo } from '../../ia/lib/guardas.js';
 import { equivalente } from '../../ia/lib/numeros.js';
+import { claves, limpio, loNombraron, mismoNegocio } from '../../ia/lib/parecido.js';
 import { esquemaDe } from './llm.js';
-import { ajuste, ahoraIso, crearIncidente, enviar, escalar, guardarEstado, historial, obtenerConversacion, registrarIA, tasaActual, formatear } from './base.js';
+import { ajuste, ahoraIso, comoHistorial, crearIncidente, enviar, escalar, guardarEstado, historial, mensajesRecientes, obtenerConversacion, porIds, registrarIA, tasaActual, formatear } from './base.js';
 import { cargarPedido, textoResumen, total, producto } from './pedido.js';
 import { enviarFotos, fotosEnviables, pideFoto, prometeFoto } from './fotos.js';
 import { enviarMenus, menusEnviables, NOMBRA_MENU, prometeMenu } from './menus.js';
@@ -57,12 +58,18 @@ async function herramienta(ctx, conv, cliente, t, vistos, area) {
       return r;
     }
     case 'search_catalog': case 'get_merchant': {
-      const { items: r, menus } = await ctx.db.rpc('fn_search_all', { p_query: t.query ?? '', p_merchant: uuidONull(t.merchant_id), p_category: t.category ?? null, p_area });
+      let id = uuidONull(t.merchant_id), otro = null;
+      if (!id && t.merchant_id) {   // puso el nombre del negocio en vez de su código
+        const iguales = (await comerciosRegistrados(ctx, p_area)).filter((m) => mismoNegocio(t.merchant_id, m.name));
+        if (iguales.length === 1) id = iguales[0].id; else if (!iguales.length) otro = t.merchant_id;
+      }
+      const query = t.query || otro || '';
+      const { items: r, menus } = await ctx.db.rpc('fn_search_all', { p_query: query, p_merchant: id, p_category: t.category ?? null, p_area });
       menus.forEach((m) => vistos.merchants.add(m.merchant_id));
       r.forEach((i) => { vistos.items.add(i.id); vistos.merchants.add(i.merchant_id); });
-      if (menus.length) return { items: r, menus };
-      if (!r.length && t.tool === 'search_catalog' && t.query) return { items: [], nota: SIN_RESULTADOS };
-      return r;
+      if (!r.length && !menus.length && !id && query) return { items: [], nota: SIN_RESULTADOS };
+      const nota = otro && claves(otro).length ? { nota: `"${otro}" no está registrado: esto es de OTROS negocios. Si el cliente lo quiere de ahí, es un mandado (category "mandados", "${otro}" en pickup_text).` } : null;
+      return menus.length || nota ? { items: r, ...(menus.length ? { menus } : {}), ...nota } : r;
     }
     case 'lookup_business':
       return buscarNegocio(ctx, conv, t.query, area?.zona?.nombre);
@@ -86,6 +93,10 @@ async function herramienta(ctx, conv, cliente, t, vistos, area) {
     default: return { error: 'herramienta_desconocida' };
   }
 }
+const comerciosRegistrados = (ctx, p_area) => {
+  const leer = () => ctx.db.rpc('fn_list_merchants', { p_category: null, p_area });
+  return ctx._turno ? (ctx._turno.comercios ??= leer()) : leer();
+};
 // Búsqueda de respaldo: cada palabra con sentido del mensaje por separado (la búsqueda exige todas las palabras juntas)
 const VACIAS = new Set('que qué tienen tienes tiene hay venden ofrecen como cómo cuanto cuánto estan están esta está para precio precios menu menú quiero dame mandame mándame favor oye hola buenas carta cual cuál cuales cuáles algo los las unos unas del por con más mas ahora todos todas foto fotos imagen imagenes imágenes enseñame enséñame muestrame muéstrame enviame envíame pasame pásame puedes'.split(' '));
 async function busquedaDelSistema(ctx, texto, draft, vistos, area) {
@@ -110,23 +121,127 @@ const SIN_RESULTADOS = 'Ningún comercio registrado tiene eso. No repitas la bú
 const BUSQUEDAS = ['search_catalog', 'get_merchant', 'list_merchants', 'lookup_business'];
 const uuidONull = (x) => (/^[0-9a-f-]{36}$/i.test(String(x ?? '')) ? x : null);
 
+// Le faltaron los códigos de lo que pidió el cliente: el sistema busca esos productos (en su comercio, si se sabe cuál es)
+async function buscarParaIA(ctx, salida, comercio, vistos, area) {
+  const palabras = [...new Set((salida.cart_ops ?? []).flatMap((o) => String(o.free_text ?? o.evidence ?? '').toLowerCase().match(/\p{L}{3,}/gu) ?? []))]
+    .filter((w) => claves(w).length && !VACIAS.has(w)).slice(0, 8);
+  const buscar = async (p_query) => ctx.db.rpc('fn_search_all', { p_query, p_merchant: comercio ?? null, p_category: null, p_area: await areaParaBuscar(ctx, area) });
+  let { items, menus } = await buscar(palabras.join(' or '));
+  if (comercio && palabras.length && !items.length) ({ items, menus } = await buscar(''));   // no lo tiene: lo que sí hay
+  items.forEach((i) => { vistos.items.add(i.id); vistos.merchants.add(i.merchant_id); });
+  menus.forEach((m) => vistos.merchants.add(m.merchant_id));
+  return items.length || menus.length ? { items, ...(menus.length ? { menus } : {}) } : { items: [], nota: SIN_RESULTADOS };
+}
+
+// ---------------------------------------------------------------- el negocio que dijo el cliente
+// La IA entiende "La Sirena", pero a veces escribe el NOMBRE donde va el código. No es un dato inventado: se resuelve aquí.
+//   está registrado → su código · no lo está → es un mandado a ese negocio (el nombre en pickup_text)
+// Devuelve { motivos, error }: con error, la IA tiene que corregirlo (o preguntarle al cliente).
+const DE_COMERCIO = ['comida', 'farmacia', 'supermercado'];
+async function resolverNegocio(ctx, salida, { draft, vistos, area, buscado, dicho }) {
+  const f = salida?.order_fields ?? {}, motivos = [];
+  // Lo mismo con un producto: si no es un código, es lo que pidió con sus palabras
+  for (const op of salida?.cart_ops ?? []) if (op.catalog_item_id && !uuidONull(op.catalog_item_id)) {
+    const nombre = String(op.catalog_item_id).replace(/[_-]+/g, ' ');
+    op.free_text ||= loNombraron(nombre, dicho) ? nombre : op.evidence;
+    delete op.catalog_item_id;
+    motivos.push('producto_sin_codigo');
+  }
+  const sinCodigo = f.merchant_id && !uuidONull(f.merchant_id);
+  const suyo = draft?.merchant?.name ?? draft?.pickup_text;
+  // En un paquete, pickup_text es de dónde se recoge, no un negocio donde comprar
+  const paquete = f.category === 'paqueteria' || (!f.category && draft?.kind === 'parcel') || [f.shipping_mode, draft?.shipping_mode].includes('intercity');
+  // Con comercio registrado, una dirección en pickup_text es la de ese comercio
+  if (draft?.merchant && f.pickup_text && !sinCodigo && !paquete && /\d|(?<!\p{L})(calle|c\/|av(enida)?|carretera|km)(?!\p{L})/iu.test(f.pickup_text)) delete f.pickup_text;
+  const nombre = sinCodigo ? f.merchant_id : !f.merchant_id && !paquete ? f.pickup_text : null;
+  if (sinCodigo) delete f.merchant_id;
+  const mandado = () => { f.category = paquete ? 'paqueteria' : 'mandados'; };
+  if (nombre) {
+    // El mismo negocio que ya tiene el pedido: no cambia nada
+    if (draft?.merchant && mismoNegocio(nombre, suyo)) { f.merchant_id = draft.merchant_id; delete f.pickup_text; return { motivos }; }
+    const yaSeSabe = draft && !draft.merchant_id && limpio(suyo) === limpio(nombre);   // el pedido ya es un mandado a ese negocio
+    const iguales = yaSeSabe ? [] : (await comerciosRegistrados(ctx, await areaParaBuscar(ctx, area))).filter((m) => mismoNegocio(nombre, m.name));
+    if (iguales.length === 1) {
+      f.merchant_id = iguales[0].id;
+      if (!paquete) f.category = iguales[0].category;
+      if (f.pickup_text && mismoNegocio(f.pickup_text, iguales[0].name)) delete f.pickup_text;
+      vistos.merchants.add(iguales[0].id);
+      motivos.push('negocio_por_nombre');
+    } else if (iguales.length) {
+      iguales.forEach((m) => vistos.merchants.add(m.id));
+      return { motivos, error: `varios_negocios: "${nombre}" puede ser ${iguales.slice(0, 5).map((m) => `${m.name} (merchant_id ${m.id})`).join(' o ')}. Pregúntale al cliente cuál es` };
+    } else if (!sinCodigo || loNombraron(nombre, [...dicho, suyo ?? ''])) {
+      f.pickup_text ||= nombre;
+      mandado();
+      if (sinCodigo) motivos.push('negocio_no_registrado_es_mandado');
+    } else if (claves(nombre).length && !DE_COMERCIO.includes(limpio(nombre))) {
+      return { motivos, error: `ai_guard:negocio_no_dicho: el cliente no ha dicho que lo quiera de "${nombre}". No pongas ese negocio en merchant_id, ni en pickup_text, ni en reply` };
+    }
+  }
+  // Ya se buscó en el catálogo y nadie registrado lo tiene: se compra como mandado
+  if (buscado && f.category === 'comida' && !f.merchant_id && !draft?.merchant_id && (salida?.cart_ops ?? []).some((o) => o.free_text && !o.catalog_item_id)) mandado();
+  return { motivos };
+}
+
+// Lo que el cliente ha dicho de ESTE pedido (sin el mensaje actual): desde el último mensaje de otro pedido y en las últimas 3 h
+function dichoDelPedido(ctx, mensajes, draft, texto) {
+  let desde = 0;
+  mensajes.forEach((m, k) => { if (m.order_id && m.order_id !== draft?.id) desde = k + 1; });
+  const t = mensajes.slice(desde).filter((m) => m.direction === 'in' && m.body && Date.parse(ahoraIso(ctx)) - Date.parse(m.created_at) < BORRADOR_VENCE_MS).map((m) => m.body);
+  if (t.at(-1) === texto) t.pop();
+  return t;
+}
+// La IA no supo corregirse: no se aplica nada dudoso ni se dice que quedó anotado. La primera vez el cliente solo tiene que
+// repetirlo; si vuelve a pasar en su próximo mensaje, lo atiende una persona.
+async function noEntendi(ctx, conv, draft, v, salida) {
+  const motivos = v?.motivos ?? [], hay = (x) => motivos.some((m) => m.startsWith(x));
+  if (conv.state?.fallos_ia >= 2) {
+    await guardarEstado(ctx, conv, { fallos_ia: 0 });
+    return escalar(ctx, conv, { motivo: 'el bot no entendió dos mensajes seguidos: ' + motivos.join('; '), orderId: draft?.id, contexto: { salida } });
+  }
+  return enviar(ctx, conv, { texto: hay('dos_negocios') ? `Este pedido ya es de *${draft?.merchant?.name ?? draft?.pickup_text}* 👍 Lo del otro negocio te lo llevamos en un pedido aparte, apenas confirmes este.`
+    : hay('item_no_disponible') ? 'Ese producto no está disponible ahora mismo 🙏 ¿Qué otra cosa te anoto?'
+    : draft?.items.length ? 'Disculpa, eso último no lo entendí bien 🙏 ¿Me lo escribes otra vez, con otras palabras?'
+    : 'Disculpa, no te entendí bien 🙏 ¿Me lo escribes otra vez? Dime qué quieres y de qué negocio.' }, draft?.id);
+}
+const NO_ES_MOTIVO = 'Eso no es motivo para pasar el chat a una persona: resuélvelo tú. Anota lo que sí entendiste y pregúntale al cliente, con palabras sencillas, solo lo que falta o lo que no quedó claro ' +
+  '(si algo no lo tenemos, dilo y sigue). Solo si es una emergencia, una queja, una receta, un problema con un pedido en curso o el cliente pide una persona, vuelve a escalar.';
+
 // ---------------------------------------------------------------- turno
+const CORRECCIONES = 2;   // veces que se le devuelve a la IA una salida con errores
+// Cloudflare corta en 50 llamadas externas por mensaje, y armar y mandar el resumen gasta unas 18. Pasado este punto (p.ej. Google
+// saturado: cada modelo que falla es otra llamada) la IA ya no busca ni corrige más: se contesta con lo que hay, nunca silencio
+const LLAMADAS_PARA_PENSAR = 26;
 export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre } = {}) {
   const cliente = await asegurarCliente(ctx, conv, nombre);
   const vistos = { items: new Set(conv.state?.vistos?.items ?? []), merchants: new Set(conv.state?.vistos?.merchants ?? []) };
   const resultados = [];
   let draft = await borrador(ctx, conv);
-  let r, salida, v, nota = null, reintento = false, fotos = [], menus = [];
+  let r, salida, v, nota = null, rechazada = null, correcciones = 0, reintento = false, buena = null, fotos = [], menus = [];
   let area = await areaDe(ctx, conv, draft, cliente);
-  // Mensajes anteriores del cliente (sin el actual): una cita de ahí es real, no inventada
-  const previos = (await historial(ctx, conv, 12)).filter((x) => x.autor === 'cliente').map((x) => x.texto);
-  if (previos.at(-1) === texto) previos.pop();
-
   // Lo que no cambia dentro del turno se lee una sola vez
-  const mensajes = await historial(ctx, conv);
+  const recientes = await mensajesRecientes(ctx, conv, 12);
+  const mensajes = comoHistorial(conv, recientes.slice(-8));
+  // Mensajes anteriores del cliente (sin el actual): una cita de ahí es real, no inventada
+  const previos = recientes.filter((m) => m.direction === 'in' && m.body).map((m) => m.body);
+  if (previos.at(-1) === texto) previos.pop();
+  const tema = dichoDelPedido(ctx, recientes, draft, texto);
   const negocio = await ajuste(ctx, 'business_name', 'Chamaquito Express');
   const enCurso = draft ? null : await pedidoEnCurso(ctx, cliente).then((o) => (o ? { code: o.code, status: o.status } : null));
+  const yaBusco = () => resultados.some((x) => BUSQUEDAS.includes(x.tool));
+  // El negocio que dijo el cliente y las reglas: qué se hace con lo que propuso la IA
+  const revisar = async () => {
+    const neg = await resolverNegocio(ctx, salida, { draft, vistos, area, buscado: yaBusco(),
+      dicho: [...recientes.map((m) => m.body ?? ''), texto, ...resultados.filter((x) => x.tool === 'lookup_business').map((x) => JSON.stringify(x))] });
+    const res = await verificar(ctx, salida, texto, draft, vistos, { buscoCatalogo: yaBusco(), previos, tema, area });
+    res.motivos.unshift(...neg.motivos, ...(neg.error ? [neg.error] : []));
+    if (neg.error) res.errores.unshift(neg.error);
+    return res;
+  };
+  // Se le devuelve a la IA con una nota (y, si se equivocó, con lo que había contestado)
+  const deNuevo = (aviso, suya = null) => { nota = aviso; rechazada = suya; };
   for (let paso = 0; paso < 5; paso++) {
+    const cabe = (tope) => paso < tope && (ctx.usadas?.() ?? 0) < LLAMADAS_PARA_PENSAR;   // ¿otra vuelta de la IA?
     const { z, otras } = await zonaParaIA(ctx, area);
     const ctxModelo = {
       negocio: negocio ?? 'Chamaquito Express',
@@ -138,16 +253,19 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
       hora_local: horaLocal(ahoraIso(ctx)),
       pedido_en_curso: enCurso,
       resultados_herramientas: resultados, mensajes, origen,
-      ...(nota ? { nota_sistema: nota } : {}),
+      ...(nota ? { nota_sistema: nota } : {}), ...(rechazada ? { tu_salida_anterior: rechazada } : {}),
     };
     r = await ctx.llm.json({ agente: 'cliente', user: JSON.stringify(ctxModelo) });
     if (r.error) {
-      await registrarIA(ctx, { conv, orderId: draft?.id, agente: 'cliente', r, valida: false, escalada: true });
-      return escalar(ctx, conv, { motivo: 'IA no disponible: ' + r.error, orderId: draft?.id });
+      await registrarIA(ctx, { conv, orderId: draft?.id, agente: 'cliente', r, valida: false, escalada: !buena });
+      if (!buena) return escalar(ctx, conv, { motivo: 'IA no disponible: ' + r.error, orderId: draft?.id });
+      ({ salida, v } = buena);   // la IA se cayó mientras afinaba un detalle: la respuesta anterior ya servía
+      v ??= await revisar();
+      break;
     }
-    salida = r.salida;
+    salida = structuredClone(r.salida);   // en el registro queda lo que dijo la IA, sin lo que corrija el sistema
     if (salida?.area) area = await fijarArea(ctx, conv, draft, salida.area, [texto, ...previos]) ?? area;
-    if (salida?.action === 'tools' && salida.tool_requests?.length && paso < 3) {
+    if (salida?.action === 'tools' && salida.tool_requests?.length && cabe(3)) {
       for (const t of salida.tool_requests) {
         // la misma búsqueda dos veces no trae nada nuevo
         const igual = resultados.find((x) => x.tool === t.tool && (x.args.query ?? '') === (t.query ?? '') && (x.args.merchant_id ?? '') === (t.merchant_id ?? ''));
@@ -159,64 +277,83 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
     // Ya buscó bastante: tiene que responder con lo que hay (nunca un "dame un segundo" que se queda colgado)
     if (salida?.action === 'tools') {
       await registrarIA(ctx, { conv, orderId: draft?.id, agente: 'cliente', r, motivos: ['demasiadas_busquedas'], valida: false });
-      if (paso < 4) { nota = 'Ya no hay más búsquedas en este turno. Responde AHORA (action "reply") con lo que hay en resultados_herramientas. ' + SIN_RESULTADOS; continue; }
+      if (paso < 4) { deNuevo('Ya no hay más búsquedas en este turno. Responde AHORA (action "reply") con lo que hay en resultados_herramientas. ' + SIN_RESULTADOS); continue; }
       salida = { ...salida, action: 'reply', tool_requests: [] };
       if (PROMETE_BUSCAR.test(salida.reply) || !salida.reply) salida.reply = RESPUESTA_SIN_RESULTADOS;
     }
-    // Red: "déjame ver…" sin pedir herramientas, o escalar por una simple pregunta de precios/menú → que lo vuelva a hacer
-    if (!reintento && paso < 3) {
-      const yaBusco = resultados.some((x) => BUSQUEDAS.includes(x.tool));
-      const promete = salida?.action !== 'tools' && !yaBusco && PROMETE_BUSCAR.test(salida?.reply ?? '');
+    // Red: "déjame ver…" sin pedir herramientas, preguntar lo que ya dijo, o querer pasar el chat a una persona sin motivo → que lo vuelva a hacer
+    if (!reintento && cabe(3)) {
+      const promete = salida?.action !== 'tools' && !yaBusco() && PROMETE_BUSCAR.test(salida?.reply ?? '');
       const repregunta = yaLoDijo(salida, texto);
+      const olvido = !draft?.items.length && draft?.kind !== 'parcel' && olvidoAnotar(salida, tema);   // lo dijo antes y no hay nada anotado
       const enOtra = await zonaNuestra(ctx, area, salida);   // lo dio por fuera, pero es otra provincia que sí atendemos
-      const escalaPorPrecio = (salida?.action === 'escalate' || salida?.need_human) && salida?.need_human_reason === 'unverified_price';
-      if (promete || escalaPorPrecio || repregunta || enOtra) {
-        reintento = true;
-        nota = enOtra ? `Ese lugar SÍ lo atendemos: pertenece a "${enOtra}". Pon area: "${enOtra}" y sigue con el pedido normal (si es llevar algo de una zona nuestra a otra, regla 13).`
-          : repregunta ? 'El cliente YA dijo lo que quiere en este mensaje. No se lo vuelvas a preguntar: anótalo en cart_ops (con evidence) y order_fields, y pide solo lo que falta.'
-          : promete
-          ? 'Dijiste que ibas a buscar pero no pediste herramientas. Pide search_catalog o list_merchants ahora (action "tools").'
-          : 'No escales por precios ni por el menú: pide search_catalog y pon los ids en show_items; el sistema muestra los precios reales.';
-        await registrarIA(ctx, { conv, orderId: draft?.id, agente: 'cliente', r, motivos: [enOtra ? 'zona_nuestra' : repregunta ? 'ya_lo_dijo' : promete ? 'promete_buscar_sin_herramienta' : 'escala_por_precio'], valida: false });
+      const sinRazon = escalaSinRazon(salida, texto);
+      const [motivo, aviso] = enOtra ? ['zona_nuestra', `Ese lugar SÍ lo atendemos: pertenece a "${enOtra}". Pon area: "${enOtra}" y sigue con el pedido normal (si es llevar algo de una zona nuestra a otra, regla 13).`]
+        : repregunta ? ['ya_lo_dijo', 'El cliente YA dijo lo que quiere en este mensaje. No se lo vuelvas a preguntar: anótalo en cart_ops (con evidence) y order_fields, y pide solo lo que falta.']
+        : promete ? ['promete_buscar_sin_herramienta', 'Dijiste que ibas a buscar pero no pediste herramientas. Pide search_catalog o list_merchants ahora (action "tools").']
+        : sinRazon && salida.need_human_reason === 'unverified_price' ? ['escala_por_precio', 'No escales por precios ni por el menú: pide search_catalog y pon los ids en show_items; el sistema muestra los precios reales.']
+        : sinRazon ? ['escala_sin_razon:' + salida.need_human_reason, NO_ES_MOTIVO]
+        : olvido ? ['olvido_anotar', `El cliente ya dijo lo que quiere en un mensaje anterior ("${olvido.slice(0, 160)}") y el pedido no tiene nada anotado. Si sigue siendo eso, anótalo en cart_ops (en evidence, esas mismas palabras) junto con lo que dijo ahora, y no se lo vuelvas a preguntar.`]
+        : [];
+      if (motivo) {
+        reintento = true; deNuevo(aviso);
+        if (['ya_lo_dijo', 'olvido_anotar'].includes(motivo)) buena = { salida };
+        await registrarIA(ctx, { conv, orderId: draft?.id, agente: 'cliente', r, motivos: [motivo], valida: false });
         continue;
       }
     }
-    v = await verificar(ctx, salida, texto, draft, vistos, resultados.some((x) => BUSQUEDAS.includes(x.tool)), previos, area);
+    v = await revisar();
+    // Un negocio dudoso ya se quitó: con otro intento por delante, que lo corrija; en el último, lo demás sí sirve
+    const quedaIntento = correcciones < CORRECCIONES && cabe(4);
+    if (v.errores.length && v.decision !== 'escalate' && quedaIntento) v.decision = 'retry';
     await registrarIA(ctx, { conv, orderId: draft?.id, agente: 'cliente', r, motivos: v.motivos,
       valida: v.decision !== 'retry', escalada: v.decision === 'escalate' });
     // No buscó en el catálogo antes de hablar del menú: el sistema busca por las palabras del cliente y se lo da
-    if (v.decision === 'retry' && v.motivos.some((x) => x.startsWith('debe_buscar')) && paso < 4) {
+    if (v.decision === 'retry' && v.motivos.some((x) => x.startsWith('debe_buscar')) && cabe(4)) {
       resultados.push({ tool: 'search_catalog', args: { tool: 'search_catalog', query: texto, por: 'sistema' },
         result: await busquedaDelSistema(ctx, texto, draft, vistos, area) });
-      nota = 'El sistema ya buscó en el catálogo por ti (resultados_herramientas). Responde con esos resultados: pon los ids en show_items; si no hay, dilo y ofrece lo que sí hay.';
+      deNuevo('El sistema ya buscó en el catálogo por ti (resultados_herramientas). Responde con esos resultados: pon los ids en show_items; si no hay, dilo y ofrece lo que sí hay.');
       continue;
     }
     // Dice que manda una foto que no existe o que la IA no ha visto: que lo corrija
     fotos = await fotosEnviables(ctx, salida?.show_photos, vistos.items);
     // Pidió el menú y solo se encontró un comercio con menú en foto: va aunque la IA olvide marcarlo
-    const conMenu = [...new Set(resultados.flatMap((x) => x.result?.menus ?? []).map((m) => m.merchant_id))];
+    const losMenus = resultados.flatMap((x) => x.result?.menus ?? []), conMenu = [...new Set(losMenus.map((m) => m.merchant_id))];
+    if (salida.show_menu && !uuidONull(salida.show_menu)) salida.show_menu = losMenus.find((m) => mismoNegocio(salida.show_menu, m.merchant ?? ''))?.merchant_id ?? salida.show_menu;   // puso el nombre
     const hayItems = resultados.some((x) => (Array.isArray(x.result) ? x.result : x.result?.items ?? []).some((i) => i.merchant));
     if (NOMBRA_MENU.test(texto) && ['browse', 'greeting', 'other'].includes(salida.intent) && !salida.cart_ops?.length && !uuidONull(salida.show_menu) && conMenu.length === 1) salida.show_menu = conMenu[0];
     menus = await menusEnviables(ctx, uuidONull(salida.show_menu), vistos.merchants);
     const faltaMenu = !menus.length && (salida.show_menu || (prometeMenu(salida.reply) && !salida.show_items?.length && !salida.show_place && !(PIDE_MENU.test(texto) && hayItems)));
-    if (['apply', 'confirm'].includes(v.decision) && !reintento && paso < 4 && faltaMenu) {
-      reintento = true;
-      nota = 'No hay menú en foto que enviar: show_menu solo admite el merchant_id de un comercio que venga en "menus" o con has_menu true. Usa show_items con productos del catálogo, o di con honestidad que no tienes ese menú.';
+    if (['apply', 'confirm'].includes(v.decision) && !reintento && cabe(4) && faltaMenu) {
+      reintento = true; buena = { salida, v };
+      deNuevo('No hay menú en foto que enviar: show_menu solo admite el merchant_id de un comercio que venga en "menus" o con has_menu true. Usa show_items con productos del catálogo, o di con honestidad que no tienes ese menú.');
       continue;
     }
-    if (['apply', 'confirm'].includes(v.decision) && !fotos.length && !menus.length && !reintento && paso < 4 && (salida.show_photos?.length || prometeFoto(salida.reply))) {
-      reintento = true;
-      nota = 'No hay foto que enviar: show_photos solo admite ids de search_catalog con has_image true. Pon esos ids, o di con honestidad que no tienes foto de eso y describe el producto con los datos del catálogo.';
+    if (['apply', 'confirm'].includes(v.decision) && !fotos.length && !menus.length && !reintento && cabe(4) && (salida.show_photos?.length || prometeFoto(salida.reply))) {
+      reintento = true; buena = { salida, v };
+      deNuevo('No hay foto que enviar: show_photos solo admite ids de search_catalog con has_image true. Pon esos ids, o di con honestidad que no tienes foto de eso y describe el producto con los datos del catálogo.');
       continue;
     }
-    if (v.decision === 'retry' && !reintento) { reintento = true; nota = 'Tu salida anterior fue rechazada: ' + v.motivos.join('; ') + '. Corrígela.'; continue; }
+    if (v.decision === 'retry' && quedaIntento) {
+      correcciones++;
+      // Le faltan los códigos: el sistema los busca y se los da
+      const comercio = uuidONull(salida.order_fields?.merchant_id) ?? draft?.merchant_id;
+      if (v.motivos.some((x) => /^(ai_guard:item_|free_text_en_|no_esta_en_el_menu|item_no_disponible)/.test(x)) && (comercio || !yaBusco()) && !resultados.some((x) => x.args.por === 'sistema' && x.args.merchant_id === comercio)) {
+        resultados.push({ tool: 'search_catalog', args: { tool: 'search_catalog', merchant_id: comercio, por: 'sistema' }, result: await buscarParaIA(ctx, salida, comercio, vistos, area) });
+      }
+      deNuevo('Tu salida anterior (tu_salida_anterior) fue rechazada: ' + v.errores.map((x) => x.replace(/^ai_guard:/, '')).join('; ') + '. Corrige eso y conserva lo demás.',
+        Object.fromEntries(['action', 'intent', 'reply', 'cart_ops', 'order_fields'].filter((k) => salida?.[k] !== undefined)
+          .map((k) => [k, JSON.parse(JSON.stringify(salida[k], (c, x) => (c.startsWith('_') ? undefined : x)))])));
+      continue;
+    }
     break;
   }
   const stale = (v?.motivos ?? []).filter((x) => x.startsWith('precio_referencial:')).map((x) => x.split(':')[1]);
+  const fallo = !v || v.decision === 'retry';
   await guardarEstado(ctx, conv, { stale: [...new Set([...(conv.state?.stale ?? []), ...stale])].slice(-30), vistos: { items: [...vistos.items].slice(-60), merchants: [...vistos.merchants].slice(-30) },
-    ultima_intencion: salida?.intent ?? null });
+    ultima_intencion: salida?.intent ?? null, fallos_ia: fallo ? (conv.state?.fallos_ia ?? 0) + 1 : 0 });
 
-  if (!v || v.decision === 'retry') return escalar(ctx, conv, { motivo: 'salida de IA inválida dos veces: ' + (v?.motivos ?? []).join('; '), orderId: draft?.id });
+  if (fallo) return noEntendi(ctx, conv, draft, v, salida);
   if (v.decision === 'escalate') return escalar(ctx, conv, { motivo: v.motivos.join('; '), orderId: draft?.id, contexto: { salida } });
 
   if (v.decision === 'confirm') {
@@ -248,7 +385,7 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
   else if (!fotos.length && !menus.length && prometeFoto(salida.reply)) salida.reply = 'Ahora mismo no tengo foto de ese producto 🙏 ¿Te lo anoto o quieres ver otra cosa?';
   const res = await aplicarCliente(ctx, conv, cliente, salida, v);
   if (menus.length) {
-    const [c] = await ctx.db.select('merchants', { where: { id: menus[0].merchant_id }, limit: 1 });
+    const [c] = await porIds(ctx, 'merchants', [menus[0].merchant_id]);
     await enviarMenus(ctx, conv, menus, c?.name ?? 'Menú');
   }
   if (fotos.length) await enviarFotos(ctx, conv, fotos);
@@ -265,10 +402,10 @@ const PIDE_MENU = /precio|cu[aá]nto (cuesta|vale|sale|es|son|cobran)|men[uú]|l
 // Lista con precios REALES del catálogo (la IA solo elige qué mostrar; las cifras salen de la base)
 async function textoMenu(ctx, ids) {
   if (!ids?.length) return '';
-  const items = (await ctx.db.select('catalog_items', { where: { id: ['in', ids] } })).filter((i) => i.is_available);
+  const items = (await porIds(ctx, 'catalog_items', ids)).filter((i) => i.is_available);
   if (!items.length) return '';
   const mids = [...new Set(items.map((i) => i.merchant_id))];
-  const comercios = new Map((await ctx.db.select('merchants', { where: { id: ['in', mids] } })).map((m) => [m.id, m.name]));
+  const comercios = new Map((await porIds(ctx, 'merchants', mids)).map((m) => [m.id, m.name]));
   const dias = Number(await ajuste(ctx, 'price_stale_days', 7));
   const viejo = (i) => Date.parse(ahoraIso(ctx)) - Date.parse(i.last_verified_at) > dias * 864e5;
   const orden = new Map(ids.map((id, n) => [id, n]));
@@ -284,24 +421,25 @@ async function textoMenu(ctx, ids) {
   return '\n\n' + bloques.join('\n\n') + (hayViejo ? '\n\n* precio de referencia, se confirma en el resumen' : '') + '\n\n_El delivery se calcula con tu ubicación._';
 }
 
-async function verificar(ctx, salida, texto, draft, vistos, buscoCatalogo = false, previos = [], area = null) {
-  const ids = [...vistos.items];
-  const items = ids.length ? await ctx.db.select('catalog_items', { where: { id: ['in', ids] } }) : [];
+async function verificar(ctx, salida, texto, draft, vistos, { buscoCatalogo = false, previos = [], tema = [], area = null } = {}) {
+  const items = await porIds(ctx, 'catalog_items', [...vistos.items, ...(draft?.items ?? []).map((i) => i.catalog_item_id).filter(Boolean)]);
   const mids = [...vistos.merchants, ...(draft?.merchant_id ? [draft.merchant_id] : [])];
-  const comercios = mids.length ? await ctx.db.select('merchants', { where: { id: ['in', mids] } }) : [];
+  const comercios = await porIds(ctx, 'merchants', mids);
   // Lo pedido en texto a un comercio registrado: ¿está en su menú en foto?
   const mio = uuidONull(salida?.order_fields?.merchant_id) ?? draft?.merchant_id;
   const menuTexto = mio && (salida?.cart_ops ?? []).some((o) => o.free_text && !o.catalog_item_id)
     ? (await menusEnviables(ctx, mio, new Set(mids))).map((m) => m.texto).join(' | ') : '';
   return verificarTurnoCliente(salida, SCHEMA(), {
-    menuTexto, texto, buscoCatalogo, pideFoto: pideFoto(texto), textosPrevios: previos, ahora: new Date(ahoraIso(ctx)), precioViejoDias: Number(await ajuste(ctx, 'price_stale_days', 7)),
+    menuTexto, texto, buscoCatalogo, pideFoto: pideFoto(texto), textosPrevios: previos, textosTema: tema, ahora: new Date(ahoraIso(ctx)), precioViejoDias: Number(await ajuste(ctx, 'price_stale_days', 7)),
     categoria: salida?.order_fields?.category ?? draft?.category_id, merchantActual: draft?.merchant_id, envioMarcado: draft?.shipping_mode === 'intercity', lugaresFuera: (await zonaParaIA(ctx, area)).z?.fuera ?? [],
     catalogo: new Map(items.map((i) => [i.id, i])), comercios: new Map(comercios.map((m) => [m.id, m])),
+    borrador: draft ? { negocio: draft.kind === 'parcel' ? null : draft.merchant?.name ?? draft.pickup_text, items: draft.items, categoria: draft.category_id } : null,
   });
 }
 
 function resumenParaIA(d) {
   return { code: d.code, estado: d.status, comercio: d.merchant ? { id: d.merchant.id, nombre: d.merchant.name } : null, categoria: d.category_id,
+    ...(!d.merchant && d.pickup_text ? { [d.kind === 'parcel' ? 'se_recoge_en' : 'se_compra_en']: d.pickup_text } : {}),
     items: d.items.map((i) => ({ catalog_item_id: i.catalog_item_id, descripcion: i.description, cantidad: Number(i.qty) })),
     tiene_pin: d.dropoff_lat != null || d.pickup_lat != null, referencia: d.dropoff_reference, pago: d.payment_plan ?? null,
     envio: d.shipping_mode === 'intercity' ? { destino: d.destination_place, aprobacion: d.owner_approval?.status ?? 'sin_pedir', notas: d.notes } : 'local' };
@@ -312,19 +450,22 @@ const PROMETE_RESUMEN = /(te|le) (preparo|mando|env[ií]o|dejo|paso|hago|armo)[^
 export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegida = null) {
   let d = await borrador(ctx, conv);
   let reabierto = false;
-  const faltabaAntes = d ? faltantes(d).length : null;
+  const faltabaAntes = d ? faltantes(d).length : 1;   // sin pedido todavía, faltaba todo
   const f = salida.order_fields ?? {};
-  const ops = salida.cart_ops ?? [];
-  const idsItems = ops.map((o) => o.catalog_item_id).filter(Boolean);
-  const catalogo = idsItems.length ? await ctx.db.select('catalog_items', { where: { id: ['in', idsItems] } }) : [];
+  // Primero lo que se quita y después lo que se agrega, venga en el orden que venga
+  const ops = [...(salida.cart_ops ?? [])].sort((a, b) => ({ clear: 0, remove: 1 }[a.op] ?? 2) - ({ clear: 0, remove: 1 }[b.op] ?? 2));
+  const catalogo = await porIds(ctx, 'catalog_items', ops.map((o) => o.catalog_item_id).filter(Boolean));
   const porId = new Map(catalogo.map((i) => [i.id, i]));
 
   const merchantId = f.merchant_id ?? d?.merchant_id ?? catalogo[0]?.merchant_id ?? null;
   let categoria = f.category ?? d?.category_id ?? null;
-  if (!categoria && merchantId) categoria = (await ctx.db.select('merchants', { where: { id: merchantId }, limit: 1 }))[0]?.category_id;
+  if (!categoria && merchantId) categoria = (await porIds(ctx, 'merchants', [merchantId]))[0]?.category_id;
   const interurbano = f.shipping_mode === 'intercity' || (d?.shipping_mode === 'intercity' && f.shipping_mode !== 'local');
   if (interurbano && !categoria) categoria = 'paqueteria';
   const hayAlgo = ops.length || Object.keys(f).length;
+  // Sin un comercio registrado es un mandado: lo que ya dijo queda anotado desde ahora (antes se perdía callado hasta saber el negocio)
+  const hayDatos = ops.length || f.pickup_text || f.dropoff_reference || f.notes || (f.payment_method && f.payment_method !== 'unknown') || (v?.montos ?? []).length;
+  if (!d && !merchantId && hayDatos && DE_COMERCIO.includes(categoria)) categoria = 'mandados';
 
   // El cliente cancela o cierra el tema: el borrador se descarta (lo que mande después es otra cosa)
   const textoCliente = v?.texto ?? salida._texto ?? '';
@@ -349,7 +490,7 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
       customer_name_snapshot: cliente.name, merchant_id: merchantId, dropoff_lat: pin?.lat ?? null, dropoff_lng: pin?.lng ?? null,
       ...(conv.state?.area_id ? { area_id: conv.state.area_id } : {}) });   // la base decide: comercio → pin → esta
     await guardarEstado(ctx, conv, { draft_order_id: nuevo.id, pin: null });
-    d = await cargarPedido(ctx, nuevo.id);
+    d = { ...nuevo, items: [], merchant: merchantId ? (await porIds(ctx, 'merchants', [merchantId]))[0] : undefined, customer: cliente };
   }
 
   if (d) {
@@ -357,22 +498,38 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
       await ctx.db.rpc('fn_transition_order', { p_order: d.id, p_to: 'draft', p_actor: 'ai', p_actor_id: null, p_reason: 'cliente cambia' });
       reabierto = true;
     }
+    const cambios = await otroNegocio(ctx, d, f, ops, interurbano);
+    const sinNada = !d.items.length;   // al llegar este mensaje no había ningún producto anotado
+    const sueltos = d.items.some((i) => !i.catalog_item_id) && ops.some((o) => o.op === 'add' && o.catalog_item_id) &&
+      (!!cambios.merchant_id || (d.kind === 'catalog' && !(await menusEnviables(ctx, d.merchant_id, new Set([d.merchant_id]))).length));
+    const nuevos = [];
     for (const op of ops) {
-      if (op._repetida) continue;   // ya se aplicó cuando el cliente lo dijo
-      if (op.op === 'clear') { await ctx.db.borrar('order_items', { order_id: d.id }); d.items = []; continue; }
-      const existente = d.items.find((i) => (op.catalog_item_id && i.catalog_item_id === op.catalog_item_id) ||
-        (op.free_text && i.description === op.free_text));
+      if (op.op === 'clear') { if (!op._repetida) { await ctx.db.borrar('order_items', { order_id: d.id }); d.items = []; } continue; }
+      // "Una pizza", anotada antes de saber de qué comercio, es este producto de su catálogo (no otro más)
+      const deCatalogo = op.op === 'add' && op.catalog_item_id ? porId.get(op.catalog_item_id) : null;
+      const sueltosHoy = sueltos && deCatalogo?.is_available ? d.items.filter((i) => !i.catalog_item_id) : [];
+      const suelto = sueltosHoy.find((i) => enMenu(deCatalogo.name, i.description)) ?? sueltosHoy.find((i) => enMenu(op.evidence, i.description));   // "una fría" = Cerveza Presidente
+      if (suelto) {
+        Object.assign(suelto, { catalog_item_id: deCatalogo.id, description: deCatalogo.name });
+        await ctx.db.update('order_items', { id: suelto.id }, { catalog_item_id: deCatalogo.id, description: deCatalogo.name, unit_price_minor: deCatalogo.price_minor, source: 'catalog',
+          ...(op.qty && !op._repetida ? { qty: Math.max(1, Number(op.qty)) } : {}) });
+        continue;
+      }
+      // Lo dijo en otro mensaje: ya se anotó entonces. Si el pedido está vacío, no se anotó: se anota ahora
+      if (op._repetida && !(op._tema && op.op === 'add' && sinNada)) continue;
+      const existente = itemDe(op, d.items);
       if (op.op === 'remove' && existente) { await ctx.db.borrar('order_items', { id: existente.id }); d.items = d.items.filter((i) => i !== existente); continue; }
       const cant = Math.max(1, Number(op.qty ?? 1));
       if (existente) { await ctx.db.update('order_items', { id: existente.id }, { qty: op.op === 'set_qty' ? cant : Number(existente.qty) + cant }); continue; }
       if (op.op !== 'add' && op.op !== 'set_qty') continue;
       if (op.free_text && !op.catalog_item_id && !op._menu && !['farmacia', 'supermercado', 'mandados', 'paqueteria'].includes(d.category_id)) continue;
       const ci = op.catalog_item_id ? porId.get(op.catalog_item_id) : null;
-      if (op.catalog_item_id && (!ci || !ci.is_available)) continue;      // las guardas ya escalaron lo inventado
-      await ctx.db.insert('order_items', { order_id: d.id, catalog_item_id: ci?.id ?? null, description: ci?.name ?? op.free_text,
+      if (ci ? !ci.is_available : op.catalog_item_id || !op.free_text) continue;      // las guardas ya pararon lo inventado
+      nuevos.push({ order_id: d.id, catalog_item_id: ci?.id ?? null, description: ci?.name ?? op.free_text,
         qty: cant, unit_price_minor: ci ? ci.price_minor : null, source: ci ? 'catalog' : 'free_text' });
     }
-    const cambios = {};
+    // Todos de una vez (una lista larga del súper no puede gastar una llamada por producto), en el orden en que los pidió
+    if (nuevos.length) await ctx.db.insert('order_items', nuevos.map((x, k) => (ctx._turno?.desde ? { ...x, created_at: new Date(ctx._turno.desde + k).toISOString() } : x)));
     if (interurbano && d.shipping_mode !== 'intercity') {
       cambios.shipping_mode = 'intercity';
       // el pin que mandó el cliente es dónde se recoge, no dónde se entrega
@@ -385,13 +542,16 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
     if (f.dropoff_reference) cambios.dropoff_reference = f.dropoff_reference;
     // Le pedimos la referencia y contestó con ella, pero la IA no la anotó: la guarda el sistema
     else if (!d.dropoff_reference && conv.state?.pide_ref === d.id && esReferencia(textoCliente, ops, f)) cambios.dropoff_reference = textoCliente.trim().slice(0, 200);
-    if (f.pickup_text) cambios.pickup_text = f.pickup_text;
+    if (f.pickup_text && !d.merchant_id) cambios.pickup_text = f.pickup_text;
     if (f.notes) cambios.notes = f.notes;
     if (f.recipient_name) cambios.customer_name_snapshot = f.recipient_name;
     const plan = { ...(d.payment_plan || {}) };
     if (f.payment_method && f.payment_method !== 'unknown') plan.method = f.payment_method;
     if (f.payment_currency && f.payment_currency !== 'unknown') plan.currency = f.payment_currency;
-    for (const m of v.montos ?? []) {
+    // Un monto que ya había dicho antes solo cuenta si no quedó anotado
+    const anotado = { tender: plan.tender_minor != null, budget: !sinNada || d.product_amount_estimated_minor != null, tip: Number(d.tip_minor) > 0 };
+    const montos = (v.montos ?? []).filter((m) => !m.repetido || !anotado[m.kind]);
+    for (const m of montos) {
       const moneda = m.currency === 'unspecified' || m.currency === 'mixed' ? monedaElegida : m.currency;
       if (!moneda) continue;
       if (m.kind === 'tender') { plan.tender_minor = m.minor; plan.currency = moneda; plan.method = plan.method ?? 'cash'; }
@@ -400,11 +560,11 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
       if (m.kind === 'tip') cambios.tip_minor = moneda === d.currency ? m.minor : equivalente(m.minor, moneda, d.currency, await tasaActual(ctx));
     }
     // Dijo el precio de varias cosas ("un pollo de dos y medio y un jugo de uno y medio"): el total se sabe en caja, no se toma solo el último
-    if ((v.montos ?? []).filter((m) => m.kind === 'budget').length > 1) cambios.product_amount_estimated_minor = null;
+    if (montos.filter((m) => m.kind === 'budget').length > 1) cambios.product_amount_estimated_minor = null;
     if (Object.keys(plan).length) cambios.payment_plan = plan;
     if (Object.keys(cambios).length) await ctx.db.update('orders', { id: d.id }, cambios);
-    await recalcularEstimado(ctx, d.id);
     d = await cargarPedido(ctx, d.id);
+    await recalcularEstimado(ctx, d);
   }
 
   if (salida.intent === 'ready_for_summary' && d) return intentarResumen(ctx, conv, d, salida.reply);
@@ -421,16 +581,32 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
   return enviar(ctx, conv, { texto: salida.reply + await textoMenu(ctx, salida.show_items) + lineaLugar + lineaTasa }, d?.id);
 }
 
-async function recalcularEstimado(ctx, orderId) {
-  const [o] = await ctx.db.select('orders', { where: { id: orderId }, limit: 1 });
-  const items = (await ctx.db.select('order_items', { where: { order_id: orderId } }));
-  const conPrecio = items.filter((i) => i.unit_price_minor != null);
-  if (conPrecio.length && conPrecio.length === items.length && o.kind === 'catalog') {
-    await ctx.db.update('orders', { id: orderId }, { product_amount_estimated_minor: conPrecio.reduce((s, i) => s + Number(i.line_total_minor), 0) });
-  } else if (conPrecio.length && o.kind === 'catalog' && Number(o.product_amount_estimated_minor) === conPrecio.reduce((s, i) => s + Number(i.line_total_minor), 0)) {
-    // Se agregó algo sin precio (del menú en foto): la suma anterior ya no es el total, se sabe en caja
-    await ctx.db.update('orders', { id: orderId }, { product_amount_estimated_minor: null });
-  }
+// El cliente dijo el negocio después de empezar, o se cambió de negocio: el pedido pasa a ser de ese. Devuelve qué cambiar en él.
+// Nunca mueve a otro negocio productos de uno que ya se sabía (eso lo paran las guardas: "dos_negocios")
+async function otroNegocio(ctx, d, f, ops, interurbano) {
+  if (d.kind === 'parcel' || interurbano || f.category === 'paqueteria') return {};
+  const suyo = d.merchant?.name ?? d.pickup_text, vacio = !queQueda(d.items, ops).length;
+  let comercio = null;
+  if (f.merchant_id && f.merchant_id !== d.merchant_id) {
+    [comercio] = await porIds(ctx, 'merchants', [f.merchant_id]);
+    if (!comercio || !(vacio || !suyo || mismoNegocio(suyo, comercio.name))) return {};
+  } else if (f.merchant_id || !d.merchant_id || f.category !== 'mandados' || !f.pickup_text || !vacio) return {};
+  const [cat] = await ctx.db.select('categories', { where: { id: comercio?.category_id ?? 'mandados' }, limit: 1 });
+  const cambios = { merchant_id: comercio?.id ?? null, category_id: cat.id, kind: cat.default_order_kind, ...(comercio ? { pickup_text: null } : {}),
+    ...(d.merchant_id ? { product_amount_estimated_minor: null } : {}) };   // la suma era de los productos del otro
+  Object.assign(d, { merchant_id: cambios.merchant_id, category_id: cat.id, kind: cat.default_order_kind, merchant: comercio ?? undefined });
+  return cambios;
+}
+
+// d: el pedido recién leído. Lo que cambie en la base queda también en él.
+const actualizar = async (ctx, d, cambios) => Object.assign(d, (await ctx.db.update('orders', { id: d.id }, cambios))[0]);
+async function recalcularEstimado(ctx, d) {
+  const conPrecio = d.items.filter((i) => i.unit_price_minor != null), suma = conPrecio.reduce((s, i) => s + Number(i.line_total_minor), 0);
+  if (d.kind !== 'catalog' || !conPrecio.length) return;
+  const antes = d.product_amount_estimated_minor == null ? null : Number(d.product_amount_estimated_minor);
+  // Se agregó algo sin precio (del menú en foto): la suma anterior ya no es el total, se sabe en caja
+  const ahora = conPrecio.length === d.items.length ? suma : antes === suma ? null : antes;
+  if (ahora !== antes) await actualizar(ctx, d, { product_amount_estimated_minor: ahora });
 }
 
 // ---------------------------------------------------------------- resumen (lo arma el sistema)
@@ -487,9 +663,7 @@ export async function intentarResumen(ctx, conv, d, replyIA) {
     nuevoPlan.rate = tasa;                       // se congela la tasa que ve el cliente
   }
   const stale = d.items.some((i) => i.catalog_item_id && conv.state?.stale?.includes(i.catalog_item_id));
-  await ctx.db.update('orders', { id: d.id }, { delivery_fee_minor: q.fee_minor, delivery_quote: { ...q, precio_referencial: stale, origen_aprox: origenAprox },
-    payment_plan: nuevoPlan });
-  d = await cargarPedido(ctx, d.id);
+  await actualizar(ctx, d, { delivery_fee_minor: q.fee_minor, delivery_quote: { ...q, precio_referencial: stale, origen_aprox: origenAprox }, payment_plan: nuevoPlan });
 
   // ¿El billete anunciado alcanza?
   const t = total(d);
@@ -636,7 +810,7 @@ export async function ubicacionCliente(ctx, conv, lat, lng, { silencioso = false
     if (!z.ok) return fueraDeZonaPorPin(ctx, conv, z, d.id);
     return enviarSi({ texto: '📍 Listo, ahí recogemos el paquete ✅' }, d.id);
   }
-  await ctx.db.update('orders', { id: d.id }, { dropoff_lat: lat, dropoff_lng: lng });
+  await actualizar(ctx, d, { dropoff_lat: lat, dropoff_lng: lng });
   if (!z.ok) return fueraDeZonaPorPin(ctx, conv, z, d.id);
   if (!d.dropoff_reference) {
     if (conv.state?.pide_ref !== d.id) await guardarEstado(ctx, conv, { pide_ref: d.id });
@@ -644,7 +818,7 @@ export async function ubicacionCliente(ctx, conv, lat, lng, { silencioso = false
   }
   if (silencioso) return null;
   // Con el pin puede quedar completo: va el resumen (o lo que todavía falte), nunca un "recibido" que deja el pedido parado
-  return intentarResumen(ctx, conv, await cargarPedido(ctx, d.id));
+  return intentarResumen(ctx, conv, d);
 }
 
 // Textos del cliente de los últimos minutos que todavía no armaron un pedido (sin saludos ni el pin mismo)

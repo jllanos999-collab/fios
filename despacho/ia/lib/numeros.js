@@ -133,6 +133,31 @@ export function parsearMonto(texto) {
   return { value, minor: Math.round(value * 100), currency, ambiguous, source: 'words' };
 }
 
+// Los números que se dicen en un texto, cada uno COMPLETO: "pago con un papel de mil quinientos" → ['mil quinientos'].
+// "una pizza" o "media libra" no son números de dinero.
+const COMO_SE_DICE = { do: 'dos', tre: 'tres', sinco: 'cinco', sei: 'seis', nuebe: 'nueve', media: 'medio' };
+export function numerosDichos(texto) {
+  const w = normalizar(texto).replace(/(\d)[.,](?=\d)/g, '$1').replace(/(\d)(?=[a-z$])|([a-z$])(?=\d)/g, '$1$2 ').replace(/[^a-z0-9 ]/g, ' ').split(' ').filter(Boolean)
+    .map((x, i, l) => (x in COMO_SE_DICE && (x === 'media' || l[i + 1] === 'y' || l[i + 1] === 'mil') ? COMO_SE_DICE[x] : x));
+  const esNum = (x) => x != null && (/^\d+$/.test(x) || x in UNIDADES || ['mil', 'millon', 'millones', 'medio'].includes(x));
+  const salida = [];
+  for (let i = 0; i < w.length; i++) {
+    if (!esNum(w[i])) continue;
+    let j = i;
+    // "mil y medio", "treinta y cinco" son un solo número; "500 y 2 refrescos" son dos cosas
+    while (w[j] !== 'medio' && (esNum(w[j + 1]) || (['y', 'con'].includes(w[j + 1]) && (w[j + 2] === 'medio' || (esNum(w[j + 2]) && !/\d/.test(w[j] + w[j + 2])))))) j++;
+    const tramo = w.slice(i, j + 1).filter((x, k, l) => !(k === 0 && l.length > 1 && x === 'un'));
+    if (tramo.length > 1 || !['un', 'una', 'uno', 'medio'].includes(tramo[0])) salida.push(tramo.join(' '));
+    i = j;
+  }
+  return salida;
+}
+// ¿La cita dice el mismo monto que el texto, aunque se salte palabras? "pago con mil" sale de "pago con un papel de mil", pero no de "mil quinientos"
+export function mismoMonto(cita, texto) {
+  const a = numerosDichos(cita), b = numerosDichos(texto);
+  return a.length > 0 && a.every((x) => b.includes(x)) && (monedaDe(normalizar(cita)) !== 'USD' || ['USD', 'mixed'].includes(monedaDe(normalizar(texto))));
+}
+
 // Convierte un monto a la moneda del pedido con la tasa congelada.
 export function equivalente(minor, from, to, usdToDop) {
   if (from === to) return minor;

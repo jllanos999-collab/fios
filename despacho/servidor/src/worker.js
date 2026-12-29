@@ -15,12 +15,14 @@ import { crearFotosSupabase } from './fotos.js';
 import { barrido, crearAlertador } from './barrido.js';
 
 function crearCtx(env) {
-  const db = crearDbPostgrest({ url: env.SUPABASE_URL, key: env.SUPABASE_SERVICE_KEY });
-  const canal = crearCanalWhatsApp({ token: env.WA_TOKEN, phoneId: env.WA_PHONE_ID });
+  let usadas = 0;   // llamadas externas de este mensaje: el plan gratis de Cloudflare corta en 50 (ver LLAMADAS_PARA_PENSAR)
+  const fetchImpl = (...a) => { usadas++; return fetch(...a); };
+  const db = crearDbPostgrest({ url: env.SUPABASE_URL, key: env.SUPABASE_SERVICE_KEY, fetchImpl });
+  const canal = crearCanalWhatsApp({ token: env.WA_TOKEN, phoneId: env.WA_PHONE_ID, fetchImpl });
   return {
-    db, canal,
-    fotos: crearFotosSupabase({ url: env.SUPABASE_URL, key: env.SUPABASE_SERVICE_KEY }),
-    llm: crearLlmGemini({ key: env.GEMINI_API_KEY, claudeKey: env.ANTHROPIC_API_KEY }),
+    db, canal, usadas: () => usadas,
+    fotos: crearFotosSupabase({ url: env.SUPABASE_URL, key: env.SUPABASE_SERVICE_KEY, fetchImpl }),
+    llm: crearLlmGemini({ key: env.GEMINI_API_KEY, claudeKey: env.ANTHROPIC_API_KEY, fetchImpl }),
     alAlertar: crearAlertador(db, canal),
     programar: async (orderId, ms) => {
       const stub = env.DESPACHO.get(env.DESPACHO.idFromName(orderId));

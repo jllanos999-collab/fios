@@ -1,5 +1,6 @@
 // Utilidades compartidas por el orquestador: conversaciones, envío, escalamiento, ajustes.
 import { formatear } from '../../ia/lib/numeros.js';
+import { motivoLegible } from './alertas.js';
 
 export { formatear };
 export const ahoraIso = (ctx) => new Date(ctx.reloj ? ctx.reloj() : Date.now()).toISOString();
@@ -23,13 +24,25 @@ export async function tasaActual(ctx) {
   return r ? Number(r.usd_to_dop) : null;
 }
 
-export async function obtenerConversacion(ctx, wa_id) {
-  const [c] = await ctx.db.select('conversations', { where: { wa_id, line: 'principal' }, limit: 1 });
+// Filas por su código. Dentro de un turno cada una se lee UNA vez (un producto o un comercio no cambia a mitad de un mensaje).
+export async function porIds(ctx, tabla, ids) {
+  const u = [...new Set(ids)], leer = (x) => (x.length ? ctx.db.select(tabla, { where: { id: ['in', x] } }) : []);
+  if (!ctx._turno) return leer(u);
+  const ya = (ctx._turno.filas ??= {})[tabla] ??= new Map();
+  const faltan = u.filter((id) => !ya.has(id)), filas = await leer(faltan);
+  for (const id of faltan) ya.set(id, filas.find((f) => f.id === id) ?? null);
+  return u.map((id) => ya.get(id)).filter(Boolean);
+}
+
+// entrante: acaba de escribir (se anota en la misma llamada con la que se lee)
+export async function obtenerConversacion(ctx, wa_id, { entrante = false } = {}) {
+  const quien = { wa_id, line: 'principal' }, ahora = entrante ? { last_inbound_at: ahoraIso(ctx) } : {};
+  const leer = async () => (await (entrante ? ctx.db.update('conversations', quien, ahora) : ctx.db.select('conversations', { where: quien, limit: 1 })))[0];
+  const c = await leer();
   if (c) return c;
   const [rider] = await ctx.db.select('riders', { where: { wa_id, is_active: true }, limit: 1 });
-  const ins = await ctx.db.insert('conversations', { wa_id, line: 'principal', role: rider ? 'rider' : 'customer' }, { ignorarDuplicados: 'wa_id,line' });
-  if (ins.length) return ins[0];
-  return (await ctx.db.select('conversations', { where: { wa_id, line: 'principal' }, limit: 1 }))[0];
+  const ins = await ctx.db.insert('conversations', { ...quien, role: rider ? 'rider' : 'customer', ...ahora }, { ignorarDuplicados: 'wa_id,line' });
+  return ins[0] ?? leer();
 }
 
 export async function guardarEstado(ctx, conv, cambios) {
@@ -97,16 +110,16 @@ export async function escalar(ctx, conv, { motivo, severidad = 'critical', order
   conv.mode = 'human';
   const ultimos = await ctx.db.select('messages', { where: { conversation_id: conv.id }, order: 'created_at.desc', limit: 8,
     columns: 'direction,type,body,created_at' });
-  await crearIncidente(ctx, { severidad, tipo: 'escalamiento', resumen: `${{ rider: 'Repartidor', partner: 'Socio' }[conv.role] ?? 'Cliente'} ${conv.wa_id}: ${motivo}`,
+  await crearIncidente(ctx, { severidad, tipo: 'escalamiento', resumen: `${{ rider: 'Repartidor', partner: 'Socio' }[conv.role] ?? 'Cliente'} ${conv.wa_id}: ${motivoLegible(motivo)}`,
     orderId, riderId, conv, contexto: { ...contexto, motivo, ultimos_mensajes: ultimos.reverse() } });
   await enviar(ctx, conv, { texto: aviso ?? (conv.role === 'rider'
     ? 'Entendido, ya lo veo con el equipo. Te escriben en un momento.'
     : 'Te comunico con una persona del equipo, ya te responde 🙏') }, orderId);
 }
 
-export async function historial(ctx, conv, n = 8) {
-  const m = await ctx.db.select('messages', { where: { conversation_id: conv.id }, order: 'created_at.desc', limit: n,
-    columns: 'direction,type,body' });
-  return m.reverse().map((x) => ({ autor: x.direction === 'in' ? ({ rider: 'repartidor', partner: 'socio' }[conv.role] ?? 'cliente') : 'sistema', texto: x.body }))
-    .filter((x) => x.texto);
-}
+// Los últimos mensajes tal como están guardados, del más viejo al más nuevo
+export const mensajesRecientes = async (ctx, conv, n) => (await ctx.db.select('messages', { where: { conversation_id: conv.id }, order: 'created_at.desc', limit: n,
+  columns: 'direction,type,body,order_id,created_at' })).reverse();
+export const comoHistorial = (conv, m) => m
+  .map((x) => ({ autor: x.direction === 'in' ? ({ rider: 'repartidor', partner: 'socio' }[conv.role] ?? 'cliente') : 'sistema', texto: x.body })).filter((x) => x.texto);
+export const historial = async (ctx, conv, n = 8) => comoHistorial(conv, await mensajesRecientes(ctx, conv, n));

@@ -54,6 +54,7 @@ export function textoPago(o, tot = total(o)) {
 export function textoResumen(o) {
   const l = [`🧾 *Resumen de tu pedido ${o.code}*`];
   if (o.merchant) l.push(o.merchant.name);
+  else if (o.pickup_text) l.push(`${o.kind === 'parcel' ? '📦 Lo recogemos en' : '🛒 Lo compramos en'}: ${o.pickup_text}`);
   let referencial = false;
   for (const it of o.items) {
     const precio = it.line_total_minor != null ? ` — ${formatear(Number(it.line_total_minor), o.currency)}` : '';

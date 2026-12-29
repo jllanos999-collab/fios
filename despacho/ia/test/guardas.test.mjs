@@ -30,16 +30,29 @@ test('cliente: pedido limpio se aplica', () => {
   assert.equal(r.decision, 'apply', r.motivos.join());
 });
 
-test('cliente: ítem que ninguna herramienta devolvió = alucinación → escalar', () => {
+test('cliente: ítem que ninguna herramienta devolvió = alucinación → no se aplica: la IA lo corrige (no se pasa a una persona)', () => {
   const out = { ...base, action: 'reply', intent: 'build_order', reply: 'ok',
     cart_ops: [{ op: 'add', catalog_item_id: 'inventado', qty: 1, evidence: 'un mofongo' }] };
-  assert.equal(verificarTurnoCliente(out, CLI, ctxCliente('quiero un mofongo')).decision, 'escalate');
+  const r = verificarTurnoCliente(out, CLI, ctxCliente('quiero un mofongo'));
+  assert.equal(r.decision, 'retry');
+  assert.match(r.errores[0], /ai_guard:item_no_devuelto_por_herramienta: inventado no salió en ninguna búsqueda/);
 });
 
-test('cliente: ítem de otro comercio → escalar; comida en texto libre → reintentar como mandado', () => {
+test('cliente: el NOMBRE del negocio donde va su código ("La Sirena") → se corrige, no se pasa a una persona', () => {
+  const r = verificarTurnoCliente({ ...base, action: 'reply', intent: 'build_order', reply: 'Anotado', order_fields: { category: 'supermercado', merchant_id: 'La Sirena' } }, CLI, ctxCliente('en la sirena'));
+  assert.equal(r.decision, 'retry');
+  assert.match(r.errores.join(), /comercio_no_visto.*pickup_text con category "mandados"/);
+  // Un comercio registrado pone su rubro, diga lo que diga la IA; uno inactivo sí lo ve una persona
+  const out = { ...base, action: 'reply', intent: 'build_order', reply: 'Anotado', order_fields: { category: 'mandados', merchant_id: 'm1' } };
+  assert.equal(verificarTurnoCliente(out, CLI, ctxCliente('de don beto')).decision, 'apply');
+  assert.equal(out.order_fields.category, 'comida');
+  assert.equal(verificarTurnoCliente({ ...out, order_fields: { merchant_id: 'm9' } }, CLI, ctxCliente('de don beto')).decision, 'escalate');
+});
+
+test('cliente: ítem de otro comercio → corregir; comida en texto libre → reintentar como mandado', () => {
   const otro = { ...base, action: 'reply', intent: 'build_order', reply: 'ok', order_fields: { merchant_id: 'm1' },
     cart_ops: [{ op: 'add', catalog_item_id: 'ix', qty: 1, evidence: 'una pizza' }] };
-  assert.equal(verificarTurnoCliente(otro, CLI, ctxCliente('una pizza')).decision, 'escalate');
+  assert.equal(verificarTurnoCliente(otro, CLI, ctxCliente('una pizza')).decision, 'retry');
   const libre = { ...base, action: 'reply', intent: 'build_order', reply: 'ok',
     cart_ops: [{ op: 'add', free_text: 'mofongo', qty: 1, evidence: 'un mofongo' }] };
   const l = verificarTurnoCliente(libre, CLI, ctxCliente('un mofongo'));
@@ -167,7 +180,78 @@ test('cliente: cita de un mensaje ANTERIOR del cliente → no es inventada: se i
   assert.equal(r.montos.length, 0, 'el monto ya se anotó en su turno');
   // sin ese mensaje anterior, sigue siendo inventado
   const limpia = JSON.parse(JSON.stringify(out, (k, v) => (k === '_repetida' ? undefined : v)));
-  assert.equal(verificarTurnoCliente(limpia, CLI, ctxCliente('Efectivos mi rey', { categoria: 'mandados' })).decision, 'escalate');
+  const inv = verificarTurnoCliente(limpia, CLI, ctxCliente('Efectivos mi rey', { categoria: 'mandados' }));
+  assert.equal(inv.decision, 'retry');
+  assert.match(inv.errores.join(), /cita_inventada.*monto_inventado/);
+  // De ESTE pedido y sin nada anotado todavía ("Quiero una pizza" → "De Little Caesars"): ahora sí se anota
+  const rescata = JSON.parse(JSON.stringify(limpia)), r2 = verificarTurnoCliente(rescata, CLI, { ...ctx, textosTema: ctx.textosPrevios });
+  assert.equal(r2.decision, 'apply');
+  assert.ok(rescata.cart_ops[0]._tema);
+  assert.deepEqual(r2.montos.map((m) => [m.minor, m.repetido]), [[15000, true]]);
+});
+
+test('cliente: la cita perdona la ortografía, pero un "sí" suelto tiene que ser una palabra entera', () => {
+  const v = (evidence, texto, mas = {}) => verificarTurnoCliente({ ...base, action: 'reply', intent: 'build_order', reply: 'Anotado', order_fields: { category: 'mandados' },
+    cart_ops: [{ op: 'add', free_text: 'salami', qty: 1, evidence, ...mas }] }, CLI, ctxCliente(texto)).decision;
+  assert.equal(v('quiero una barra de salami', 'kiero una bara de salami ombe'), 'apply');
+  assert.equal(v('sí', 'Sí, ese mismo'), 'apply');
+  assert.equal(v('si', 'en la sirena', { free_text: 'jamón' }), 'retry');
+  assert.equal(v('el salami que me gusta', 'mándame un salami'), 'apply', 'citó mal, pero el producto está en el mensaje');
+});
+
+test('cliente: un pedido es de un solo comercio; un mandado puede tener dos paradas si se dicen las dos', () => {
+  const DB = { negocio: 'Pollos Don Beto', categoria: 'comida', items: [{ catalog_item_id: 'i1', description: '1/4 pollo' }] };
+  const SIRENA = { negocio: 'La Sirena', categoria: 'mandados', items: [{ catalog_item_id: null, description: 'barra de salami' }] };
+  const v = (texto, order_fields, cart_ops, borrador, merchantActual) => verificarTurnoCliente({ ...base, action: 'reply', intent: 'build_order', reply: 'Anotado', order_fields, cart_ops }, CLI,
+    ctxCliente(texto, { borrador, merchantActual, categoria: borrador.categoria }));
+  const add = (free_text, evidence) => ({ op: 'add', qty: 1, free_text, evidence });
+  // Con pollo de Don Beto anotado pide salami de La Sirena: ni se mezcla ni se pierde
+  let r = v('y un salami de la sirena', { category: 'mandados', pickup_text: 'La Sirena' }, [add('salami', 'un salami')], DB, 'm1');
+  assert.equal(r.decision, 'retry');
+  assert.match(r.errores.join(), /dos_negocios: el pedido en curso es de Pollos Don Beto y ya tiene 1\/4 pollo/);
+  // Se cambió de negocio: primero quita lo anterior
+  r = v('mejor no, tráeme un salami de la sirena', { category: 'mandados', pickup_text: 'La Sirena' }, [{ op: 'clear', evidence: 'mejor no' }, add('salami', 'un salami')], DB, 'm1');
+  assert.equal(r.decision, 'apply', r.motivos.join());
+  // Mandado: el segundo lugar no puede borrar el primero
+  r = v('y un pica pollo de yulissa', { category: 'mandados', pickup_text: 'Yulissa' }, [add('pica pollo', 'un pica pollo')], SIRENA);
+  assert.match(r.errores.join(), /dos_lugares.*"La Sirena y Yulissa"/);
+  r = v('y un pica pollo de yulissa', { category: 'mandados', pickup_text: 'La Sirena y Yulissa' }, [add('pica pollo de Yulissa', 'un pica pollo')], SIRENA);
+  assert.equal(r.decision, 'apply', r.motivos.join());
+  r = v('la sirena de la libertad, y un pan', { category: 'mandados', pickup_text: 'La Sirena de la Libertad' }, [add('pan', 'un pan')], SIRENA);
+  assert.equal(r.decision, 'apply', 'es el mismo lugar con más detalle');
+});
+
+test('cliente: quitar algo basta con nombrarlo; si no está en el pedido, no se dice que se quitó', () => {
+  const borrador = { negocio: 'La Sirena', categoria: 'mandados', items: [{ catalog_item_id: null, description: 'barra de salami' }, { catalog_item_id: null, description: 'pan de agua' }] };
+  const v = (texto, free_text) => verificarTurnoCliente({ ...base, action: 'reply', intent: 'modify_order', reply: 'Quitado', cart_ops: [{ op: 'remove', free_text, evidence: texto }] }, CLI, ctxCliente(texto, { borrador, categoria: 'mandados' }));
+  assert.equal(v('quita el salami', 'salami').decision, 'apply');
+  const r = v('quita el queso', 'queso');
+  assert.equal(r.decision, 'retry');
+  assert.match(r.errores.join(), /no_esta_en_el_pedido: "queso".*barra de salami, pan de agua/);
+});
+
+test('cliente: pasar el chat a una persona solo vale por algo del cliente, no por una duda de la IA', async () => {
+  const { escalaSinRazon } = await import('../lib/guardas.js');
+  const s = (need_human_reason, intent = 'build_order') => ({ action: 'escalate', need_human: true, intent, need_human_reason });
+  for (const [salida, texto, espera] of [
+    [s('missing_data'), 'quiero una barra de salami', true], [s('not_in_catalog'), 'quiero un taladro', true], [s('ambiguous'), 'lo de siempre', true],
+    [s('other'), 'comida para 4 personas', true], [s('unverified_price', 'human_request'), 'precios del pollo?', true],
+    [s('complaint'), 'llegó frío', false], [s('other', 'complaint'), 'llegó frío', false], [s('prescription'), 'tengo la receta', false], [s('policy'), 'aceptan devoluciones?', false],
+    [s('other', 'human_request'), 'ponme con alguien de verdad', false], [s('ambiguous'), 'quiero hablar con una persona', false], [s('missing_data'), 'pásame al dueño', false],
+    [{ action: 'reply', need_human: false, intent: 'build_order', need_human_reason: 'none' }, 'quiero pan', false],
+  ]) assert.equal(escalaSinRazon(salida, texto), espera, `${salida.need_human_reason} | ${texto}`);
+});
+
+test('cliente: lo pidió en un mensaje anterior y la IA sigue sin anotarlo → se le recuerda', async () => {
+  const { olvidoAnotar } = await import('../lib/guardas.js');
+  const s = (mas = {}) => ({ action: 'reply', intent: 'build_order', reply: 'Perfecto, mándame tu ubicación 📍', ...mas });
+  const antes = ['Hola', 'Quiero una pizza'];
+  assert.equal(olvidoAnotar(s(), antes), 'Quiero una pizza');
+  assert.equal(olvidoAnotar(s({ cart_ops: [{ op: 'add' }] }), antes), undefined);
+  assert.equal(olvidoAnotar(s({ reply: 'Little Caesars está cerrado ahora' }), antes), undefined);
+  assert.equal(olvidoAnotar(s({ intent: 'browse' }), antes), undefined);
+  assert.equal(olvidoAnotar(s({ order_fields: { category: 'paqueteria' } }), antes), undefined);
+  assert.equal(olvidoAnotar(s(), ['Hola', 'Una compra']), undefined);
 });
 
 test('cliente: habla de mandar algo por guagua y la IA no marca el envío → reintentar; marcado, pasa', () => {
@@ -214,4 +298,14 @@ test('"pago con 500" se anota aunque la IA lo olvide; "con tarjeta" no', () => {
   assert.deepEqual(v('pago con 20 dólares').montos.map((m) => [m.minor, m.currency]), [[2000, 'USD']]);
   assert.equal(v('pago con 1,000.').montos[0].minor, 100000);
   for (const t of ['pago con tarjeta', 'pago con transferencia', 'pago con 4111111111111111']) assert.equal(v(t).montos.length, 0, t);
+});
+
+test('"mejor que sean 3": con un solo producto en el pedido es ese; con varios, la IA tiene que decir cuál', () => {
+  const v = (items, op) => verificarTurnoCliente({ ...base, action: 'reply', intent: 'modify_order', reply: 'Listo', cart_ops: [{ op: 'set_qty', qty: 3, evidence: 'mejor que sean 3', ...op }] }, CLI,
+    ctxCliente('mejor que sean 3', { merchantActual: null, categoria: 'mandados', borrador: { negocio: 'La Sirena', categoria: 'mandados', items: items.map((description) => ({ description })) } }));
+  assert.equal(v(['pan']).decision, 'apply');
+  const r = v(['pan', 'leche']);
+  assert.equal(r.decision, 'retry');
+  assert.match(r.errores.join(), /add_sin_item/);
+  assert.equal(v(['pan', 'leche'], { free_text: 'pan' }).decision, 'apply');
 });

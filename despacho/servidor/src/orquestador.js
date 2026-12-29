@@ -21,8 +21,8 @@ const deTurno = (ctx) => (ctx._turno ? ctx : { ...ctx, _turno: { ia: [] } });
 
 export async function procesarEntrada(ctx, m) {
   ctx = deTurno(ctx);
-  const reg = await registrar(ctx, m);
-  return reg.fin ?? ejecutar(ctx, m, () => despachar(ctx, reg.conv, m, reg.msg));
+  const [reg] = await registrar(ctx, [m]);
+  return reg.fin ?? ejecutar(ctx, m, () => despachar(ctx, reg.conv, m, reg.msg), [reg.ev]);
 }
 
 /**
@@ -33,13 +33,12 @@ export async function procesarEntrada(ctx, m) {
 export async function procesarLote(ctx, lista) {
   if (lista.length <= 1) return Promise.all(lista.map((m) => procesarEntrada(ctx, m)));
   ctx = deTurno(ctx);
-  const regs = [];
-  for (const m of lista) regs.push(await registrar(ctx, m));
-  const vivos = lista.map((m, i) => ({ m, ...regs[i] })).filter((x) => !x.fin);
+  const regs = await registrar(ctx, lista);
+  const vivos = regs.filter((x) => !x.fin);
   const salida = regs.map((r) => r.fin ?? { ok: true, agrupado: true });
   if (!vivos.length) return salida;
 
-  let conv = await obtenerConversacion(ctx, vivos[0].m.wa_id);
+  const { conv } = vivos[0];
   const textos = vivos.filter((x) => x.m.tipo === 'text' && x.m.texto?.trim());
   const pines = vivos.filter((x) => x.m.tipo === 'location');
   const juntable = textos.length >= 1 && textos.length + pines.length === vivos.length && conv.mode !== 'human' && !conv.state?.rol_forzado &&
@@ -48,50 +47,57 @@ export async function procesarLote(ctx, lista) {
   if (!juntable) {   // botones, audios, repartidores…: uno por uno, en orden
     for (const x of vivos) {
       const c = await obtenerConversacion(ctx, x.m.wa_id);
-      salida[lista.indexOf(x.m)] = await ejecutar(ctx, x.m, () => despachar(ctx, c, x.m, x.msg));
+      salida[lista.indexOf(x.m)] = await ejecutar(ctx, x.m, () => despachar(ctx, c, x.m, x.msg), [x.ev]);
     }
     return salida;
   }
   for (const x of pines) {
-    salida[lista.indexOf(x.m)] = await ejecutar(ctx, x.m, () => ubicacionCliente(ctx, conv, x.m.lat, x.m.lng, { silencioso: true }));
-    conv = await obtenerConversacion(ctx, conv.wa_id);
+    salida[lista.indexOf(x.m)] = await ejecutar(ctx, x.m, () => ubicacionCliente(ctx, conv, x.m.lat, x.m.lng, { silencioso: true }), [x.ev]);
   }
   const ultimo = textos.at(-1);
   const junto = { ...ultimo.m, texto: textos.map((x) => x.m.texto.trim()).join('\n') };
-  const r = await ejecutar(ctx, junto, () => despachar(ctx, conv, junto, ultimo.msg), textos.map((x) => x.m));
+  const r = await ejecutar(ctx, junto, () => despachar(ctx, conv, junto, ultimo.msg), textos.map((x) => x.ev));
   for (const x of textos) salida[lista.indexOf(x.m)] = r;
   return salida;
 }
 
-// 1. Registro: idempotencia, conversación, mensaje guardado. { fin } si no hay que contestar.
-async function registrar(ctx, m) {
-  if (m.canal === 'whatsapp' && String(m.wa_id) === PRUEBA_META) return { fin: { ignorado: 'prueba_de_meta' } };
-  // 1. Idempotencia: el mismo id externo se procesa una sola vez (Meta reintenta webhooks)
-  const nuevo = await ctx.db.insert('webhook_events', { source: m.canal ?? 'sim', external_id: String(m.id_externo), kind: 'message', payload: sinMedia(m) },
+// 1. Registro: idempotencia, conversación, mensajes guardados. Varios seguidos de la misma persona cuestan las mismas llamadas que uno.
+//    Por cada mensaje: { m, ev, conv, msg }, o { fin } si no hay que contestar.
+async function registrar(ctx, lista) {
+  const [{ canal: por = 'sim', wa_id }] = lista;
+  if (por === 'whatsapp' && String(wa_id) === PRUEBA_META) return lista.map(() => ({ fin: { ignorado: 'prueba_de_meta' } }));
+  // Idempotencia: el mismo id externo se procesa una sola vez (Meta reintenta webhooks)
+  const eventos = await ctx.db.insert('webhook_events', lista.map((m) => ({ source: por, external_id: String(m.id_externo), kind: 'message', payload: sinMedia(m) })),
     { ignorarDuplicados: 'source,external_id,kind' });
-  if (!nuevo.length) return { fin: { duplicado: true } };
+  const regs = lista.map((m) => {
+    const k = eventos.findIndex((e) => e.external_id === String(m.id_externo));
+    return k < 0 ? { fin: { duplicado: true } } : { m, ev: eventos.splice(k, 1)[0] };
+  });
+  const nuevos = regs.filter((x) => !x.fin);
+  if (!nuevos.length) return regs;
 
-  const conv = await obtenerConversacion(ctx, m.wa_id);
-  await ctx.db.update('conversations', { id: conv.id }, { last_inbound_at: ahoraIso(ctx) });
-  const canal = m.canal === 'sim' ? 'sim' : 'whatsapp';   // por dónde se le responde a este número
+  const conv = await obtenerConversacion(ctx, wa_id, { entrante: true });
+  const canal = por === 'sim' ? 'sim' : 'whatsapp';   // por dónde se le responde a este número
   if (conv.state?.canal !== canal) await guardarEstado(ctx, conv, { canal });
-  const [msg] = await ctx.db.insert('messages', { conversation_id: conv.id, wamid: m.canal === 'whatsapp' ? String(m.id_externo) : null,
+  const desde = ctx._turno.desde = Date.parse(nuevos[0].ev.received_at);   // la hora de la base
+  const filas = await ctx.db.insert('messages', nuevos.map(({ m }, k) => ({ conversation_id: conv.id, wamid: por === 'whatsapp' ? String(m.id_externo) : null,
     direction: 'in', type: m.tipo === 'button' ? 'interactive' : m.tipo,
-    body: m.texto ?? m.boton_titulo ?? (m.tipo === 'location' ? '📍 [envió su ubicación]' : null), payload: sinMedia(m) });
-
-  // Mensaje atrasado (p.ej. WhatsApp lo reintentó horas después): se guarda, pero no se contesta fuera de contexto
-  if (m.enviado_at && Date.parse(ahoraIso(ctx)) - Date.parse(m.enviado_at) > ATRASO_MAX_MS) {
-    await ctx.db.update('webhook_events', { source: m.canal ?? 'sim', external_id: String(m.id_externo), kind: 'message' },
-      { processed_at: ahoraIso(ctx), error: `atrasado: escrito ${m.enviado_at}, no se respondió` });
-    return { fin: { atrasado: true } };
+    body: m.texto ?? m.boton_titulo ?? (m.tipo === 'location' ? '📍 [envió su ubicación]' : null), payload: sinMedia(m),
+    ...(nuevos.length > 1 ? { created_at: new Date(desde + k).toISOString() } : {}) })));   // guardados a la vez, pero en el orden en que los escribió
+  for (const [k, x] of nuevos.entries()) {
+    Object.assign(x, { conv, msg: filas.find((f) => f.wamid && f.wamid === String(x.m.id_externo)) ?? filas[k] });
+    // Mensaje atrasado (p.ej. WhatsApp lo reintentó horas después): se guarda, pero no se contesta fuera de contexto
+    if (x.m.enviado_at && Date.parse(ahoraIso(ctx)) - Date.parse(x.m.enviado_at) > ATRASO_MAX_MS) {
+      await ctx.db.update('webhook_events', { id: x.ev.id }, { processed_at: ahoraIso(ctx), error: `atrasado: escrito ${x.m.enviado_at}, no se respondió` });
+      x.fin = { atrasado: true };
+    }
   }
-  return { conv, msg };
+  return regs;
 }
 
-// 2. Ejecución con registro del resultado (y aviso al equipo si algo se rompe). todos: mensajes atendidos juntos.
-async function ejecutar(ctx, m, trabajo, todos = [m]) {
-  const marcar = (cambios) => Promise.all(todos.map((x) => ctx.db.update('webhook_events',
-    { source: x.canal ?? 'sim', external_id: String(x.id_externo), kind: 'message' }, cambios)));
+// 2. Ejecución con registro del resultado (y aviso al equipo si algo se rompe). eventos: los de los mensajes atendidos juntos.
+async function ejecutar(ctx, m, trabajo, eventos) {
+  const marcar = (cambios) => ctx.db.update('webhook_events', { id: ['in', eventos.map((e) => e.id)] }, cambios);
   try {
     await trabajo();
     await guardarRegistrosIA(ctx).catch(() => {});

@@ -20,13 +20,14 @@ const OWNER = '00000000-0000-0000-0000-00000000f001';
 const POLLO = '00000000-0000-0000-0000-00000000ab01', DON_BETO = '00000000-0000-0000-0000-00000000aa01';
 
 // ---------------------------------------------------------------- IA simulada
-const cola = {};
+const cola = {}, IA_CAIDA = Symbol('ningún modelo respondió');
 const llm = {
   usados: [],
   async json({ agente, user }) {
     const sig = (cola[agente] ?? []).shift();
     if (!sig) throw new Error(`guion vacío para ${agente}; entrada: ${String(user).slice(0, 300)}`);
     this.usados.push(agente);
+    if (sig === IA_CAIDA) return { error: 'sin_cupo', intentos: [], ms: 1 };
     return { salida: typeof sig === 'function' ? sig(JSON.parse(user)) : sig, modelo: 'simulado', version: 'sim', ms: 1 };
   },
 };
@@ -40,7 +41,19 @@ const rep = (o) => ({ reply: 'Recibido', need_human: false, need_human_reason: '
 // ---------------------------------------------------------------- arnés
 let db, ctx, n = 0;
 const timers = [];
-async function llega(wa_id, m) { return procesarEntrada(ctx, { canal: 'sim', id_externo: 'e2e-' + ++n, wa_id, tipo: 'text', ...m }); }
+// Cada lectura, escritura, mensaje o consulta a la IA es una llamada externa: el plan gratis de Cloudflare permite 50 por mensaje
+let llamadas = 0, inicio = 0;
+const pesados = [];
+const contar = (o) => new Proxy(o, { get: (x, k) => (typeof x[k] === 'function' && k !== 'cerrar' ? (...a) => { llamadas++; return x[k](...a); } : x[k]) });
+async function contando(ms, trabajo) {
+  inicio = llamadas;
+  const r = await trabajo();
+  pesados.push({ n: llamadas - inicio, que: ms.map((m) => m.texto ?? m.boton_id ?? m.tipo).join(' + ') });
+  return r;
+}
+const mensaje = (wa_id, m) => ({ canal: 'sim', id_externo: 'e2e-' + ++n, wa_id, tipo: 'text', ...m });
+const llega = (wa_id, m) => contando([m], () => procesarEntrada(ctx, mensaje(wa_id, m)));
+const juntos = (wa_id, ...ms) => contando(ms, () => procesarLote(ctx, ms.map((m) => mensaje(wa_id, m))));   // escritos uno detrás del otro
 const texto = (wa, t) => llega(wa, { texto: t });
 const boton = (wa, id) => llega(wa, { tipo: 'button', boton_id: id, boton_titulo: id });
 async function bandeja(wa) {   // mensajes salientes nuevos para ese número (y los marca como leídos)
@@ -57,8 +70,8 @@ let disponible = true;
 let mercado = 64.5;   // precio de mercado simulado: 64.50 − 5 = 59.50, la tasa de la semilla
 test.before(async () => {
   try { await prepararDb('despacho_e2e'); } catch (e) { disponible = false; console.log('sin Postgres local, se salta:', e.message); return; }
-  db = crearDbPg({ ...(await import('../dev/preparar-db.mjs')).configPg('despacho_e2e') });
-  ctx = { db, llm, canal: crearCanalSim(db), programar: async (orderId, ms) => { timers.push({ orderId, ms }); }, precioMercado: async () => mercado };
+  db = contar(crearDbPg({ ...(await import('../dev/preparar-db.mjs')).configPg('despacho_e2e') }));
+  ctx = { db, llm: contar(llm), canal: crearCanalSim(db), usadas: () => llamadas - inicio, programar: async (orderId, ms) => { timers.push({ orderId, ms }); }, precioMercado: async () => mercado };
 });
 test.after(async () => { if (db) await db.cerrar(); });
 const t = (nombre, fn) => test(nombre, async (tt) => { if (!disponible) return tt.skip('sin Postgres'); await fn(); });
@@ -195,14 +208,36 @@ t('8. queja → humano + alarma, y la IA se calla', async () => {
   assert.deepEqual(await bandeja(C2), [], 'en modo humano la IA no responde');
 });
 
-t('9. anti-alucinación: un producto que ninguna herramienta devolvió → humano', async () => {
-  const C3 = '18097770003';
-  guion('cliente', cli({ intent: 'build_order', cart_ops: [{ op: 'add', catalog_item_id: '00000000-0000-0000-0000-00000000ab02', qty: 1, evidence: 'un chicharrón' }],
-    order_fields: { category: 'comida', merchant_id: DON_BETO } }));
+t('9. anti-alucinación: un código que ninguna herramienta devolvió no se anota; la IA lo corrige con datos reales, y si no sabe el cliente solo repite (a la segunda, una persona)', async () => {
+  const pedidos = async (wa) => (await uno('select count(*)::int c from orders o join customers c on c.id = o.customer_id where c.wa_id = $1', [wa])).c;
+  const alarmas = async (wa) => (await uno(`select count(*)::int c from incidents where summary like $1`, ['%' + wa + '%'])).c;
+  // a) puso códigos sin haber buscado (aunque existan en la base) → el sistema busca y ella los corrige
+  const C3 = '18097770003', CHICHARRON = '00000000-0000-0000-0000-00000000ab02';
+  const mal = cli({ intent: 'build_order', reply: 'Anotado', cart_ops: [{ op: 'add', catalog_item_id: CHICHARRON, qty: 1, evidence: 'un chicharrón' }], order_fields: { category: 'comida', merchant_id: DON_BETO } });
+  guion('cliente', mal, (u) => {
+    assert.match(u.nota_sistema, /rechazada.*comercio_no_visto.*item_no_devuelto/);
+    assert.equal(u.tu_salida_anterior.cart_ops[0].evidence, 'un chicharrón');
+    const r = u.resultados_herramientas.at(-1);
+    assert.equal(r.args.por, 'sistema');
+    return { ...mal, cart_ops: [{ op: 'add', catalog_item_id: r.result.items.find((i) => /chicharr/i.test(i.name)).id, qty: 1, evidence: 'un chicharrón' }] };
+  });
   await texto(C3, 'mándame un chicharrón');
-  const inc = await uno(`select * from incidents where summary like $1`, ['%' + C3 + '%']);
-  assert.match(inc.context.motivo, /comercio_no_visto|item_no_devuelto/);
-  assert.equal((await uno('select count(*)::int c from orders o join customers c on c.id = o.customer_id where c.wa_id = $1', [C3])).c, 0);
+  const o = await pedidoDe(C3);
+  assert.equal(o.merchant_id, DON_BETO);
+  assert.equal(Number((await uno('select unit_price_minor p from order_items where order_id = $1', [o.id])).p), 45000, 'el precio es el del catálogo');
+  assert.equal(await alarmas(C3), 0);
+  // b) insiste en un código que no existe: no se anota nada ni se dice que quedó anotado; la 2.ª vez seguida lo atiende una persona
+  const C9 = '18097770009', no = cli({ intent: 'build_order', reply: 'Anotado', cart_ops: [{ op: 'add', catalog_item_id: '00000000-0000-0000-0000-0000000fffff', qty: 1, evidence: 'un pescado' }], order_fields: { category: 'comida' } });
+  await bandeja(C9);
+  guion('cliente', no, no, no);
+  await texto(C9, 'mándame un pescado');
+  assert.match(textos(await bandeja(C9)), /no te entendí bien 🙏 ¿Me lo escribes otra vez\?/);
+  assert.deepEqual([await pedidos(C9), await alarmas(C9), await modoDe(C9)], [0, 0, 'bot']);
+  guion('cliente', no, no, no);
+  await texto(C9, 'que me mandes un pescado');
+  assert.match(textos(await bandeja(C9)), /persona del equipo/);
+  assert.deepEqual([await pedidos(C9), await alarmas(C9), await modoDe(C9)], [0, 1, 'human']);
+  assert.match((await uno(`select context from incidents where summary like $1`, ['%' + C9 + '%'])).context.motivo, /no entendió dos mensajes seguidos.*item_no_devuelto/);
 });
 
 t('10. nadie toma el pedido → sin repartidor + alarma; vuelve uno → ronda nueva y lo toma', async () => {
@@ -600,15 +635,13 @@ t('25. alarma de pedido sin repartidor: trae qué es, dónde recoger y el mapa d
 
 t('26. texto y pin seguidos se atienden como UN caso: una sola respuesta y el pedido ya lleva la ubicación', async () => {
   const C = '18097770026';
-  const msj = (m) => ({ canal: 'sim', id_externo: 'e2e-' + ++n, wa_id: C, tipo: 'text', ...m });
   guion('cliente', (u) => {
     assert.equal(u.ubicacion_recibida, true, 'la IA sabe que ya llegó el pin');
     return cli({ intent: 'build_order', reply: 'Claro, te la compramos 🛵 ¿Alguna referencia para encontrarte?',
       cart_ops: [{ op: 'add', free_text: 'pizza de 350', qty: 1, evidence: 'una pizza de little ceasers, la de 350' }],
       order_fields: { category: 'mandados', pickup_text: 'Little Caesars' } });
   });
-  const r = await procesarLote(ctx, [msj({ texto: 'Weo, comprame una pizza de little ceasers, la de 350 y un refresco familiar' }),
-    msj({ tipo: 'location', lat: 18.6135, lng: -68.7040 })]);
+  const r = await juntos(C, { texto: 'Weo, comprame una pizza de little ceasers, la de 350 y un refresco familiar' }, { tipo: 'location', lat: 18.6135, lng: -68.7040 });
   assert.equal(r.length, 2);
   const ms = await bandeja(C);
   assert.equal(ms.length, 1, 'una sola respuesta: ' + textos(ms));
@@ -738,11 +771,18 @@ t('30. repartidor fuera de turno (o en pausa) pide como cliente; "disponible" lo
   assert.equal((await riderPorWa(CARLOS)).status, 'available');
   // En turno, pide algo para él: la IA lo marca y desde ahí lo atiende el agente de clientes
   guion('repartidor', rep({ intent: 'personal_order', intent_evidence: 'quiero pedir una pizza para mí', reply: '' }));
-  guion('cliente', cli({ intent: 'build_order', reply: 'Dale, ¿de dónde la quieres?' }));
+  // (antes pidió "una pizza y un refresco" y no quedó anotado: el sistema se lo recuerda a la IA)
+  guion('cliente', cli({ intent: 'build_order', reply: 'Dale, ¿de dónde la quieres?' }), (u) => {
+    assert.match(u.nota_sistema, /mensaje anterior \("Quiero una pizza y un refresco"\)/);
+    return cli({ intent: 'build_order', reply: 'Dale, ¿de dónde la quieres?', order_fields: { category: 'mandados' },
+      cart_ops: [{ op: 'add', qty: 1, free_text: 'pizza', evidence: 'una pizza para mí' }, { op: 'add', qty: 1, free_text: 'refresco', evidence: 'un refresco' }] });
+  });
   await texto(CARLOS, 'quiero pedir una pizza para mí');
   ms = textos(await bandeja(CARLOS));
   assert.match(ms, /de dónde/);
   assert.equal(llm.usados.at(-1), 'cliente');
+  assert.deepEqual((await db.pool.query('select description, qty::int from order_items where order_id = $1 order by description', [(await pedidoDe(CARLOS)).id])).rows,
+    [{ description: 'pizza', qty: 1 }, { description: 'refresco', qty: 1 }], 'quedó anotado también lo del mensaje anterior');
   guion('cliente', cli({ intent: 'build_order', reply: 'Anotado' }));
   await texto(CARLOS, 'de Little Caesars');
   await bandeja(CARLOS);
@@ -962,4 +1002,211 @@ t('provincias: con dos abiertas, el bot pregunta/usa la del cliente, cobra su pr
   await boton(wa, `ped:conf:${o.id}`);
   assert.deepEqual((await db.select('dispatch_offers', { where: { order_id: o.id } })).map((x) => x.rider_id), [r.id]);
   await db.rpc('fn_update_area', { p_actor: OWNER, p_id: id, p_accion: 'cerrar' });
+});
+
+// ---------------------------------------------------------------- el bot no se rinde por errores propios
+const modoDe = async (wa) => (await uno('select mode from conversations where wa_id = $1', [wa])).mode;
+
+t('36. "una compra… en la sirena, una barra de salami": lo dijo todo → no se pasa a una persona; con el pin sale el resumen', async () => {
+  const C = '18297770037';
+  guion('cliente', cli({ intent: 'greeting', reply: '¡Buenas! Chamaquito Express a la orden 🛵 ¿Qué te llevamos hoy?', cart_ops: [] }));
+  await texto(C, 'Hola');
+  guion('cliente', cli({ intent: 'build_order', reply: '¡Claro! Para hacer tu súper o compra, dime:\n1️⃣ ¿En qué supermercado o colmado lo compramos?', cart_ops: [], order_fields: { category: 'supermercado' } }));
+  await texto(C, 'Una compra');
+  await bandeja(C);
+  // Lo que contestó la IA de verdad: entendió todo, pero puso el NOMBRE del negocio donde va su código
+  guion('cliente', cli({ intent: 'build_order', reply: '¡Claro! Anotada la barra de salami de La Sirena y que pagas en efectivo. Mándame tu ubicación de WhatsApp 📍 y te tengo todo listo.',
+    missing: ['dropoff_location'], cart_ops: [{ op: 'add', qty: 1, evidence: 'quiero una barra de salami', free_text: 'barra de salami' }],
+    order_fields: { category: 'supermercado', merchant_id: 'La Sirena', payment_method: 'cash', payment_currency: 'DOP', dropoff_reference: 'al lado de la casa verde' } }));
+  await texto(C, 'En la sirena, quiero una barra de salami te mando la ubicación ahora, es al lado de la casa verde, pago en efectivo');
+  let ms = await bandeja(C);
+  assert.doesNotMatch(textos(ms), /persona del equipo/);
+  assert.match(textos(ms), /Anotada la barra de salami/);
+  assert.equal(await modoDe(C), 'bot');
+  await llega(C, { tipo: 'location', ...CENTRO });
+  ms = await bandeja(C);
+  const o = await pedidoDe(C);
+  assert.equal(o.status, 'awaiting_customer_confirmation', textos(ms));
+  assert.equal(o.category_id, 'mandados'); assert.equal(o.pickup_text, 'La Sirena'); assert.equal(o.merchant_id, null);
+  assert.equal(o.payment_plan.method, 'cash');
+  assert.match(textos(ms), /La Sirena\n• 1 × barra de salami[\s\S]*al lado de la casa verde/, 'el resumen dice dónde se compra');
+  assert.ok(botones(ms).some((b) => b.startsWith('ped:conf:')));
+});
+
+const itemsDe = async (wa) => (await db.pool.query(`select i.description d, i.qty::int n, i.unit_price_minor::int p from order_items i where i.order_id = $1 order by i.created_at, i.description`,
+  [(await pedidoDe(wa)).id])).rows.map((x) => `${x.n} ${x.d}${x.p != null ? ' ' + x.p / 100 : ''}`);
+const alarmasDe = async (wa) => (await uno(`select count(*)::int c from incidents where summary like $1`, ['%' + wa + '%'])).c;
+const libre = (free_text, evidence, mas = {}) => ({ op: 'add', qty: 1, free_text, evidence, ...mas });
+
+t('37. negocio REGISTRADO dicho por su nombre (y mal escrito): el pedido es de ese comercio, no un mandado', async () => {
+  const C = '18297770038';
+  guion('cliente', cli({ intent: 'build_order', reply: 'Anotado el arroz del Súper La Esquina. Mándame tu ubicación 📍', cart_ops: [libre('funda de arroz', 'una funda de arroz')],
+    order_fields: { category: 'supermercado', merchant_id: 'Super La Esquina', payment_method: 'cash' } }));
+  await texto(C, 'kiero una funda de arro del super la eskina, pago en efectivo');
+  const o = await pedidoDe(C);
+  assert.deepEqual([o.merchant_id, o.category_id, o.kind, o.pickup_text], ['00000000-0000-0000-0000-00000000aa03', 'supermercado', 'shopping', null]);
+  assert.deepEqual(await itemsDe(C), ['1 funda de arroz']);
+  assert.match(textos(await bandeja(C)), /Anotado el arroz/);
+  // En pickup_text pasa lo mismo: el sistema reconoce que está registrado
+  const C2 = '18297770039';
+  guion('cliente', cli({ intent: 'build_order', reply: 'Anotado', cart_ops: [libre('leche', 'una leche')], order_fields: { category: 'mandados', pickup_text: 'súper la esquina' } }));
+  await texto(C2, 'cómprame una leche en el súper la esquina');
+  assert.deepEqual([(await pedidoDe(C2)).merchant_id, (await pedidoDe(C2)).pickup_text], ['00000000-0000-0000-0000-00000000aa03', null]);
+  // Un negocio que el cliente nunca nombró no se anota
+  const C3 = '18297770040';
+  guion('cliente', cli({ intent: 'build_order', reply: 'Anotado de La Sirena', cart_ops: [libre('salami', 'un salami')], order_fields: { category: 'supermercado', merchant_id: 'La Sirena' } }),
+    (u) => { assert.match(u.nota_sistema, /negocio_no_dicho.*"La Sirena"/); return cli({ intent: 'build_order', reply: 'Anotado el salami', cart_ops: [libre('salami', 'un salami')], order_fields: { category: 'mandados' } }); });
+  await texto(C3, 'mándame un salami');
+  assert.equal((await pedidoDe(C3)).pickup_text, null);
+  assert.deepEqual(await itemsDe(C3), ['1 salami']);
+  assert.doesNotMatch(textos(await bandeja(C3)), /Sirena/);
+  assert.equal(await alarmasDe(C) + await alarmasDe(C2) + await alarmasDe(C3), 0);
+});
+
+t('38. "Quiero una pizza" (la IA no lo anotó) → "De Little Caesars": queda anotada una sola pizza y no se vuelve a preguntar qué quiere', async () => {
+  const C = '18297770041';
+  guion('cliente', cli({ intent: 'build_order', reply: '¡Claro! ¿De qué negocio la quieres?', order_fields: { category: 'comida' } }));
+  await texto(C, 'Quiero una pizza');
+  assert.equal(await pedidoDe(C), undefined, 'nada que guardar todavía');
+  const conPizza = (reply, mas = {}) => cli({ intent: 'build_order', reply, cart_ops: [libre('pizza', 'Quiero una pizza')], order_fields: { category: 'mandados', pickup_text: 'Little Caesars', ...mas } });
+  guion('cliente', conPizza('Anotada la pizza de Little Caesars. ¿Cómo pagas y dónde estás?'));
+  await texto(C, 'De Little Caesars');
+  assert.deepEqual(await itemsDe(C), ['1 pizza']);
+  assert.equal((await pedidoDe(C)).pickup_text, 'Little Caesars');
+  // La vuelve a repetir al contestar cómo paga: no se duplica
+  guion('cliente', conPizza('Pagas en efectivo. Mándame tu ubicación 📍', { payment_method: 'cash', dropoff_reference: 'casa azul' }));
+  await texto(C, 'En efectivo, es la casa azul');
+  assert.deepEqual(await itemsDe(C), ['1 pizza']);
+  await bandeja(C);
+  await llega(C, { tipo: 'location', ...CENTRO });
+  const ms = await bandeja(C);
+  assert.match(textos(ms), /Lo compramos en: Little Caesars\n• 1 × pizza/);
+  assert.ok(botones(ms).some((b) => b.startsWith('ped:conf:')));
+});
+
+t('39. anotó algo sin negocio y después dice uno del catálogo: el pedido pasa a ese comercio, con su producto y su precio (sin duplicar)', async () => {
+  const C = '18297770042', CHICHARRON = '00000000-0000-0000-0000-00000000ab02';
+  guion('cliente', cli({ intent: 'build_order', reply: 'Anotado. ¿De qué negocio?', cart_ops: [libre('chicharrón', 'un chicharrón')], order_fields: { category: 'mandados' } }));
+  await texto(C, 'Quiero un chicharrón');
+  assert.equal((await pedidoDe(C)).kind, 'errand');
+  guion('cliente', cli({ action: 'tools', intent: 'build_order', reply: '', tool_requests: [{ tool: 'search_catalog', query: 'chicharron', merchant_id: 'Pollos Don Beto' }] }),
+    (u) => {
+      const r = u.resultados_herramientas[0].result;
+      assert.ok(r.some((i) => i.id === CHICHARRON), 'buscar con el nombre del negocio en vez del código también sirve');
+      return cli({ intent: 'build_order', reply: 'Anotado de Don Beto', cart_ops: [{ op: 'add', catalog_item_id: CHICHARRON, qty: 1, evidence: 'Quiero un chicharrón' }], order_fields: { merchant_id: DON_BETO, category: 'comida' } });
+    });
+  await texto(C, 'de don beto');
+  const o = await pedidoDe(C);
+  assert.deepEqual([o.merchant_id, o.kind, o.category_id], [DON_BETO, 'catalog', 'comida']);
+  assert.deepEqual(await itemsDe(C), ['1 Chicharrón de pollo 450']);
+  assert.equal(Number(o.product_amount_estimated_minor), 45000);
+  // Se arrepiente y quiere otra cosa de un sitio que no está registrado: el pedido se vacía y pasa a mandado
+  guion('cliente', cli({ intent: 'modify_order', reply: 'Listo, te compro el salami en La Sirena', cart_ops: [libre('salami', 'un salami'), { op: 'clear', evidence: 'mejor no' }],
+    order_fields: { category: 'mandados', pickup_text: 'La Sirena' } }));
+  await texto(C, 'mejor no, cómprame un salami en la sirena');
+  const o2 = await pedidoDe(C);
+  assert.equal(o2.id, o.id);
+  assert.deepEqual([o2.merchant_id, o2.kind, o2.category_id, o2.pickup_text, o2.product_amount_estimated_minor], [null, 'errand', 'mandados', 'La Sirena', null]);
+  assert.deepEqual(await itemsDe(C), ['1 salami']);
+});
+
+t('40. un pedido es de un solo comercio: lo de otro negocio no se mezcla ni se pierde callado; un mandado sí puede tener dos paradas', async () => {
+  const C = '18297770043';
+  await pedirPollo(C); await bandeja(C);
+  const antes = await itemsDe(C), mezcla = () => cli({ intent: 'modify_order', reply: 'Anotado el salami', cart_ops: [libre('salami', 'un salami')], order_fields: { category: 'mandados', pickup_text: 'La Sirena' } });
+  guion('cliente', mezcla(), (u) => {
+    assert.match(u.nota_sistema, /dos_negocios: el pedido en curso es de Pollos Don Beto/);
+    return cli({ intent: 'modify_order', reply: 'El salami de La Sirena te lo llevamos en un pedido aparte, apenas confirmes este 👍' });
+  });
+  await texto(C, 'y mándame un salami de la sirena');
+  assert.match(textos(await bandeja(C)), /pedido aparte/);
+  assert.deepEqual(await itemsDe(C), antes);
+  assert.equal((await pedidoDe(C)).merchant_id, DON_BETO);
+  // Si la IA no lo arregla, lo dice el sistema (nunca "anotado" sin anotarlo)
+  guion('cliente', mezcla(), mezcla(), mezcla());
+  await texto(C, 'y un salami de la sirena');
+  assert.match(textos(await bandeja(C)), /ya es de \*Pollos Don Beto\*.*pedido aparte/);
+  assert.deepEqual([await itemsDe(C), await modoDe(C), await alarmasDe(C)], [antes, 'bot', 0]);
+  // Mandado con dos paradas: el repartidor ve los dos lugares
+  const C2 = '18297770044';
+  guion('cliente', cli({ intent: 'build_order', reply: 'Anotado', cart_ops: [libre('barra de salami', 'una barra de salami')], order_fields: { category: 'mandados', pickup_text: 'La Sirena' } }));
+  await texto(C2, 'una barra de salami de la sirena');
+  const dos = (pickup_text, free_text) => cli({ intent: 'modify_order', reply: 'Anotado también', cart_ops: [libre(free_text, 'un pica pollo')], order_fields: { category: 'mandados', pickup_text } });
+  guion('cliente', dos('Yulissa', 'pica pollo'), (u) => { assert.match(u.nota_sistema, /dos_lugares/); return dos('La Sirena y Yulissa', 'pica pollo de Yulissa'); });
+  await texto(C2, 'y un pica pollo de yulissa');
+  assert.equal((await pedidoDe(C2)).pickup_text, 'La Sirena y Yulissa');
+  assert.deepEqual(await itemsDe(C2), ['1 barra de salami', '1 pica pollo de Yulissa']);
+  // Cambiar y quitar nombrando el producto a medias
+  guion('cliente', cli({ intent: 'modify_order', reply: 'Son dos', cart_ops: [{ op: 'set_qty', qty: 2, free_text: 'salami', evidence: 'dos salamis' }, { op: 'remove', free_text: 'pica pollo', evidence: 'quita el pica pollo' }] }));
+  await texto(C2, 'que sean dos salamis y quita el pica pollo');
+  assert.deepEqual(await itemsDe(C2), ['2 barra de salami']);
+});
+
+t('41. la IA quiere pasar el chat a una persona sin motivo → lo resuelve ella; si el cliente lo pide o insiste, sí pasa; y si se cae a mitad, vale lo que ya tenía', async () => {
+  const C = '18297770045';
+  const rinde = (need_human_reason) => cli({ action: 'escalate', intent: 'build_order', reply: 'Te paso con alguien', need_human: true, need_human_reason });
+  guion('cliente', rinde('ambiguous'), (u) => {
+    assert.match(u.nota_sistema, /no es motivo para pasar el chat a una persona/);
+    return cli({ intent: 'build_order', reply: 'Te anoté el salami. ¿Cómo pagas?', cart_ops: [libre('salami', 'un salami')], order_fields: { category: 'mandados' } });
+  });
+  await texto(C, 'mándame un salami de los buenos');
+  assert.match(textos(await bandeja(C)), /Te anoté el salami/);
+  assert.deepEqual([await modoDe(C), await alarmasDe(C)], ['bot', 0]);
+  guion('cliente', rinde('other'));   // lo pidió el cliente: a la primera
+  await texto(C, 'pásame con una persona');
+  assert.deepEqual([await modoDe(C), await alarmasDe(C)], ['human', 1]);
+  const C2 = '18297770046';
+  guion('cliente', rinde('other'), rinde('other'));
+  await texto(C2, 'necesito que me resuelvan lo del otro día');
+  assert.equal(await modoDe(C2), 'human', 'insiste: lo ve una persona');
+  // Contestó bien pero sin anotar; al pedirle que lo anote no respondió ningún modelo: el cliente recibe su respuesta
+  const C3 = '18297770047';
+  guion('cliente', cli({ intent: 'build_order', reply: '¡Claro! Para mandártelo necesito tu ubicación 📍' }), IA_CAIDA);
+  await texto(C3, 'Quiero una pizza');
+  assert.match(textos(await bandeja(C3)), /necesito tu ubicación/);
+  assert.deepEqual([await modoDe(C3), await alarmasDe(C3)], ['bot', 0]);
+  guion('cliente', IA_CAIDA);
+  await texto(C3, 'hola?');
+  assert.equal(await modoDe(C3), 'human', 'sin ninguna respuesta, una persona');
+});
+
+t('42. una lista larga del súper se anota completa y en orden, aunque llegue en varios mensajes seguidos', async () => {
+  const C = '18297770049', LISTA = ['arroz', 'aceite', 'salami', 'leche', 'pan', 'huevos', 'azúcar', 'café', 'pasta', 'detergente', 'jabón', 'queso', 'jugo', 'galletas'];
+  guion('cliente', (u) => {
+    assert.deepEqual(u.mensajes.map((x) => x.texto), ['Hola', `De La Sirena: ${LISTA.join(', ')}`, '📍 [envió su ubicación]', 'Es la casa verde, pago en efectivo'], 'le llegan en el orden en que los escribió');
+    return cli({ intent: 'ready_for_summary', reply: 'Te preparo el resumen', cart_ops: LISTA.map((x) => libre(x, x)),
+      order_fields: { category: 'mandados', merchant_id: 'La Sirena', payment_method: 'cash', dropoff_reference: 'casa verde' } });
+  });
+  await juntos(C, { texto: 'Hola' }, { texto: `De La Sirena: ${LISTA.join(', ')}` }, { tipo: 'location', ...CENTRO }, { texto: 'Es la casa verde, pago en efectivo' });
+  const ms = await bandeja(C);
+  assert.equal(ms.length, 1, textos(ms));
+  assert.ok(textos(ms).includes('🛒 Lo compramos en: La Sirena\n' + LISTA.map((x) => `• 1 × ${x}`).join('\n') + '\nProductos:'), textos(ms));
+});
+
+t('43. ningún mensaje se acerca a las 50 llamadas externas: ni si la IA se corrige dos veces y cierra el pedido, ni con Google saturado', async () => {
+  const C = '18297770048';
+  await llega(C, { tipo: 'location', ...CENTRO });
+  const mal = (reply) => cli({ intent: 'ready_for_summary', reply, cart_ops: [{ op: 'add', qty: 2, catalog_item_id: '00000000-0000-0000-0000-0000000fffff', evidence: '2 pollos' }, libre('refresco', 'un refresco')],
+    order_fields: { merchant_id: 'Don Beto', category: 'comida', payment_method: 'cash', dropoff_reference: 'casa azul', money_mentions: [{ kind: 'tender', evidence: '20 dólares' }] } });
+  guion('cliente', cli({ action: 'tools', intent: 'build_order', reply: '', tool_requests: [{ tool: 'search_catalog', query: 'pollo don beto' }, { tool: 'lookup_business', query: 'Don Beto' }, { tool: 'get_merchant', merchant_id: 'Don Beto' }] }),
+    mal('Listo'), mal('Ya'), (u) => {
+      const items = u.resultados_herramientas.findLast((x) => x.args.por === 'sistema').result.items;
+      return { ...mal('Te preparo el resumen'), cart_ops: [['pollo con', '2 pollos', 2], ['refresco', 'un refresco', 1]].map(([x, evidence, qty]) => ({ op: 'add', qty, evidence, catalog_item_id: items.find((i) => i.name.toLowerCase().includes(x)).id })) };
+    });
+  await texto(C, 'Mándame 2 pollos y un refresco de Don Beto a la casa azul, pago con 20 dólares');
+  const ms = await bandeja(C);
+  assert.ok(botones(ms).some((b) => b.startsWith('ped:conf:')), textos(ms));
+  assert.match(textos(ms), /Pollos Don Beto\n• 2 × 1\/4 pollo con tostones — RD\$700\.00\n• 1 × Refresco 20 oz — RD\$75\.00/);
+
+  // Google saturado: cada respuesta de la IA gastó 12 llamadas. No se queda corrigiéndola hasta que Cloudflare corte: contesta
+  const S = '18297770050', cara = (salida) => () => { llamadas += 11; return salida; };
+  guion('cliente', cara(mal('Listo')));
+  await texto(S, 'Mándame 2 pollos y un refresco de Don Beto a la casa azul, pago con 20 dólares');
+  assert.match(textos(await bandeja(S)), /no te entendí bien/);
+  assert.equal(await modoDe(S), 'bot');
+  assert.equal(cola.cliente.length, 0);
+
+  const top = pesados.sort((a, b) => b.n - a.n).slice(0, 6);
+  console.log('mensajes con más llamadas externas:', top.map((x) => `${x.n} "${String(x.que).slice(0, 50)}"`).join(' · '));
+  assert.ok(top[0].n < 45, JSON.stringify(top[0]));
 });

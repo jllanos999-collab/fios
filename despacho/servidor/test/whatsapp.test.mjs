@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { crearCanalWhatsApp, leerWebhook, variablePlantilla } from '../src/canal/whatsapp.js';
-import { enviarAlarma } from '../src/alertas.js';
+import { crearAlertador, enviarAlarma, motivoLegible } from '../src/alertas.js';
 
 function falsoFetch(responder) {
   const enviados = [];
@@ -42,6 +42,26 @@ test('alarma: ventana abierta → mensaje libre; Meta lo rechaza por la ventana 
   await enviarAlarma(db(null), wa, '1849', inc, { ahora });                     // nunca escribió
   assert.deepEqual(enviados.map((x) => x.type), ['template', 'template']);
   assert.match(enviados[0].template.components[0].parameters[2].text, /queja/);
+});
+
+test('alarma: el motivo va en palabras claras, nunca el código interno', () => {
+  for (const [motivo, espera] of [
+    ['el bot no entendió dos mensajes seguidos: ai_guard:comercio_no_visto: merchant_id solo…', 'El bot no le entendió dos mensajes seguidos'],
+    ['ia_pide_humano:complaint', 'Tiene una queja o reclamo'], ['ia_pide_humano:human_request', 'Pidió hablar con una persona'],
+    ['ia_pide_humano:other', 'El bot no pudo resolverlo solo'], ['ia_pide_humano:not_in_catalog', 'Pidió algo que no está en el catálogo'],
+    ['ai_guard:cita_inventada', 'El bot se confundió armando el pedido'], ['cliente quiere cancelar P-1001 en estado picked_up', 'Quiere cancelar un pedido que ya está en marcha'],
+    ['fuera de cobertura (16.2 km)', 'Fuera de cobertura (16.2 km)'], ['pago a comercio RD$350.00 no cuadra con RD$400.00', 'Pago a comercio RD$350.00 no cuadra con RD$400.00'],
+    ['algo_interno', 'Necesita que lo atienda una persona'], ['', 'Necesita que lo atienda una persona']]) assert.equal(motivoLegible(motivo), espera);
+});
+
+test('alarma que no sale por WhatsApp: queda anotado en el aviso y a los demás les llega', async () => {
+  const cambios = [], llegaron = [];
+  const db = { select: async (t) => (t === 'admin_users' ? [{ alert_wa_id: '1849', display_name: 'Dueño' }, { alert_wa_id: '1829', display_name: 'Pedro' }] : []),
+    update: async (t, donde, c) => { cambios.push([t, donde, c]); } };
+  const canal = { enviar: async () => { throw new Error('sin red'); }, enviarPlantilla: async (wa) => { if (wa === '1849') throw new Error('(#132001) Template name does not exist'); llegaron.push(wa); } };
+  await crearAlertador(db, canal)({ id: 'i1', kind: 'escalamiento', severity: 'critical', summary: 'Cliente 1: x', context: { motivo: 'ia_pide_humano:complaint' } });
+  assert.deepEqual(llegaron, ['1829']);
+  assert.deepEqual(cambios, [['incidents', { id: 'i1' }, { context: { motivo: 'ia_pide_humano:complaint', alarma_no_enviada: ['Dueño: (#132001) Template name does not exist'] } }]]);
 });
 
 test('webhook: guarda cuándo escribió la persona (para descartar reintentos atrasados)', () => {

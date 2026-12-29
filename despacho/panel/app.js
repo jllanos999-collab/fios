@@ -320,6 +320,7 @@ function tarjetaIncidente(i) {
   return crudo(h`<div class="alerta ${i.severity}"><div class="sev"></div><div>
     <p><b>${i.summary}</b></p>
     <p class="sutil">${nombreArea(i.area_id) ? nombreArea(i.area_id) + ' · ' : ''}${hace(i.created_at)} · ${i.kind}${i.status === 'acknowledged' ? ' · reconocida' : ''}</p>
+    ${i.context?.alarma_no_enviada?.length ? crudo(h`<p class="sutil">⚠️ La alarma no salió por WhatsApp (${i.context.alarma_no_enviada.join('; ')})</p>`) : ''}
     <div class="acciones izq">
       ${i.conversation_id ? crudo(h`<button class="chico primario" data-acc="conversacion" data-id="${i.conversation_id}">Abrir chat</button>`) : ''}
       ${i.order_id ? crudo(h`<button class="chico" data-acc="pedido" data-id="${i.order_id}">Ver pedido</button>`) : ''}

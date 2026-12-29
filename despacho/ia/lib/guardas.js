@@ -2,17 +2,18 @@
 // escribirle a alguien. La IA propone; esto decide:
 //   apply    → se ejecuta tal cual
 //   confirm  → se le pregunta a la persona con botones (texto armado aquí, no por la IA)
-//   retry    → la salida violó una regla de forma; se reintenta una vez con el error
-//   escalate → humano + alarma
+//   retry    → la salida violó una regla: se le devuelve a la IA con el motivo para que la corrija
+//   escalate → humano + alarma. Con clientes, solo por algo del CLIENTE (queja, receta, lo pidió…):
+//              un error de la propia IA (un código mal puesto, una cita que no está) se corrige, nunca lo paga el cliente
 import { validar } from './esquema.js';
-import { normalizar, parsearMonto, montoYMedio, preciosYMedio, HAY_MEDIDA, equivalente, formatear } from './numeros.js';
-
-const limpio = (t) => normalizar(t).replace(/[^a-z0-9$ ]/g, ' ').replace(/\s+/g, ' ').trim();
+import { normalizar, parsearMonto, montoYMedio, preciosYMedio, mismoMonto, HAY_MEDIDA, equivalente, formatear } from './numeros.js';
+import { limpio, claves, dichoAsi, mismoLugar, mismoNegocio } from './parecido.js';
 
 // La cita debe estar en lo que la persona REALMENTE dijo (normalizado). Si no, la IA la inventó.
+// Una cita de 2 o 3 letras ("sí") tiene que ser una palabra entera: "si" no sale de "sirena".
 export const anclada = (evidencia, fuente) => {
-  const e = limpio(evidencia);
-  return e.length > 0 && limpio(fuente).includes(e);
+  const e = limpio(evidencia), f = limpio(fuente);
+  return e.length > 0 && (e.length > 3 || /\d/.test(e) ? f.includes(e) : ` ${f} `.includes(` ${e} `));
 };
 
 // Montos en el texto de respuesta: la IA no debe dar precios; los pone el sistema.
@@ -20,15 +21,17 @@ const MONTO_EN_TEXTO = /(rd\s?\$|us\s?\$|\$)\s?\d|\d[\d.,]*\s?(pesos|dolares|d[o
 
 const PRIORIDAD = { apply: 0, confirm: 1, retry: 2, escalate: 3 };
 function resultado() {
-  const r = { decision: 'apply', motivos: [], preguntas: [], montos: [], revision: false };
-  r.subir = (d, motivo) => { if (PRIORIDAD[d] > PRIORIDAD[r.decision]) r.decision = d; r.motivos.push(motivo); };
+  const r = { decision: 'apply', motivos: [], errores: [], preguntas: [], montos: [], revision: false };   // errores: lo que la IA debe corregir
+  r.subir = (d, motivo) => { if (PRIORIDAD[d] > PRIORIDAD[r.decision]) r.decision = d; r.motivos.push(motivo); if (d === 'retry') r.errores.push(motivo); };
   return r;
 }
 const fin = (r) => { delete r.subir; return r; };
 
 // ---------------------------------------------------------------- clientes
 // ctx: { texto, catalogo: Map(id → {merchant_id, is_available, requires_prescription, last_verified_at}),
-//        comercios: Map(id → {is_active, category_id}), merchantActual, categoria, precioViejoDias, ahora }
+//        comercios: Map(id → {is_active, category_id}), merchantActual, categoria, precioViejoDias, ahora,
+//        textosPrevios: lo que dijo antes · textosTema: de eso, lo de ESTE pedido,
+//        borrador: { negocio, items: [{catalog_item_id, description}], categoria } }
 export const PIDE_MENU = /precio|cu[aá]nto (cuesta|vale|sale|cobran)|a c[oó]mo (est[aá]n?|es|son|sale|venden)|men[uú]|la carta|qu[ée] (\p{L}+ )?(tienen|tienes|hay|venden|ofrecen)|(tienen|tienes|hay|venden) (arepa|pollo|pizza|comida|hamburguesa|empanada|pica ?pollo|medicina|algo)/iu;
 
 // Lugar de destino dicho en el texto: primero uno de la lista de lugares fuera de la zona; si no, "a/en/para <Nombre Propio>"
@@ -41,8 +44,36 @@ function lugarDelTexto(texto, lista = []) {
 }
 const ENVIO_GUAGUA = /\b(por|en) (la |una )?(guagua|mensajer[ií]a|caribe ?tours|metro ?tours|vimenpaq|courier)\b/i;
 
-// ¿La cita está en algún mensaje anterior del cliente? (ctx.textosPrevios: los últimos mensajes del cliente, sin el actual)
-const enPrevios = (evidencia, ctx) => (ctx.textosPrevios ?? []).some((t) => anclada(evidencia, t));
+// ¿De dónde sale lo que se anota? 'ahora' = de este mensaje · 'antes' = de uno anterior del cliente · null = de ninguno (la IA se lo inventó o citó mal)
+const cita = (c, t) => anclada(c, t) || dichoAsi(c, t);
+function origenProducto(op, ctx) {
+  if (cita(op.evidence, ctx.texto)) return 'ahora';
+  if (claves(op.evidence).length && (ctx.textosPrevios ?? []).some((t) => cita(op.evidence, t))) return 'antes';
+  // Citó mal, pero el producto sí está en el mensaje
+  return ['add', 'set_qty'].includes(op.op) && op.free_text && dichoAsi(op.free_text, ctx.texto) ? 'ahora' : null;
+}
+function origenMonto(c, ctx) {
+  if (anclada(c, ctx.texto) || mismoMonto(c, ctx.texto)) return 'ahora';
+  return (ctx.textosPrevios ?? []).some((t) => anclada(c, t) || mismoMonto(c, t)) ? 'antes' : null;
+}
+// El producto del pedido al que se refiere una operación. Para quitar o cambiar basta nombrarlo ("el salami" = "barra de salami") si no hay
+// duda de cuál es; y si solo hay uno, ni eso ("mejor que sean 3")
+export function itemDe(op, items) {
+  if (op.op !== 'add' && !op.catalog_item_id && !op.free_text && items.length === 1) return items[0];
+  const exacto = items.find((i) => (op.catalog_item_id ? op.catalog_item_id === i.catalog_item_id : !!op.free_text && limpio(op.free_text) === limpio(i.description)));
+  if (exacto || op.op === 'add' || !op.free_text) return exacto;
+  const parecidos = items.filter((i) => enMenu(op.free_text, i.description));
+  return parecidos.length === 1 ? parecidos[0] : undefined;
+}
+export const queQueda = (items, ops) => (ops.some((o) => o.op === 'clear') ? [] : items.filter((i) => !ops.some((o) => o.op === 'remove' && itemDe(o, items) === i)));
+
+// La IA quiere pasar el chat a una persona. Solo vale por algo del cliente: una queja, una receta, una política, o que lo pida.
+// "Me falta un dato", "no está en el catálogo" o "no entendí" se resuelve preguntando.
+const PIDE_PERSONA = /(?<!\p{L})(encargad[oa]|due[ñn][oa]|representante|humano|agente|operador|supervisor|gerente|jef[ea])(?!\p{L})|(?<!\p{L})(habl|comun[ií]|p[aá]s[ae]|ati[eé]nd|atend|contact|ll[aá]m)\p{L}*[^.!?\n]{0,30}(?<!\p{L})(persona|alguien)(?!\p{L})/iu;
+const SON_DUDAS = ['missing_data', 'not_in_catalog', 'unverified_price', 'ambiguous'], DEL_CLIENTE = ['complaint', 'prescription', 'policy'];
+export const escalaSinRazon = (salida, texto) => (salida?.action === 'escalate' || salida?.need_human === true)
+  && salida.intent !== 'complaint' && !DEL_CLIENTE.includes(salida.need_human_reason)
+  && !(salida.intent === 'human_request' && !SON_DUDAS.includes(salida.need_human_reason)) && !PIDE_PERSONA.test(texto ?? '');
 
 // ¿Lo pedido comparte alguna palabra con sentido con el menú? (singular/plural da igual)
 const GENERICAS = new Set('para con sin una uno unas unos por favor grande mediana mediano pequena pequeno personal familiar orden combo extra'.split(' '));
@@ -61,6 +92,9 @@ const PIDE_ALGO = /(?<!\p{L})(quiero|dame|m[aá]nda(me|nos)|tr[aá]e(me|nos)|c[o
 // …o sigue adelante ("para mandártelo necesito tu ubicación") sin haber anotado nada
 const SIGUE_PEDIDO = /para (mand|llev|ped|busc|tra)\p{L}+.{0,80}necesito|(?<!\p{L})(anotad[oa]|te (lo |la |los |las )?(mandamos|llevamos))|que te busco/iu;
 const NO_SE_PUEDE = /cerrad|no (lo |la |los |las )?(hay|tienen?|tenemos|encontr|aparece|llega|podemos)|otra opci[oó]n/i;
+// Va armando el pedido, no hay nada anotado y lo que quiere lo dijo en un mensaje anterior ("Quiero una pizza" → "De Little Caesars"): devuelve ese mensaje
+export const olvidoAnotar = (salida, antes = []) => (salida?.action === 'reply' && ['build_order', 'modify_order', 'ready_for_summary'].includes(salida.intent) && !salida.cart_ops?.length
+  && salida.order_fields?.category !== 'paqueteria' && salida.order_fields?.shipping_mode !== 'intercity' && !NO_SE_PUEDE.test(salida.reply ?? '') ? antes.findLast((t) => PIDE_ALGO.test(t)) : undefined);
 export const yaLoDijo = (salida, texto) => salida?.action === 'reply' && ['build_order', 'greeting'].includes(salida.intent) && !salida.cart_ops?.length &&
   (PREGUNTA_QUE.test(salida.reply ?? '') || (SIGUE_PEDIDO.test(salida.reply ?? '') && !NO_SE_PUEDE.test(salida.reply))) && PIDE_ALGO.test(texto ?? '') && !/qu[ée] sucursal|de qu[ée] negocio/i.test(salida.reply);
 
@@ -68,7 +102,8 @@ export function verificarTurnoCliente(salida, schema, ctx) {
   const r = resultado();
   const errores = validar(schema, salida);
   if (errores.length) { r.subir('retry', 'esquema: ' + errores.slice(0, 3).join('; ')); return fin(r); }
-  if (salida.need_human || salida.action === 'escalate') r.subir('escalate', 'ia_pide_humano:' + salida.need_human_reason);
+  if (salida.need_human || salida.action === 'escalate') r.subir('escalate', 'ia_pide_humano:' +
+    (!DEL_CLIENTE.includes(salida.need_human_reason) && (salida.intent === 'human_request' || PIDE_PERSONA.test(ctx.texto ?? '')) ? 'human_request' : salida.need_human_reason));
   if (MONTO_EN_TEXTO.test(salida.reply)) r.subir('retry', 'reply_con_montos: los precios los pone el sistema');
   // No se le pregunta la moneda al cliente: se asume pesos. Solo se habla de dólares si él los menciona
   if (PREGUNTA_MONEDA.test(salida.reply ?? '') && !DOLAR.test(ctx.texto ?? '')) r.subir('retry', 'pregunta_moneda: no preguntes la moneda; se asume pesos (RD$) salvo que el cliente diga dólares');
@@ -91,13 +126,28 @@ export function verificarTurnoCliente(salida, schema, ctx) {
     r.motivos.push('envio_marcado_por_sistema');
   }
 
-  const merchant = salida.order_fields?.merchant_id ?? ctx.merchantActual;
+  const ops = salida.cart_ops ?? [], b = ctx.borrador ?? {};
   if (salida.order_fields?.merchant_id) {
     const m = ctx.comercios.get(salida.order_fields.merchant_id);
-    if (!m) r.subir('escalate', 'ai_guard:comercio_no_visto_en_herramientas');
+    if (!m) r.subir('retry', 'ai_guard:comercio_no_visto: merchant_id solo puede ser un id que venga en resultados_herramientas, nunca un nombre. Si el negocio no está registrado, quita merchant_id y pon su nombre en pickup_text con category "mandados"');
     else if (!m.is_active) r.subir('escalate', 'comercio_inactivo');
+    // El rubro es el del comercio registrado, diga lo que diga la IA
+    else if (m.category_id && salida.order_fields.category !== 'paqueteria') salida.order_fields.category = m.category_id;
   }
-  const categoria = salida.order_fields?.category ?? ctx.categoria;
+  // ¿Habla de otro negocio que el del pedido en curso? Lo que ya hay en el pedido y este mensaje no quita:
+  const f0 = salida.order_fields ?? {};
+  const quedan = queQueda(b.items ?? [], ops);
+  const otroNegocio = f0.merchant_id ? f0.merchant_id !== ctx.merchantActual && !mismoNegocio(b.negocio ?? '', ctx.comercios.get(f0.merchant_id)?.name ?? '')
+    : !!ctx.merchantActual && f0.category === 'mandados' && !!f0.pickup_text && !mismoNegocio(f0.pickup_text, b.negocio ?? '');
+  // Producto de otro comercio con el pedido todavía vacío: el pedido es de ese comercio
+  const delCatalogo = ops.map((o) => ctx.catalogo.get(o.catalog_item_id)).find(Boolean);
+  if (!f0.merchant_id && ctx.merchantActual && !quedan.length && delCatalogo && delCatalogo.merchant_id !== ctx.merchantActual && ctx.comercios.get(delCatalogo.merchant_id)?.is_active) {
+    Object.assign(salida.order_fields ??= {}, { merchant_id: delCatalogo.merchant_id, category: ctx.comercios.get(delCatalogo.merchant_id).category_id });
+  }
+  const merchant = salida.order_fields?.merchant_id ?? (otroNegocio ? null : ctx.merchantActual) ?? delCatalogo?.merchant_id;
+  // Con un comercio registrado manda SU rubro (lo que diga la IA no abre el texto libre en un pedido de comida)
+  const delPedido = ctx.merchantActual && !salida.order_fields?.merchant_id && !otroNegocio && salida.order_fields?.category !== 'paqueteria';
+  const categoria = (delPedido ? b.categoria : null) ?? salida.order_fields?.category ?? ctx.categoria;
   const permiteTextoLibre = ['farmacia', 'supermercado', 'mandados', 'paqueteria'].includes(categoria);
 
   // "una pizza de tres y medio" son 350 pesos, no 3.5 pizzas: se corrige aquí aunque la IA lo confunda
@@ -126,17 +176,32 @@ export function verificarTurnoCliente(salida, schema, ctx) {
   }
 
   for (const op of salida.cart_ops ?? []) {
-    if (!anclada(op.evidence, ctx.texto)) {
-      // Cita de un mensaje ANTERIOR del cliente: ya se aplicó en su turno; repetirla duplicaría el producto → se ignora
-      if (enPrevios(op.evidence, ctx)) { op._repetida = true; r.motivos.push('op_repetida_ignorada'); continue; }
-      r.subir('escalate', 'ai_guard:cita_inventada:' + op.evidence); continue;
+    const origen = origenProducto(op, ctx);
+    if (!origen) {
+      r.subir('retry', `ai_guard:cita_inventada: "${op.evidence}" no está en el mensaje del cliente. En evidence copia palabras de su último mensaje (aunque sea solo "sí" o "dale"); si no lo pidió, quita esa operación`);
+      continue;
+    }
+    if (origen === 'antes') {
+      // Lo dijo en un mensaje ANTERIOR: ya se anotó en su turno y repetirlo lo duplicaría. Si es de este pedido y al final
+      // no quedó anotado nada, se anota ahora (lo decide quien aplica, que sabe lo que hay en el pedido)
+      op._repetida = true;
+      if ((ctx.textosTema ?? []).some((t) => cita(op.evidence, t))) op._tema = true;
+      r.motivos.push('op_repetida_ignorada');
+      if (!op._tema || quedan.length) continue;
     }
     if (op.op === 'clear') continue;
+    if (op.op === 'remove') {
+      if (b.items?.length && !itemDe(op, b.items)) r.subir('retry', `no_esta_en_el_pedido: "${op.free_text ?? op.catalog_item_id ?? op.evidence}" no coincide con un solo producto del pedido (${b.items.map((i) => i.description).join(', ')}). Copia en free_text el nombre tal como está en borrador, o pregúntale al cliente cuál quita`);
+      continue;
+    }
     if (op.catalog_item_id) {
       const it = ctx.catalogo.get(op.catalog_item_id);
-      if (!it) { r.subir('escalate', 'ai_guard:item_no_devuelto_por_herramienta:' + op.catalog_item_id); continue; }
-      if (merchant && it.merchant_id !== merchant) r.subir('escalate', 'ai_guard:item_de_otro_comercio');
-      if (!it.is_available) r.subir('confirm', 'item_no_disponible');
+      if (!it) {
+        r.subir('retry', `ai_guard:item_no_devuelto_por_herramienta: ${op.catalog_item_id} no salió en ninguna búsqueda. catalog_item_id solo puede ser un id de resultados_herramientas; si el negocio no está registrado, usa free_text con category "mandados"`);
+        continue;
+      }
+      if (merchant && it.merchant_id !== merchant) r.subir('retry', 'ai_guard:item_de_otro_comercio: ese producto es de otro negocio. Usa uno del comercio del pedido, o pregúntale al cliente de cuál lo quiere');
+      if (!it.is_available) r.subir('retry', 'item_no_disponible: ese producto no está disponible ahora. No lo anotes: dilo y ofrece otro que sí haya');
       if (it.requires_prescription) r.subir('escalate', 'requiere_receta');
       const dias = (ctx.ahora - new Date(it.last_verified_at)) / 864e5;
       if (dias > ctx.precioViejoDias) r.motivos.push('precio_referencial:' + op.catalog_item_id);
@@ -146,14 +211,26 @@ export function verificarTurnoCliente(salida, schema, ctx) {
         if (enMenu(op.free_text, ctx.menuTexto)) op._menu = true;
         else r.subir('retry', `no_esta_en_el_menu: "${op.free_text}" no aparece en el menú de ese comercio; dilo y ofrece algo que sí esté`);
       } else if (!permiteTextoLibre) r.subir('retry', `free_text_en_${categoria}: si el negocio no está registrado es un mandado (category "mandados", el negocio en pickup_text); si está registrado, usa ids de search_catalog`);
-    } else if (op.op === 'add') r.subir('retry', 'add_sin_item');
+    } else if (op.op === 'add' || !itemDe(op, b.items ?? [])) r.subir('retry', `add_sin_item: "${op.evidence}" no dice de qué producto es. Pon catalog_item_id, o el producto en free_text; si no se sabe cuál, pregúntale al cliente`);
   }
+  const nuevo = ops.some((o) => ['add', 'set_qty'].includes(o.op) && !o._repetida), hay = quedan.map((i) => i.description).join(', ');
+  // Un mandado sí puede tener dos paradas, pero el repartidor tiene que saber las dos
+  if (!ctx.merchantActual && !f0.merchant_id && f0.pickup_text && b.negocio && quedan.length && nuevo && !mismoLugar(f0.pickup_text, b.negocio))
+    r.subir('retry', `dos_lugares: este mandado ya se compra en ${b.negocio} (${hay}). Si el cliente también quiere algo de otro lugar, pon los dos en pickup_text ("${b.negocio} y ${f0.pickup_text}") y di en free_text de cuál es lo nuevo; si se cambió de lugar, pon primero una operación "clear" con su cita y luego lo nuevo`);
+  // Un pedido es de un solo comercio registrado: lo del otro ni se mezcla ni se pierde callado
+  if (otroNegocio && b.negocio && quedan.length && ['build_order', 'modify_order', 'ready_for_summary'].includes(salida.intent))
+    r.subir('retry', `dos_negocios: el pedido en curso es de ${b.negocio} y ya tiene ${hay}. Si el cliente quiere las dos cosas, dile que lo otro va en un pedido aparte apenas confirme este, y no lo anotes ahora (sin cart_ops, merchant_id ni pickup_text). Si se cambió de negocio, pon primero una operación "clear" con su cita y luego lo nuevo`);
 
   for (const mm of salida.order_fields?.money_mentions ?? []) {
-    if (!anclada(mm.evidence, ctx.texto)) {
-      // Monto que el cliente dijo en un mensaje anterior: es real; volver a anotarlo no cambia nada → se ignora sin escalar
-      if (enPrevios(mm.evidence, ctx)) { mm._repetida = true; r.motivos.push('monto_repetido_ignorado'); continue; }
-      r.subir('escalate', 'ai_guard:monto_inventado:' + mm.evidence); continue;
+    const origen = origenMonto(mm.evidence, ctx);
+    if (!origen) { r.subir('retry', `ai_guard:monto_inventado: el cliente no dijo "${mm.evidence}" en este mensaje. Copia el monto tal cual lo escribió, o quítalo de money_mentions`); continue; }
+    if (origen === 'antes') {
+      // Monto de un mensaje anterior: es real. Si es de este pedido y no quedó anotado, sirve; si no, no cambia nada
+      mm._repetida = true; r.motivos.push('monto_repetido_ignorado');
+      const x = parsearMonto(mm.evidence);
+      if (x && !x.ambiguous.some((a) => a !== 'moneda_no_dicha') && (ctx.textosTema ?? []).some((t) => anclada(mm.evidence, t) || mismoMonto(mm.evidence, t)))
+        r.montos.push({ kind: mm.kind, ...x, currency: x.currency === 'unspecified' ? 'DOP' : x.currency, ambiguous: [], repetido: true });
+      continue;
     }
     const p = parsearMonto(mm.evidence);
     if (!p) { r.subir('confirm', 'monto_ilegible'); r.preguntas.push({ texto: `No entendí bien el monto "${mm.evidence}". ¿Me lo escribes en números?`, botones: [] }); continue; }

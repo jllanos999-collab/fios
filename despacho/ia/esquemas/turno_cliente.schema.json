@@ -123,7 +123,7 @@
     },
     "cart_ops": {
       "type": "array",
-      "maxItems": 10,
+      "maxItems": 40,
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -169,6 +169,7 @@
       "properties": {
         "category": {
           "type": "string",
+          "description": "Comercio registrado: su rubro. Comprar en un negocio NO registrado (aunque sea un supermercado, una farmacia o un restaurante conocido): \"mandados\". Llevar o enviar algo: \"paqueteria\"",
           "enum": [
             "comida",
             "farmacia",
@@ -179,10 +180,12 @@
         },
         "merchant_id": {
           "type": "string",
+          "description": "Código (id) del comercio, tal como lo devolvió una herramienta. Nunca un nombre: si el negocio no está registrado, déjalo vacío y pon su nombre en pickup_text",
           "maxLength": 40
         },
         "pickup_text": {
           "type": "string",
+          "description": "Mandado: nombre del negocio donde se compra (\"La Sirena\"). Paquete: dónde se recoge",
           "maxLength": 200
         },
         "dropoff_address_id": {

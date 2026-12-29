@@ -6,7 +6,7 @@ import { readFileSync, appendFileSync } from 'node:fs';
 import { paraModelo, validar } from '../lib/esquema.js';
 import { buscarEnWeb, generarJSON, resolverModelos, MODELOS_GRATIS } from '../lib/gemini.js';
 import { SYS_LUGARES, horaLocal } from '../../servidor/src/lugares.js';
-import { verificarTurnoCliente, yaLoDijo, verificarTurnoRepartidor } from '../lib/guardas.js';
+import { escalaSinRazon, verificarTurnoCliente, yaLoDijo, verificarTurnoRepartidor } from '../lib/guardas.js';
 
 const aqui = (p) => new URL('../' + p, import.meta.url);
 const prompt = (f) => readFileSync(aqui('prompts/' + f), 'utf8').replace(/^---[\s\S]*?---\s*/, '');
@@ -43,17 +43,23 @@ for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
     continue;
   }
   usoModelos[res.label] = (usoModelos[res.label] ?? 0) + 1;
+  let original = structuredClone(res.salida);   // las guardas la retocan
   const verificarC = (salida) => c.agente === 'cliente'
-    ? verificarTurnoCliente(salida, ag.schema, { texto: c.mensaje, menuTexto: c.menuTexto, ahora: new Date(), precioViejoDias: 7, categoria: 'comida', buscoCatalogo: !!c.resultados,
-        merchantActual: 'm1', catalogo: new Map(Object.entries(D.catalogo)), comercios: new Map(Object.entries(D.comercios)) })
+    ? verificarTurnoCliente(salida, ag.schema, { texto: c.mensaje, menuTexto: c.menuTexto, ahora: new Date(), precioViejoDias: 7, categoria: c.sin_comercio ? null : 'comida', buscoCatalogo: !!c.resultados,
+        merchantActual: c.sin_comercio ? null : 'm1', catalogo: new Map(Object.entries(D.catalogo)), comercios: new Map(Object.entries(D.comercios)) })
     : verificarTurnoRepartidor(salida, ag.schema, { texto: c.mensaje, origen: 'text', pedido: D.pedido_activo, tasa: D.tasa_usd_to_dop });
   let v = verificarC(res.salida);
-  if (c.agente === 'cliente' && yaLoDijo(res.salida, c.mensaje)) { v.decision = 'retry'; v.motivos.push('El cliente YA dijo lo que quiere: anótalo en cart_ops (con evidence) y order_fields, y pide solo lo que falta'); }
-  // Igual que el servidor: una salida rechazada se le devuelve una vez con el motivo
-  if (v.decision === 'retry') {
+  // Igual que el servidor: lo que no pasa la revisión se le devuelve con el motivo (dos veces como mucho)
+  for (let i = 2; i <= 3; i++) {
+    const esC = c.agente === 'cliente', aviso = esC && yaLoDijo(res.salida, c.mensaje) ? 'El cliente YA dijo lo que quiere: anótalo en cart_ops (con evidence) y order_fields, y pide solo lo que falta'
+      : esC && i === 2 && escalaSinRazon(res.salida, c.mensaje) ? 'Eso no es motivo para pasar el chat a una persona: resuélvelo tú. Anota lo que sí entendiste y pregúntale al cliente solo lo que falta'
+      : v.decision === 'retry' ? 'Tu salida anterior (tu_salida_anterior) fue rechazada: ' + v.errores.map((x) => x.replace(/^ai_guard:/, '')).join('; ') + '. Corrige eso y conserva lo demás.' : null;
+    if (!aviso) break;
     const otra = await generarJSON({ key: KEY, sys: ag.sys, schema: paraModelo(ag.schema), modelos,
-      user: JSON.stringify({ ...ctxModelo, nota_sistema: 'Tu salida anterior fue rechazada: ' + v.motivos.join('; ') + '. Corrígela.' }) });
-    if (!otra.error) { res = { ...otra, intentos: [...res.intentos, ...otra.intentos] }; v = verificarC(res.salida); v.motivos.unshift('(2.º intento)'); }
+      user: JSON.stringify({ ...ctxModelo, nota_sistema: aviso, ...(v.decision === 'retry' ? { tu_salida_anterior: original } : {}) }) });
+    if (otra.error) break;
+    console.log(`  ${c.id}: intento ${i} porque ${aviso.slice(0, 220)}`);
+    res = { ...otra, intentos: [...res.intentos, ...otra.intentos] }; original = structuredClone(res.salida); v = verificarC(res.salida); v.motivos.unshift(`(intento ${i})`);
   }
   const e = c.espera, fallas = [];
   if (e.decision && !e.decision.includes(v.decision)) fallas.push(`decisión ${v.decision} ∉ ${e.decision}`);

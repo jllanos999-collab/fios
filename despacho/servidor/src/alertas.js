@@ -29,20 +29,26 @@ export const telefono = (wa) => {
 export function motivoLegible(motivo = '') {
   const m = String(motivo);
   const tabla = [
+    [/no entendió dos mensajes seguidos/, 'El bot no le entendió dos mensajes seguidos'],
     [/complaint|queja/, 'Tiene una queja o reclamo'],
     [/prescription|receta/, 'Pide un medicamento que puede requerir receta'],
+    [/human_request/, 'Pidió hablar con una persona'],
     [/unverified_price/, 'Pregunta por precios'],
-    [/not_in_catalog|fuera_de_catalogo|no_devuelto_por_herramienta|comercio_no_visto/, 'Pidió algo que no está en el catálogo'],
-    [/cita_inventada|monto_inventado|item_de_otro_comercio/, 'El bot se confundió armando el pedido'],
+    [/not_in_catalog|fuera_de_catalogo/, 'Pidió algo que no está en el catálogo'],
+    [/no_devuelto_por_herramienta|comercio_no_visto|cita_inventada|monto_inventado|item_de_otro_comercio/, 'El bot se confundió armando el pedido'],
     [/ambiguous/, 'El bot no entendió bien lo que pide'],
     [/policy/, 'Pregunta algo de las políticas del negocio'],
     [/comercio_inactivo/, 'Pidió de un comercio que está inactivo'],
     [/IA no disponible/, 'La IA no está disponible en este momento'],
     [/inválida dos veces/, 'El bot no supo qué responder'],
     [/customer_absent/, 'El cliente no aparece en la entrega'],
-    [/human_request|missing_data|other|none|ia_pide_humano/, 'Pidió hablar con una persona'],
+    [/quiere cancelar/, 'Quiere cancelar un pedido que ya está en marcha'],
+    [/no se pudo cotizar/, 'No se pudo calcular el costo del delivery'],
+    [/missing_data|other|none|ia_pide_humano/, 'El bot no pudo resolverlo solo'],
   ];
-  return (tabla.find(([re]) => re.test(m)) ?? [null, 'Necesita que lo atienda una persona'])[1];
+  // "fuera de cobertura (16 km)", "el comercio no tiene ubicación cargada": ya está en cristiano
+  const claro = m && m.length <= 160 && !/[a-z]_[a-z]|:/i.test(m) ? m[0].toUpperCase() + m.slice(1) : null;
+  return tabla.find(([re]) => re.test(m))?.[1] ?? claro ?? 'Necesita que lo atienda una persona';
 }
 
 async function quien(db, i) {
@@ -144,9 +150,12 @@ export function botonesAlarma(i) {
 export function crearAlertador(db, canal) {
   return async (i) => {
     if (i.severity !== 'critical') return;
+    const fallos = [];
     for (const a of await encargados(db, i.area_id)) {
-      await enviarAlarma(db, canal, a.wa_id, i).catch(() => {});
+      await enviarAlarma(db, canal, a.wa_id, i).catch((e) => { console.error('alarma', i.id, e.message); fallos.push(`${a.nombre}: ${String(e.message).slice(0, 160)}`); });
     }
+    // Una alarma que no salió no puede quedar en silencio: el panel lo dice en la tarjeta del aviso
+    if (fallos.length) await db.update('incidents', { id: i.id }, { context: { ...(i.context ?? {}), alarma_no_enviada: fallos } }).catch(() => {});
   };
 }
 

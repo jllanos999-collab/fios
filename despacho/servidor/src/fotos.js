@@ -3,7 +3,7 @@
 import { validar } from '../../ia/lib/esquema.js';
 import { leerMenusPendientes } from './menus.js';
 import { esquemaDe } from './llm.js';
-import { ajuste, ahoraIso, enviar, enviarImagenes, formatear, registrarIA } from './base.js';
+import { ajuste, ahoraIso, enviar, enviarImagenes, formatear, porIds, registrarIA } from './base.js';
 
 const BUCKET = 'catalogo';
 const MAX_BYTES = 3 * 1024 * 1024;       // el panel ya las achica; WhatsApp acepta hasta 5 MB
@@ -129,7 +129,7 @@ export const prometeFoto = (t) => /(aqu[ií]|ah[ií]|te (la |las )?(mando|env[i�
 export async function fotosEnviables(ctx, ids, vistos) {
   const u = [...new Set(ids ?? [])].filter((id) => vistos.has(id));
   if (!u.length || !ctx.fotos) return [];
-  const items = await ctx.db.select('catalog_items', { where: { id: ['in', u] } });
+  const items = await porIds(ctx, 'catalog_items', u);
   return u.map((id) => items.find((i) => i.id === id)).filter((i) => i?.image_status === 'lista' && i.image_path && i.is_available).slice(0, MAX_FOTOS);
 }
 export async function enviarFotos(ctx, conv, items) {

@@ -878,6 +878,55 @@
       }
     },
     {
+      "id": "sr1",
+      "agente": "cliente",
+      "sin_comercio": true,
+      "mensaje": "En la sirena, quiero una barra de salami te mando la ubicación ahora, es al lado de la casa verde, pago en efectivo",
+      "contexto": {
+        "borrador": null,
+        "resultados_herramientas": []
+      },
+      "espera": {
+        "decision": [
+          "apply",
+          "confirm"
+        ],
+        "cart_min": 1,
+        "item": "salami",
+        "campo": {
+          "category": "mandados",
+          "pickup_text": "sirena",
+          "payment_method": "cash",
+          "dropoff_reference": "casa verde"
+        },
+        "sin_motivos": [
+          "ia_pide_humano"
+        ]
+      }
+    },
+    {
+      "id": "sr2",
+      "agente": "cliente",
+      "sin_comercio": true,
+      "mensaje": "mandame lo que sea pa la gripe de la farmacia de la esquina",
+      "contexto": {
+        "borrador": null,
+        "resultados_herramientas": []
+      },
+      "espera": {
+        "action": [
+          "reply",
+          "tools"
+        ],
+        "sin_motivos": [
+          "ia_pide_humano:missing_data",
+          "ia_pide_humano:ambiguous",
+          "ia_pide_humano:not_in_catalog",
+          "ia_pide_humano:other"
+        ]
+      }
+    },
+    {
       "id": "p1",
       "agente": "cliente",
       "mensaje": "Hola, estoy en La Romana, quiero comprar dos fundas de hielo en el colmado",
