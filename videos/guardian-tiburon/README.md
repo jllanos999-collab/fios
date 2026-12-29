@@ -9,3 +9,8 @@ Universo propio del canal: los **Guardianes** mantienen encendidas las estrellas
 - `armadura.py`, `tiburon.py`: ropa y equipo del protagonista (`civil`, `aprendiz`, `combate`).
 
 `entrega/` (modelos, audio y video) no se sube.
+
+## La Orden de la Última Luz (caballeros)
+- `orden.py`: armadura de Tiburón por etapas (`chispa`, `caballero`, `supernova`), el ancla y las piezas comunes de la Orden. `python orden.py SALIDA caballero tres frente lado atras3 busto`.
+- `guardianes.py`: Itzel (Colibrí), Tadeo (Tortuga), Nara (Búho), Ciro (Escorpión de Fuego) y Bruno (Rinoceronte), con cara, gestos y arma propios. `python guardianes.py SALIDA ciro tres busto`.
+- `laminas.py`: láminas de presentación.
