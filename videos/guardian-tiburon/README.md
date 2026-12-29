@@ -14,3 +14,6 @@ Universo propio del canal: los **Guardianes** mantienen encendidas las estrellas
 - `orden.py`: armadura de Tiburón por etapas (`chispa`, `caballero`, `supernova`), el ancla y las piezas comunes de la Orden. `python orden.py SALIDA caballero tres frente lado atras3 busto`.
 - `guardianes.py`: Itzel (Colibrí), Tadeo (Tortuga), Nara (Búho), Ciro (Escorpión de Fuego) y Bruno (Rinoceronte), con cara, gestos y arma propios. `python guardianes.py SALIDA ciro tres busto`.
 - `laminas.py`: láminas de presentación.
+
+### Estilo aprobable: versión limpia
+- `estilo.py`: los seis caballeros y Ocaso en forma de dios, con metal liso, melenas y capas. `python estilo.py SALIDA ocaso tres busto`. Usa piezas de `orden.py` y `guardianes.py`.
