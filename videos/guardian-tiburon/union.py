@@ -26,16 +26,16 @@ def cuadro(i):
     if APAGA <= t: im = Image.blend(im, Image.new('RGB', im.size, (8, 4, 30)), .45 * max(0, 1 - (t - APAGA) / .30)) if n == 'a2' else im
     if DEDO <= t < DEDO + .35: lineas(im, (W * .52, H * .40), d, int(150 * (1 - (t - DEDO) / .35)), .58, (255, 236, 190))
     if n == 'a2' and t >= APAGA + .06: placa(im, '−1 ESTRELLA', 250, 96, MORA, reb(t, APAGA + .06))
-    if n == 'a3' and t >= PAL[11]['start'] - .02: placa(im, 'ARMADURA: NO', 250, 92, ROJO, reb(t, PAL[11]['start'] - .02))
+    if n == 'a3' and t >= PAL[11]['start'] - .02: placa(im, 'ARMADURA: NO', 1690, 92, ROJO, reb(t, PAL[11]['start'] - .02))
     if n == 'a4':
         if t < POP: placa(im, 'CHANCLAS: 2', 250, 92, VERDE, reb(t, 4.15))
         else: placa(im, 'CHANCLAS: 1', 250, 92, ROJO, 1 + .30 * max(0, 1 - (t - POP) / .14))
         onoma(im, '¡PLOC!', t, CAE, (.36, .60), 130, (52, 84, 170), .5)
     if n in ('a5', 'a6'): s = int(t - 5.42); placa(im, f'AGUANTA 00:0{max(0, s)}', 250, 92, AZUL, reb(t, 5.40) * (1 + .16 * max(0, 1 - ((t - 5.42) % 1) / .12) * (s > 0)))
     if n == 'a7':
-        if t < 10.9: placa(im, 'TRES AÑOS ANTES', 250, 84, ORO, reb(t, 9.02))
+        if t < 10.9: placa(im, 'TRES AÑOS ANTES', 770, 84, ORO, reb(t, 9.02))
         elif t < TIRA: placa(im, 'PESO: 120 GRAMOS', 250, 84, ROJO, reb(t, 10.95))
-        onoma(im, '¡CRUNCH!', t, PAPAS, (.60, .70), 140, (226, 140, 30), .55)
+        onoma(im, '¡CRUNCH!', t, PAPAS, (.60, .52), 140, (226, 140, 30), .55)
     B.subtitulo(im, t)
     if any(0 <= t - a < 1.5 / FPS for a, _ in list(PLANOS.values())[1:]): im = Image.blend(im, Image.new('RGB', im.size, (255, 255, 255)), .20)
     if FIN - t < .10: im = Image.blend(im, Image.new('RGB', im.size), c01(1 - (FIN - t) / .10))
