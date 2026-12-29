@@ -158,88 +158,6 @@ def quita(rig, *ns):
 
 
 # ---------- la armadura del Tiburon ----------
-def tiburon(rig, oro=False, buff=0.):
-    """Bronce: peto, hombreras, brazales, cinto, espinilleras y diadema; se queda con sus chanclas. Oro: placas dobles, yelmo entero, aletas de espalda y chanclas de oro."""
-    c = Humano(buff); K = ORO if oro else BRONCE; F = ORO2 if oro else ACERO
-    m = metal('a_oro' if oro else 'a_bronce', K, [('raya', RAYA), ('filo', F), ('surco', RAYA), ('blanco', COLMILLO), ('gema', GEMA_A if oro else GEMA)]); t = Taller(rig, c, 'tb', m); fl = metal('a_oro2' if oro else 'a_acero', F, [('surco', RAYA)])
-    # peto: el borde de abajo es una mandibula
-    def r_peto(p):
-        a = ang(p); x, y, z = np.abs(p[..., 0]), p[..., 1], p[..., 2]; bajo = np.interp(a, [0, .35, .9, 1.5, 2.2, 3.15], [1.085, 1.105, 1.150, 1.185, 1.165, 1.150] if oro else [1.125, 1.140, 1.175, 1.205, 1.195, 1.185])
-        cuello = .128 - np.hypot(x, y - .005) - np.clip(1.335 - z, 0, 9) * 1.3; sisa = (x - np.interp(z, [1.15, 1.24, 1.32, 1.42], [.230, .185, .168, .150]) - .02 * c.b) * .9
-        return np.maximum(np.maximum((bajo - z) * .9, cuello), sisa)
-    bra = lambda v: np.max([.0034 - np.abs(np.abs(v[:, 0]) - (.105 + .020 * k) - .35 * (v[:, 2] - 1.26)) for k in range(3)], 0) - 10 * ((np.abs(v[:, 2] - 1.255 + .3 * (np.abs(v[:, 0]) - .12)) > .034) | (v[:, 1] > -.02))
-    pec = lambda p: smin(c.torso(p), ell(p, (0, -.070 - .012 * c.b, 1.285), (.150, .078, .090)), .04)
-    t.placa('peto', pec, r_peto, ((-.27, -.19, 1.06), (.27, .19, 1.43)), ['pecho', 'torso', 'cadera'], h=.0036, g=.015, marcas=dict(surco=bra))
-    # colmillos del peto
-    N = 11; aa = np.linspace(-1.12, 1.12, N)
-    def colm(p):
-        d = 9.
-        for a in aa:
-            z = np.interp(abs(a), [0, .35, .9, 1.5], [1.085, 1.105, 1.150, 1.185] if oro else [1.125, 1.140, 1.175, 1.205]); ra = 1 / math.hypot(math.sin(a) / (.196 + .02 * buff), math.cos(a) / (.158 if not oro else .156)); q = A3(math.sin(a) * ra, .008 - math.cos(a) * ra, z + .006); d = np.minimum(d, cap(p, q, q * [1.0, 1.0, 1] + [0, -.006, -.036], .0115, .0015))
-        return d
-    t.suelta('colmillos', colm, ((-.25, -.22, 1.03), (.25, .06, 1.24)), {'pecho': .5, 'torso': .5}, metal('a_colmillo', COLMILLO, cast=False), .0030)
-    ge = lambda p: ell(p, (0, -.150 - .010 * c.b, 1.305), (.022, .016, .026)); t.suelta('gema', ge, ((-.03, -.18, 1.27), (.03, -.12, 1.34)), {'pecho': 1}, metal('a_gema', GEMA_A if oro else GEMA, cast=False, brillo=(.80, .3)), .0020, th=.0022)
-    # hombreras
-    S0 = A3(.212 + .012 * buff, .012, 1.372); n = A3(.78, 0, -.62)
-    niveles = [(1.0, .030, .118), (.93, .078, .106), (.86, .120, .094)] if oro else [(1.0, .042, .112)]
-    for i, (e, corte, R) in enumerate(niveles):
-        b = lambda p, R=R, i=i: ell(p, S0 + n * .022 * i, (R + .010 * buff, R + .006, R - .012)); reg = lambda p, k=corte, i=i: np.maximum(np.maximum((p - S0) @ n - k - .010 * np.cos(ang(p - S0) * 2) * 0, .128 + .03 * i - p[..., 0]), 1.30 - .06 * i - p[..., 2] - .10 * np.abs(p[..., 1]))
-        q = [(.150, .02, 1.435), (.300, .02, 1.420), (.370, .10, 1.560)] if oro else [(.180, .015, 1.440), (.285, .015, 1.420), (.300, .085, 1.505)]
-        t.placa(f'hombro{i}', b, reg, ((.10, -.15, 1.16), (.42, .16, 1.60)), {'hombro.*': .55, 'brazo.*': .45}, g=.010, borde=.011, lados=True)
-    q = [((.165, .020, 1.415), None), ((.335, .020, 1.400), (.345, .040, 1.500)), ((.400, .120, 1.610), (.250, .070, 1.550))] if oro else [((.180, .015, 1.430), None), ((.300, .015, 1.420), (.300, .030, 1.480)), ((.335, .085, 1.555), (.225, .050, 1.510))]; aleta(t, 'hombro_f', q, .012, {'hombro.*': .55, 'brazo.*': .45}, m, True)
-    # brazales con aleta
-    fa = lambda p: cap(p, EL, WR, c.ra[0] + .004, c.ra[1] - .006); out = -F_PALM
-    pt = lambda a, d, y=0.: EL + (WR - EL) * a + out * d + A3(0, y, 0)
-    reg = lambda p: np.maximum(.10 - tr(p, EL, WR) - .10 * np.clip((p - EL) @ out / .07, -1, 1), tr(p, EL, WR) - (.90 + .05 * np.clip((p - EL) @ out / .07, -1, 1))) * .27
-    ale = [(pt(.82, .050), None), (pt(.06, .050), pt(-.12, .075)), (pt(-.46 if oro else -.26, .205 if oro else .160), pt(.30, .175 if oro else .135))]; aleta(t, 'brazal_f', ale, .010, {'antebrazo.*': 1}, m, True)
-    t.placa('brazal', fa, reg, ((.24, -.14, .92), (.66, .14, 1.36)), {'antebrazo.*': 1}, g=.011, lados=True, marcas=dict(surco=lambda v: np.max([.0034 - np.abs(tr(v, EL, WR) - q) * .27 for q in (.36, .46, .56)], 0) - 10 * ((v - EL) @ out < .052) - 10 * ((v - EL) @ out > .082)))
-    # cinto
-    zb, za = (.905, .985)
-    r_cin = lambda p: np.maximum(np.interp(ang(p), [0, .30, .8, 3.15], [.880, .905, .925, .930]) - p[..., 2], p[..., 2] - np.interp(ang(p), [0, .5, 3.15], [.995, .990, .985]))
-    t.placa('cinto', c.torso, r_cin, ((-.24, -.21, .85), (.24, .20, 1.02)), {'cadera': 1}, g=.014)
-    f = lambda p: np.minimum.reduce([ell(p, (0, -.162, .945), (.040, .018, .034))] + [cap(p, (s_ * x, -.172, .930), (s_ * x * .9, -.178, .930 - l), .0085, .0012) for s_ in (-1, 1) for x, l in ((.010, .040), (.029, .030))]); t.suelta('hebilla', f, ((-.05, -.20, .87), (.05, -.13, .99)), {'cadera': 1}, fl, .0024)
-    if oro:                                              # faldar: placas que caen del cinto
-        for i, (a0, w, zb) in enumerate(((.0, .17, .770), (.62, .22, .735), (1.28, .27, .715), (2.05, .33, .730))):
-            b = lambda p: c.torso(p * [1, 1, 0] + A3(0, 0, .93)) - .010 - .30 * (.95 - p[..., 2]); reg = lambda p, a0=a0, w=w, zb=zb: np.maximum(np.maximum((np.abs((np.arctan2(p[..., 0], -(p[..., 1] - .01)) if a0 else ang(p)) - a0) - w * (1 - .55 * np.clip((.86 - p[..., 2]) / (.86 - zb), 0, 1)**2)) * .17, zb - p[..., 2]), p[..., 2] - .915)
-            t.placa(f'falda{i}', b, reg, ((-.05 if not a0 else .0, -.33, .69), (.36, .33, .94)) if a0 else ((-.10, -.33, .72), (.10, -.10, .94)), {'cadera': .62, 'muslo.*': .38} if a0 else {'cadera': 1}, g=.009, lados=bool(a0), borde=.008)
-    # piernas
-    pp = lambda p: cap(p, KN, AN, c.rp[0] + .003, c.rp[1] - .012); fr = lambda p: np.clip(-(p[..., 1] - .01) / .09, -1, 1)
-    reg = lambda p: np.maximum((.02 if oro else .10) - tr(p, KN, AN) - .13 * fr(p), tr(p, KN, AN) - .80 - .04 * fr(p)) * .37
-    ap = [((.137, .080, .20), None), ((.135, .080, .42), (.138, .110, .47)), ((.150, .235 if oro else .180, .52 if oro else .46), (.146, .205 if oro else .160, .33))]; aleta(t, 'greba_f', ap, .009, {'pierna.*': 1}, m, True)
-    t.placa('greba', pp, reg, ((.00, -.16, .13), (.26, .26, .57)), {'pierna.*': 1}, g=.012, lados=True, marcas=dict(surco=lambda v: np.max([.0034 - np.abs(v[:, 2] - q + .25 * np.abs(v[:, 0] - .127)) for q in (.36, .325, .29)], 0) - 10 * (v[:, 1] > -.05)))
-    t.suelta('rodilla', lambda p: smin(ell(p, KN + A3(0, -.080, .005), (.058, .040, .062)), cap(p, KN + A3(0, -.100, .03), KN + A3(0, -.118, .115 if oro else .090), .022, .003), .02), ((.04, -.18, .40), (.21, -.02, .63)), {'pierna.*': .6, 'muslo.*': .4}, fl, .0034, lados=True)
-    if oro:
-        mu = lambda p: cap(p, HP, KN, c.rm[0] + .003, c.rm[1]); reg = lambda p: np.maximum(np.maximum(.36 - tr(p, HP, KN), tr(p, HP, KN) - .80 + .06 * fr(p)) * .39, (.035 - p[..., 0]))
-        t.placa('muslera', mu, reg, ((.00, -.16, .54), (.27, .16, .78)), {'muslo.*': 1}, g=.010, lados=True)
-        for o in rig.children:
-            if o.name.startswith(('suela', 'tira')): o.data.materials[0] = metal('a_chancla', ORO, cast=False)
-        t.suelta('empeine', lambda p: np.maximum(P.sdf_sock(p) - .016, np.maximum(np.maximum(-(P.sdf_sock(p) - .001), .070 - p[..., 2]), p[..., 1] + .010)), ((.06, -.20, .05), (.21, .02, .19)), {'pie.*': 1}, m, .0032, lados=True)
-    # la aleta de tela de la espalda cede su lugar a una de metal
-    import bmesh
-    for o in rig.children:
-        if o.name.startswith('aletas'): b = bmesh.new(); b.from_mesh(o.data); bmesh.ops.delete(b, geom=[v for v in b.verts if v.co.z > .985], context='VERTS'); b.to_mesh(o.data); b.free()
-    if not oro: aleta(t, 'dorsal', [((0, .135, 1.330), None), ((0, .130, 1.150), (0, .190, 1.180)), ((0, .330, 1.170), (0, .270, 1.330))], .013, {'pecho': 1}, m)
-    # cabeza
-    from personaje import hood_outer, mouth_cut
-    al = lambda p: np.abs(p[..., 0]); top = P.MZ + P.MT
-    def boca(p): d = mouth_cut(p); return np.where(p[..., 2] > top - .012, np.maximum(np.hypot(p[..., 0], p[..., 2] - top + .012) - .004, d), d)
-    if oro:
-        reg = lambda p: np.maximum(np.maximum(-boca(p) + .012, 1.452 + .20 * np.clip(-p[..., 1], 0, 1) - p[..., 2]), -9)
-        ojo = lambda v: .0195 - np.hypot((v[:, 1] + .125 + .25 * (v[:, 2] - 1.79)) * .85, (v[:, 2] - 1.790) * 1.5); gi = lambda v: np.max([.0026 - np.abs(v[:, 1] - (.070 + .030 * k) - .25 * (v[:, 2] - 1.56)) for k in range(3)], 0) - 10 * ((np.abs(v[:, 2] - 1.565) > .036) | (np.abs(v[:, 0]) < .06))
-        t.placa('yelmo', hood_outer, reg, ((-.20, -.37, 1.42), (.20, .24, 1.92)), {'cabeza': 1}, h=.0040, g=.011, borde=.010, marcas=dict(gema=lambda v: ojo(v) - 10 * (np.abs(v[:, 0]) < .05), surco=lambda v: np.maximum(gi(v), np.minimum(.0030 - np.abs(ojo(v)), 1) - 10 * (np.abs(v[:, 0]) < .05))))
-        quita(rig, 'ojos_tib', 'brillo_tib')
-        aleta(t, 'cresta', [((0, -.110, 1.785), None), ((0, .150, 1.735), (0, .190, 1.900)), ((0, .330, 2.060), (0, .080, 2.020))], .014, {'cabeza': 1}, m)
-        aleta(t, 'sien', [((.140, -.030, 1.720), None), ((.145, .080, 1.590), (.190, .130, 1.680)), ((.275, .235, 1.840), (.175, .050, 1.800))], .010, {'cabeza': 1}, m, True)
-        # aletas pectorales a la espalda: sus alas
-        aleta(t, 'ala', [((.050, .150, 1.350), None), ((.105, .150, 1.150), (.330, .230, 1.250)), ((.900, .440, 1.700), (.400, .270, 1.860))], .017, {'pecho': 1}, m, True, .12, k=18)
-        aleta(t, 'ala2', [((.055, .155, 1.200), None), ((.090, .150, 1.060), (.250, .210, 1.070)), ((.640, .370, 1.200), (.340, .240, 1.400))], .013, {'pecho': 1}, m, True, .14, k=16)
-        t.suelta('mochila', lambda p: ell(mir(p), (.070, .150, 1.215), (.052, .036, .125)), ((-.13, .10, 1.07), (.13, .20, 1.36)), {'pecho': 1}, fl, .0040)
-    else:
-        def reg(p):                                      # diadema: punta en el hocico y bandas que bajan por las sienes
-            x, y, z = al(p), p[..., 1], p[..., 2]; nariz = np.maximum(np.maximum(x - np.interp(y, [-.24, -.16, -.03, .08], [.012, .030, .046, .030]), -.245 - y), np.maximum(y - .10, 1.70 - z)); banda = np.maximum(np.maximum(np.abs(y - .040 + .55 * (1.80 - z)) - .021, 1.560 - z), .02 - x); return np.minimum(nariz, banda)
-        t.placa('diadema', hood_outer, reg, ((-.19, -.30, 1.53), (.19, .16, 1.88)), {'cabeza': 1}, h=.0036, g=.010, borde=.0065)
-        aleta(t, 'cresta', [((0, -.040, 1.785), None), ((0, .110, 1.770), (0, .130, 1.850)), ((0, .215, 1.950), (0, .060, 1.930))], .011, {'cabeza': 1}, fl)
-    return t
 
 
 # ---------- laminas curvas con adornos ----------
@@ -318,7 +236,7 @@ def aprendiz(rig, buff):
 
 
 def batalla(rig, buff):
-    """Asi llega a los Campos Eliseos: sin armadura, el mono rasgado, vendas y un solo brazal de bronce rajado."""
+    """Asi llega frente a Ocaso: sin armadura, el mono rasgado, vendas y un solo brazal de bronce rajado."""
     from mathutils.bvhtree import BVHTree
     c = Humano(buff); m = metal('a_bronce', BRONCE, [('raya', RAYA), ('filo', ACERO), ('surco', RAYA)]); t = Taller(rig, c, 'ba', m); out = -F_PALM; _vendas(t, 'venda', True, c)
     gr = lambda v: np.max([.0030 - np.abs(tr(v, EL, WR) - .55 - k * .16 + .05 * np.sin(((v - EL) @ F_ACROSS) * 150 + k)) * .27 for k in (-1, .2, 1)], 0); I = A3(-1, 1, 1)
@@ -331,52 +249,3 @@ def batalla(rig, buff):
     return t
 
 
-def _soporte(n):
-    arm = bpy.data.armatures.new(n); rig = bpy.data.objects.new(n, arm); bpy.context.collection.objects.link(rig); bpy.context.view_layer.objects.active = rig; bpy.ops.object.mode_set(mode='EDIT'); e = arm.edit_bones.new('todo'); e.head, e.tail = (0, 0, 0), (0, 0, .5); bpy.ops.object.mode_set(mode='OBJECT'); rig.hide_render = True; return rig
-
-
-def totem(oro=True):
-    """La armadura desarmada: un tiburon que salta sobre su pedestal, hecho con las mismas placas. Nariz hacia -y."""
-    rig = _soporte('totem'); K = ORO if oro else BRONCE; F = ORO2 if oro else ACERO; m = metal('to_m', K, [('raya', RAYA), ('filo', F), ('surco', RAYA), ('gema', GEMA_A if oro else GEMA)]); fl = metal('to_f', F, [('surco', RAYA)]); t = Taller(rig, Humano(0), 'to', m); W = {'todo': 1}
-    S = [((0, -.66, 1.10), .070), ((0, -.46, 1.07), .135), ((0, -.20, .98), .178), ((0, .06, .90), .172), ((0, .32, .86), .118), ((0, .56, .90), .066), ((0, .74, 1.00), .040)]
-    def cuerpo(p):
-        d = 9.
-        for (a, r), (b, q) in zip(S, S[1:]): x = cap(p, A3(*a), A3(*b), r, q); d = x if np.isscalar(d) else smin(d, x, .05)
-        d = smin(d, cap(p, A3(0, -.28, .850), A3(0, -.600, .895), .085, .044), .03)
-        g = (p - A3(0, -.62, .985)) @ A3(0, .30, 1); boca = np.maximum(np.maximum(np.abs(g) - .046 * np.clip((-.30 - p[..., 1]) / .30, 0, 1), p[..., 1] + .32), -9); return smax(d, -boca, .008)
-    y = lambda v, q: np.abs(v[:, 1] - q - .22 * (v[:, 2] - .95))
-    t.suelta('cuerpo', cuerpo, ((-.22, -.78, .66), (.22, .82, 1.30)), W, m, .0055, marcas=dict(filo=lambda v: np.max([.011 - y(v, q) for q in (-.13, .13, .36, .58)], 0), surco=lambda v: np.maximum(np.max([.0036 - np.abs(v[:, 1] + .290 - .035 * k - .15 * (v[:, 2] - 1.0)) for k in range(3)], 0) - 10 * (np.abs(v[:, 2] - .99) > .06), np.max([.0034 - np.abs(y(v, q) - .013) for q in (-.13, .13, .36, .58)], 0)), gema=lambda v: .020 - np.hypot(v[:, 1] + .520, (v[:, 2] - 1.115) * 1.3)))
-    def dientes(p):
-        d = 9.
-        for i in range(8):
-            for s in (-1, 1):
-                q = i / 7; yy = -.67 + .24 * q; x = s * (.030 + .075 * q**.7); a = .046 * np.clip((-.30 - yy) / .30, 0, 1); z0 = .985 - .30 * (yy + .62); d = np.minimum(d, np.minimum(cap(p, (x, yy, z0 + a + .010), (x, yy, z0 + a - .032), .0125, .001), cap(p, (x, yy + .012, z0 - a - .010), (x, yy + .012, z0 - a + .028), .011, .001)))
-        return d
-    t.suelta('dientes', dientes, ((-.14, -.72, .85), (.14, -.38, 1.10)), W, metal('to_d', COLMILLO, cast=False), .0034)
-    NV = (124, 72, 24)
-    aleta(t, 'dorsal', [((0, -.16, 1.13), None), ((0, .14, 1.04), (0, .14, 1.20)), ((0, .26, 1.44), (0, .00, 1.38))], .016, W, m, False, .15, 2, k=14, nervio=NV)
-    aleta(t, 'pectoral', [((.13, -.22, .93), None), ((.13, .02, .86), (.30, .06, .76)), ((.60, .20, .66), (.34, -.16, .82))], .015, W, m, True, .15, 3, k=14, nervio=NV)
-    aleta(t, 'cola_a', [((0, .66, .93), None), ((0, .78, .98), (0, .86, 1.12)), ((0, 1.02, 1.42), (0, .74, 1.20))], .014, W, m, False, .16, 2, k=14, nervio=NV); aleta(t, 'cola_b', [((0, .78, .99), None), ((0, .68, .92), (0, .74, .78)), ((0, .92, .66), (0, .84, .82))], .013, W, m, False, .18, k=12)
-    pi = metal('to_p', ((235, 236, 240), (184, 186, 198), (134, 136, 156), (84, 86, 108)), [('surco', (70, 72, 92))], brillo=(2, 0)); t.suelta('base', lambda p: np.minimum(box(p, (0, 0, .05), (.30, .42, .05), .012), np.minimum(box(p, (0, 0, .13), (.24, .35, .04), .010), cap(p, (0, .02, .14), (0, .04, .78), .075, .045))), ((-.34, -.46, -.02), (.34, .46, .86)), W, pi, .0070)
-    return rig
-
-
-def caja(oro=True):
-    """Caja de Pandora con el tiburon en relieve."""
-    rig = _soporte('caja'); K = ORO if oro else BRONCE; F = ORO2 if oro else ACERO; m = metal('ca_m', K, [('raya', RAYA), ('surco', RAYA), ('filo', F)], cast=False); fl = metal('ca_f', F, [('surco', RAYA)], cast=False); t = Taller(rig, Humano(0), 'ca', m); W = {'todo': 1}; h = .34
-    t.suelta('cubo', lambda p: box(p, (0, 0, h), (h - .02, h - .02, h - .02), .012), ((-.36, -.36, -.02), (.36, .36, .70)), W, m, .0075)
-    def marco(p): a = np.abs(p - A3(0, 0, h)); s = np.sort(a, -1); return np.maximum(np.maximum(s[..., 2] - h, h - .060 - s[..., 1]), h - .060 - s[..., 2]) * .9
-    t.suelta('marco', marco, ((-.37, -.37, -.03), (.37, .37, .71)), W, fl, .0070)
-    def tib(p, giro):
-        q = p if not giro else np.stack([-p[..., 1], p[..., 0], p[..., 2]], -1) * A3(-1, 1, 1); x, y, z = q[..., 0], q[..., 1], q[..., 2] - h; u = np.stack([x, z - .35 * x * x * 3 + .02], -1)
-        A_ = _pol(u, [(-.235, .010), (-.150, .062), (-.040, .080), (.000, .185), (.055, .072), (.140, .036), (.200, .125), (.215, .010), (.195, -.075), (.135, -.012), (.030, -.045), (.040, -.150), (-.055, -.062), (-.150, -.048), (-.130, -.018), (-.205, -.022)]); return np.maximum(A_, np.abs(y + h - .012) - .020) * .8
-    g = lambda v: np.maximum(np.maximum(.010 - np.hypot(v[:, 0] + .165, v[:, 2] - h - .030), .010 - np.hypot(v[:, 1] + .165, v[:, 2] - h - .030)), -1)
-    t.suelta('relieve', lambda p: np.minimum(tib(p, False), tib(p, True)), ((-.38, -.38, .12), (.38, .38, .58)), W, fl, .0050, marcas=dict(surco=g))
-    t.suelta('correas', lambda p: np.minimum.reduce([box(p, (s * .15, .335, h), (.022, .030, .27), .006) for s in (-1, 1)]), ((-.2, .28, .04), (.2, .39, .64)), W, metal('a_cuero2', CUERO, cast=False, brillo=(2, 0)), .0070); return rig
-
-
-def _pol(u, pts):
-    q = np.array(pts); d = np.full(u.shape[:-1], 9.); s = np.zeros(u.shape[:-1], bool); x, z = u[..., 0], u[..., 1]
-    for i in range(len(q)):
-        a, b = q[i], q[i - 1]; e = b - a; k = np.clip(((x - a[0]) * e[0] + (z - a[1]) * e[1]) / (e @ e), 0, 1); d = np.minimum(d, np.hypot(x - a[0] - k * e[0], z - a[1] - k * e[1])); c = (a[1] > z) != (b[1] > z); s ^= c & (x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1] + 1e-12) + a[0])
-    return np.where(s, -d, d)
