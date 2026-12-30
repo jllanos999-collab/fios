@@ -36,22 +36,33 @@ const CASOS = [
     espera: (o) => [[o.mode === 'bot', 'se rindió y lo pasó a una persona'], [/sirena/i.test(o.pickup_text), `se compra en: ${o.pickup_text}`],
       [o.items.length === 12, `${o.items.length} de 12 productos: ` + o.items.map((i) => `${Number(i.qty)} ${i.description}`).join(', ')], [o.status === 'awaiting_customer_confirmation', `no llegó al resumen (${o.status})`]] },
 ];
+// El primer chat otra vez, como si Google rechazara el formato: así contestan los modelos de reserva
+CASOS.push({ ...CASOS[0], nombre: 'El primer chat, contestando sin la guía de formato (modelos de reserva)', sinGuia: true });
 
 await prepararDb('despacho_real');
 const db = crearDbPg(configPg('despacho_real'));
-const llm = crearLlmGemini({ key });
-llm.web = async () => ({ error: 'sin_cupo', intentos: [] });   // que no dependa de la hora ni de lo que diga internet
-const tropiezos = {}, pedir = llm.json;   // modelos que fallaron antes de que otro contestara
-llm.json = async (x) => {
-  const r = await pedir(x);
-  for (const i of r.intentos ?? []) if (i.error) { const k = `${i.modelo} ${i.error}${i.conEsquema ? ' (con esquema)' : ''}`; tropiezos[k] = (tropiezos[k] ?? 0) + 1; }
-  return r;
-};
-const ctx = { db, llm, canal: crearCanalSim(db), programar: async () => {} };
+const tropiezos = {};   // modelos que fallaron antes de que otro contestara
+let rechazo = null;     // Google rechazó de verdad el formato
+function crearLlm(sinGuia) {
+  const l = crearLlmGemini({ key, ...(sinGuia ? { fetchImpl: async (u, o) => (String(o?.body ?? '').includes('"responseJsonSchema"') ? new Response('{}', { status: 400 }) : fetch(u, o)) } : {}) });
+  return { web: async () => ({ error: 'sin_cupo', intentos: [] }),   // que no dependa de la hora ni de lo que diga internet
+    json: async (x) => {
+      const r = await l.json(x);
+      for (const i of r.intentos ?? []) if (i.error && !(sinGuia && i.conEsquema)) {
+        const k = `${i.modelo} ${i.error}${i.conEsquema ? ' (con esquema)' : ''}`; tropiezos[k] = (tropiezos[k] ?? 0) + 1;
+        if (i.error === 'http_400' && i.conEsquema) rechazo ??= `${i.modelo}: ${i.detalle}`;
+      }
+      return r;
+    } };
+}
+const conGuia = crearLlm(false), sinGuia = crearLlm(true);
+const ctx = { db, llm: conGuia, canal: crearCanalSim(db), programar: async () => {} };
 const uno = async (sql, p) => (await db.pool.query(sql, p)).rows[0];
 let n = 0, ok = 0;
 const partes = [], elegidos = CASOS.map((c, i) => ({ ...c, i })).filter((c) => !process.argv[2] || c.i + 1 === Number(process.argv[2]));
 for (const c of elegidos) {
+  if (rechazo) break;   // no se gasta más cupo: hay que arreglar el formato
+  ctx.llm = c.sinGuia ? sinGuia : conGuia;
   const wa = `1809777${String(9000 + c.i)}`, chat = [];
   for (const p of c.pasos) {
     chat.push(typeof p === 'string' ? `👤 ${p}` : '👤 📍 (ubicación)');
@@ -71,5 +82,6 @@ for (const c of elegidos) {
 }
 await db.cerrar();
 console.log(`${ok}/${elegidos.length} conversaciones OK · tropiezos: ${JSON.stringify(tropiezos)}`);
+if (rechazo) console.log('❌ Google rechazó el formato de respuesta (paraModelo en ia/lib/esquema.js) · ' + rechazo);
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n## Conversaciones completas con la IA real: ${ok}/${elegidos.length}\n\n\`\`\`\n${partes.join('\n\n')}\n\`\`\`\n`);
-process.exit(ok === elegidos.length ? 0 : 1);
+process.exit(ok === elegidos.length && !rechazo ? 0 : 1);

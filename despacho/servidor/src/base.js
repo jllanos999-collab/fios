@@ -51,13 +51,12 @@ export async function guardarEstado(ctx, conv, cambios) {
 }
 
 // salida: { texto, botones?: [{id, titulo}], ubicacion?: {lat, lng, nombre}, imagen?: {url} (texto = pie de foto) }
+const filaSalida = (conv, salida, orderId) => ({ conversation_id: conv.id, direction: 'out',
+  type: salida.botones?.length ? 'interactive' : salida.ubicacion ? 'location' : salida.imagen ? 'image' : 'text',
+  body: salida.texto ?? null, payload: salida, order_id: orderId });
 export async function enviar(ctx, conv, salida, orderId = null) {
   await ctx.canal.enviar(conv.wa_id, salida);
-  await ctx.db.insert('messages', {
-    conversation_id: conv.id, direction: 'out',
-    type: salida.botones?.length ? 'interactive' : salida.ubicacion ? 'location' : salida.imagen ? 'image' : 'text',
-    body: salida.texto ?? null, payload: salida, order_id: orderId,
-  });
+  await ctx.db.insert('messages', filaSalida(conv, salida, orderId));
 }
 
 // Varias imágenes seguidas con pocas llamadas externas: el registro se guarda junto.
@@ -65,7 +64,7 @@ export async function enviar(ctx, conv, salida, orderId = null) {
 export async function enviarImagenes(ctx, conv, salidas) {
   const filas = [];
   for (const s of salidas) {
-    try { await ctx.canal.enviar(conv.wa_id, s); filas.push({ conversation_id: conv.id, direction: 'out', type: 'image', body: s.texto ?? null, payload: s, order_id: null }); }
+    try { await ctx.canal.enviar(conv.wa_id, s); filas.push(filaSalida(conv, s, null)); }
     catch (e) { console.error('imagen', s.imagen?.url, e.message); }
   }
   if (filas.length) await ctx.db.insert('messages', filas);
@@ -74,6 +73,25 @@ export async function enviarImagenes(ctx, conv, salidas) {
 
 export async function enviarA(ctx, wa_id, salida, orderId = null) {
   return enviar(ctx, await obtenerConversacion(ctx, wa_id), salida, orderId);
+}
+
+// A varios repartidores (la oferta de un pedido) con pocas llamadas externas: se lee y se registra todo junto.
+// Si a uno no se le pudo mandar, los demás la reciben igual. sinRepetirMs: a quien ya se le dijo lo mismo hace menos de eso, no se le repite.
+export async function enviarRepartidores(ctx, lista, orderId = null, { sinRepetirMs = 0 } = {}) {
+  if (!lista.length) return;
+  const convs = await ctx.db.select('conversations', { where: { wa_id: ['in', lista.map((x) => x.wa_id)], line: 'principal' } }), filas = [];
+  const nuevos = lista.filter((x) => !convs.some((c) => c.wa_id === x.wa_id));   // nunca han escrito
+  if (nuevos.length) convs.push(...await ctx.db.insert('conversations', nuevos.map((x) => ({ wa_id: x.wa_id, line: 'principal', role: 'rider' })), { ignorarDuplicados: 'wa_id,line' }));
+  const recientes = sinRepetirMs && convs.length ? await ctx.db.select('messages', { where: { conversation_id: ['in', convs.map((c) => c.id)], direction: 'out',
+    created_at: ['gt', new Date(Date.parse(ahoraIso(ctx)) - sinRepetirMs).toISOString()] }, columns: 'conversation_id,body' }) : [];
+  for (const { wa_id, salida } of lista) {
+    if ((ctx.usadas?.() ?? 0) >= 47) { console.error('aviso a repartidores: no caben todos en una sola vez', lista.length); break; }   // Cloudflare corta en 50
+    const conv = convs.find((c) => c.wa_id === wa_id) ?? await obtenerConversacion(ctx, wa_id);
+    if (recientes.some((m) => m.conversation_id === conv.id && m.body === salida.texto)) continue;
+    try { await ctx.canal.enviar(wa_id, salida); filas.push(filaSalida(conv, salida, orderId)); }
+    catch (e) { console.error('aviso', conv.id, e.message); }
+  }
+  if (filas.length) await ctx.db.insert('messages', filas);
 }
 
 // Dentro de un turno se juntan y se guardan todas al final (una sola llamada); ver guardarRegistrosIA

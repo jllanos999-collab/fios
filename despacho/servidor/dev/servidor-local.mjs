@@ -15,7 +15,7 @@ import { crearDbPg } from './pg-db.mjs';
 import { crearCanalSim } from './canal-prueba.mjs';
 import { crearLlmGemini } from '../src/llm.js';
 import { procesarEntrada } from '../src/orquestador.js';
-import { alTemporizador } from '../src/despacho.js';
+import { TAREAS } from '../src/despacho.js';
 import { manejarApi } from '../src/api.js';
 import { crearAuthDev } from '../src/auth.js';
 import { crearFotosMemoria } from '../src/fotos.js';
@@ -36,9 +36,10 @@ const timers = new Map();
 const fotos = crearFotosMemoria();
 const ctx = {
   db, canal, llm, fotos, alAlertar: crearAlertador(db, canal),
-  programar: async (orderId, ms) => {
-    clearTimeout(timers.get(orderId));
-    timers.set(orderId, setTimeout(() => alTemporizador(ctx, orderId).catch((e) => console.error('temporizador', e)), Math.max(0, ms - Date.now())));
+  programar: async (orderId, ms, tarea = 'oleada') => {
+    const k = orderId + tarea;
+    clearTimeout(timers.get(k));
+    timers.set(k, setTimeout(() => TAREAS[tarea](ctx, orderId).catch((e) => console.error('temporizador', tarea, e)), Math.max(0, ms - Date.now())));
   },
   entrada: (m) => {
     const r = (colas.get(m.wa_id) ?? Promise.resolve()).then(() => procesarEntrada(ctx, m));

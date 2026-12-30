@@ -43,15 +43,35 @@ export function extraerJSON(texto) {
   try { return JSON.parse(texto.slice(a, b + 1)); } catch { return null; }
 }
 
-// Quita "description" y "$id"/"title" para mandarlo a Gemini como responseJsonSchema compacto
+// Lo que se le manda a la IA como formato de respuesta: sin "$id"/"title" ni topes de lista altos. Con "maxItems: 40" en cart_ops Gemini
+// rechaza el esquema ENTERO (400) y contesta sin guía, que es mucho peor; ese tope lo sigue revisando validar()
+const TOPE_LISTA = 10;
 export function paraModelo(schema) {
   if (Array.isArray(schema)) return schema.map(paraModelo);
   if (schema && typeof schema === 'object') {
     const o = {};
-    for (const [k, v] of Object.entries(schema)) if (!['$id', 'title'].includes(k)) o[k] = paraModelo(v);
+    for (const [k, v] of Object.entries(schema)) if (!['$id', 'title'].includes(k) && !(k === 'maxItems' && v > TOPE_LISTA)) o[k] = paraModelo(v);
     // Obligado a decidir qué anota ([] si nada): siendo opcional, a veces contestaba bien y olvidaba el producto
     if (o.properties?.cart_ops && o.required && !o.required.includes('cart_ops')) o.required = [...o.required, 'cart_ops'];
     return o;
   }
   return schema;
+}
+
+// Para los modelos que no aceptan el esquema (Gemma nunca; los demás, si lo rechazan): el formato va escrito en las instrucciones.
+// Sin esto inventan nombres de campos y valores ("efectivo" en vez de "cash")
+export const formatoEnTexto = (schema) => (!schema?.properties ? '' : '\n\n# Formato de la respuesta\nResponde SOLO con un objeto JSON, sin texto antes ni después, que cumpla este JSON Schema: ' +
+  'pon todo lo que está en "required"; donde hay "enum", usa exactamente uno de esos valores; lo que no aplique, no lo pongas.\n' + JSON.stringify(schema));
+
+// La IA a veces entiende bien y deja el trámite en blanco (null, sin need_human, sin confidence): se completa aquí en vez de rechazar
+// la respuesta entera. Lo que cambia el sentido (qué pidió, de dónde, cuánto) sigue pasando por validar()
+const sinNulos = (x) => (Array.isArray(x) ? x.filter((v) => v != null).map(sinNulos)
+  : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).filter(([, v]) => v != null).map(([k, v]) => [k, sinNulos(v)])) : x);
+export function acomodar(schema, salida) {
+  const o = sinNulos(salida), p = schema?.properties ?? {};
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return o;
+  if (p.need_human && typeof o.need_human !== 'boolean') o.need_human = !!o.need_human_reason && o.need_human_reason !== 'none';
+  if (p.need_human_reason) o.need_human_reason ??= o.need_human ? 'other' : 'none';
+  if (p.confidence) o.confidence ??= 0.7;   // ni segura ni dudosa: lo crítico igual se confirma con botones
+  return o;
 }

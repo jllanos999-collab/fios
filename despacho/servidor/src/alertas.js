@@ -108,16 +108,16 @@ export async function partesAlarma(db, i) {
   return p;
 }
 
-export async function textoAlarma(db, i) {
-  const p = await partesAlarma(db, i);
+export async function textoAlarma(db, i, p) {
+  p ??= await partesAlarma(db, i);
   return [(p.repeticion ? `⏰ *Sigue sin atender* (${p.repeticion})\n` : '') + `${p.emoji} *${p.titulo}*`,
     p.quien ? `👤 ${p.quien}` : null, cita(p.ultimo), `❓ ${p.porque}`, p.nota].filter(Boolean).join('\n');
 }
 
 // Plantilla aprobada en Meta (despacho/whatsapp/plantillas.json): {{1}} título, {{2}} quién, {{3}} motivo, {{4}} último mensaje
 export const PLANTILLA_ALARMA = { nombre: 'alerta_encargado', idioma: 'es' };
-export async function plantillaAlarma(db, i) {
-  const p = await partesAlarma(db, i);
+export async function plantillaAlarma(db, i, p) {
+  p ??= await partesAlarma(db, i);
   const b = botonesAlarma(i);
   const payloads = [b[0].id, b[1]?.id ?? `al:yo:${i.id}`];
   return { ...PLANTILLA_ALARMA, titulos: ['Ya se atendió', 'Respondo yo'], payloads,
@@ -127,14 +127,16 @@ export async function plantillaAlarma(db, i) {
 const VENTANA_MS = 23.5 * 3600e3;   // WhatsApp: mensaje libre solo dentro de 24 h desde el último mensaje de esa persona
 const FUERA_DE_VENTANA = /131047|131026|re-engagement|24 hours|outside the allowed window/i;
 
-// Envía una alarma: libre si la ventana está abierta; si no (o si Meta la rechaza por la ventana), con la plantilla
-export async function enviarAlarma(db, canal, wa_id, i, { ahora = Date.now() } = {}) {
-  const [c] = await db.select('conversations', { where: { wa_id, line: 'principal' }, limit: 1, columns: 'last_inbound_at,state' });
+// Envía una alarma: libre si la ventana está abierta; si no (o si Meta la rechaza por la ventana), con la plantilla.
+// conv y partes: si ya se consultaron (la misma alarma va a varios)
+export async function enviarAlarma(db, canal, wa_id, i, { ahora = Date.now(), conv, partes } = {}) {
+  const c = conv !== undefined ? conv : (await db.select('conversations', { where: { wa_id, line: 'principal' }, limit: 1, columns: 'last_inbound_at,state' }))[0];
+  partes ??= await partesAlarma(db, i);
   const abierta = c?.state?.canal === 'sim' || (c?.last_inbound_at && ahora - Date.parse(c.last_inbound_at) < VENTANA_MS);
-  const conPlantilla = async () => (canal.enviarPlantilla ? canal.enviarPlantilla(wa_id, await plantillaAlarma(db, i)) : null);
+  const conPlantilla = async () => (canal.enviarPlantilla ? canal.enviarPlantilla(wa_id, await plantillaAlarma(db, i, partes)) : null);
   if (!abierta && canal.enviarPlantilla) return conPlantilla();
   try {
-    return await canal.enviar(wa_id, { texto: await textoAlarma(db, i), botones: botonesAlarma(i) });
+    return await canal.enviar(wa_id, { texto: await textoAlarma(db, i, partes), botones: botonesAlarma(i) });
   } catch (e) {
     if (FUERA_DE_VENTANA.test(String(e.message))) return conPlantilla();
     throw e;
@@ -150,9 +152,12 @@ export function botonesAlarma(i) {
 export function crearAlertador(db, canal) {
   return async (i) => {
     if (i.severity !== 'critical') return;
-    const fallos = [];
-    for (const a of await encargados(db, i.area_id)) {
-      await enviarAlarma(db, canal, a.wa_id, i).catch((e) => { console.error('alarma', i.id, e.message); fallos.push(`${a.nombre}: ${String(e.message).slice(0, 160)}`); });
+    const fallos = [], quienes = await encargados(db, i.area_id);
+    if (!quienes.length) return;
+    const partes = await partesAlarma(db, i).catch(() => undefined);
+    const convs = await db.select('conversations', { where: { wa_id: ['in', quienes.map((a) => a.wa_id)], line: 'principal' }, columns: 'wa_id,last_inbound_at,state' }).catch(() => null);
+    for (const a of quienes) {
+      await enviarAlarma(db, canal, a.wa_id, i, { partes, conv: convs ? convs.find((c) => c.wa_id === a.wa_id) ?? null : undefined }).catch((e) => { console.error('alarma', i.id, e.message); fallos.push(`${a.nombre}: ${String(e.message).slice(0, 160)}`); });
     }
     // Una alarma que no salió no puede quedar en silencio: el panel lo dice en la tarjeta del aviso
     if (fallos.length) await db.update('incidents', { id: i.id }, { context: { ...(i.context ?? {}), alarma_no_enviada: fallos } }).catch(() => {});

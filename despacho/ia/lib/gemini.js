@@ -1,4 +1,6 @@
 // Llamada a Gemini con cascada de modelos gratuitos. Sirve igual en el Worker y en Node.
+import { formatoEnTexto } from './esquema.js';
+
 // Si un modelo está saturado (503), limitado (429), falla (5xx), tarda demasiado o devuelve
 // algo que no es JSON, se pasa al SIGUIENTE en este orden exacto:
 export const MODELOS_GRATIS = [
@@ -38,6 +40,8 @@ export async function resolverModelos(key, lista = MODELOS_GRATIS, fetchImpl = f
   });
 }
 
+const detalleDe = async (r) => String((await r.text?.().catch(() => '')) ?? '').replace(/\s+/g, ' ').slice(0, 240);
+
 export function extraer(texto) {
   try { return JSON.parse(texto); } catch { /* sigue */ }
   const a = texto.indexOf('{'), b = texto.lastIndexOf('}');
@@ -50,6 +54,7 @@ export function extraer(texto) {
  * - Gemma no acepta systemInstruction ni modo JSON: se le une el prompt al mensaje y
  *   la validación queda en nuestras guardas (igual que con cualquier modelo).
  * - Si un modelo rechaza el esquema (400), se reintenta ese mismo modelo sin esquema.
+ * - Sin esquema nativo, el formato va escrito al final de las instrucciones.
  * - Si todos fallan, se espera un poco y se da otra vuelta completa (rondas).
  */
 export async function generarJSON({ key, sys, user, schema, modelos, rondas = 2, esperaMs = 3000,
@@ -58,18 +63,18 @@ export async function generarJSON({ key, sys, user, schema, modelos, rondas = 2,
   // Audio/imagen: solo modelos Gemini (Gemma no garantiza entrada de audio)
   if (adjuntos.length) lista = lista.filter((m) => !/^gemma/.test(m.id));
   const media = adjuntos.map((a) => ({ inline_data: { mime_type: a.mime, data: a.base64 } }));
-  const intentos = [];
+  const intentos = [], porEscrito = sys + formatoEnTexto(schema);
   for (let ronda = 0; ronda < rondas; ronda++) {
     if (ronda > 0) await new Promise((r) => setTimeout(r, esperaMs));
     for (const m of lista) {
       const gemma = /^gemma/.test(m.id);
       for (const conEsquema of gemma || !schema ? [false] : [true, false]) {
         const body = {
-          contents: [{ role: 'user', parts: [{ text: gemma ? sys + '\n\n---\n\n' + user : user }, ...media] }],
+          contents: [{ role: 'user', parts: [{ text: gemma ? porEscrito + '\n\n---\n\n' + user : user }, ...media] }],
           generationConfig: { temperature: temperatura },
         };
         if (!gemma) {
-          body.systemInstruction = { parts: [{ text: sys }] };
+          body.systemInstruction = { parts: [{ text: conEsquema ? sys : porEscrito }] };
           body.generationConfig.responseMimeType = 'application/json';
           if (conEsquema) body.generationConfig.responseJsonSchema = schema;
         }
@@ -80,7 +85,7 @@ export async function generarJSON({ key, sys, user, schema, modelos, rondas = 2,
             body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
           if (!r.ok) {
             estado = 'http_' + r.status;
-            intentos.push({ modelo: m.id, error: estado, conEsquema });
+            intentos.push({ modelo: m.id, error: estado, conEsquema, ...(r.status === 400 ? { detalle: await detalleDe(r) } : {}) });
             if (r.status === 400 && conEsquema) continue;           // mismo modelo, sin esquema
             if (r.status === 401 || r.status === 403) return { error: 'clave_invalida', intentos };
             break;                                                   // siguiente modelo (503, 429, 404…)
@@ -117,8 +122,7 @@ export async function buscarEnWeb({ key, sys, user, modelos, timeoutMs = 20000, 
           tools: [{ google_search: {} }], generationConfig: { temperature: 0 } }),
         signal: AbortSignal.timeout(timeoutMs) });
       if (!r.ok) {
-        const detalle = (await r.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 240);
-        intentos.push({ modelo: m.id, error: 'http_' + r.status, detalle });
+        intentos.push({ modelo: m.id, error: 'http_' + r.status, detalle: await detalleDe(r) });
         if (r.status === 401 || r.status === 403) return { error: 'clave_invalida', intentos };
         continue;
       }

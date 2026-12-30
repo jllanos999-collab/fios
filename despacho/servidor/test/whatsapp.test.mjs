@@ -23,6 +23,20 @@ test('plantilla: variables limpias y payload de los botones de respuesta rápida
   assert.equal(variablePlantilla('x'.repeat(500)).length, 200);
 });
 
+test('resumen de una lista larga: llega completo (con su total) y los botones debajo; uno corto va en un solo mensaje', async () => {
+  const { f, enviados } = falsoFetch(() => [true, {}]);
+  const wa = crearCanalWhatsApp({ token: 't', phoneId: 'p', fetchImpl: f }), botones = [{ id: 'ped:conf:1', titulo: 'Confirmar' }, { id: 'ped:canc:1', titulo: 'Cancelar' }];
+  const largo = '🧾 *Resumen de tu pedido P-1001*\n' + Array.from({ length: 40 }, (_, k) => `• 1 × producto número ${k + 1} de la lista`).join('\n') + '\n*Total: RD$150.00 + los productos*';
+  await wa.enviar('1849', { texto: largo, botones });
+  assert.deepEqual(enviados.map((x) => x.type), ['text', 'interactive']);
+  assert.equal(enviados[0].text.body, largo);
+  assert.equal(enviados[1].interactive.body.text, '👆 P-1001: elige una opción');
+  assert.deepEqual(enviados[1].interactive.action.buttons.map((b) => b.reply.id), ['ped:conf:1', 'ped:canc:1']);
+  enviados.length = 0;
+  await wa.enviar('1849', { texto: 'corto', botones });
+  assert.deepEqual(enviados.map((x) => [x.type, x.interactive.body.text]), [['interactive', 'corto']]);
+});
+
 test('alarma: ventana abierta → mensaje libre; Meta lo rechaza por la ventana → plantilla; sin ventana → plantilla directo', async () => {
   const inc = { id: 'i1', kind: 'escalamiento', severity: 'critical', summary: 'Cliente 1: x', context: { motivo: 'ia_pide_humano:complaint' } };
   const db = (last) => ({ select: async (t) => (t === 'conversations' ? (last ? [{ last_inbound_at: last, state: { canal: 'whatsapp' } }] : []) : []) });

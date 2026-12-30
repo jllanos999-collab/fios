@@ -20,8 +20,10 @@ export function crearCanalWhatsApp({ token, phoneId, fetchImpl = fetch }) {
         return post({ to: wa_id, type: 'location', location: { latitude: u.lat, longitude: u.lng, name: u.nombre ?? '' } });
       }
       if (salida.imagen) return post({ to: wa_id, type: 'image', image: { link: salida.imagen.url, caption: corta(salida.texto ?? '', 1024) } });
-      const texto = corta(salida.texto ?? '', 1024);
-      const b = salida.botones ?? [];
+      const b = salida.botones ?? [], simple = () => post({ to: wa_id, type: 'text', text: { body: corta(salida.texto ?? '', 4096), preview_url: false } });
+      let texto = salida.texto ?? '';
+      // Con botones solo caben 1024 letras: lo largo (el resumen de una lista del súper) va completo en su propio mensaje y los botones debajo
+      if (b.length && texto.length > 1024) { await simple(); texto = `👆 ${texto.match(/P-\d+/)?.[0] ?? 'Revísalo'}: elige una opción`; }
       if (b.length && b.length <= 3) {
         return post({ to: wa_id, type: 'interactive', interactive: { type: 'button', body: { text: texto },
           action: { buttons: b.map((x) => ({ type: 'reply', reply: { id: x.id, title: corta(x.titulo, 20) } })) } } });
@@ -30,7 +32,7 @@ export function crearCanalWhatsApp({ token, phoneId, fetchImpl = fetch }) {
         return post({ to: wa_id, type: 'interactive', interactive: { type: 'list', body: { text: texto },
           action: { button: 'Opciones', sections: [{ title: 'Elige', rows: b.slice(0, 10).map((x) => ({ id: x.id, title: corta(x.titulo, 24) })) }] } } });
       }
-      return post({ to: wa_id, type: 'text', text: { body: corta(salida.texto ?? '', 4096), preview_url: false } });
+      return simple();
     },
     // Plantilla aprobada (sirve fuera de la ventana de 24 h). payloads = ids de los botones de respuesta rápida, en orden.
     async enviarPlantilla(wa_id, { nombre, idioma = 'es', variables = [], payloads = [] }) {

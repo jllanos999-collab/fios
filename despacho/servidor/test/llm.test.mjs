@@ -61,3 +61,10 @@ test('foto con Gemini caído: Claude recibe la imagen; un audio no se le manda',
   assert.ok((await llm.json({ agente: 'audio_transcripcion', user: 'u', adjuntos: [{ mime: 'audio/ogg', base64: 'AAA' }] })).error);
   assert.equal(pedido, null);
 });
+
+test('la respuesta llega con el trámite completo: null y campos en blanco no la echan a perder', async () => {
+  const llm = crearLlmGemini({ key: 'x', esperaMs: 0, fetchImpl: async (url) => (String(url).includes('models?') ? new Response(JSON.stringify(MODELOS), { status: 200 })
+    : new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"action":"reply","intent":"greeting","reply":"Hola","need_human_reason":null,"order_fields":{"merchant_id":null}}' }] } }] }), { status: 200 })) });
+  const r = await llm.json({ agente: 'cliente', user: '{}' });
+  assert.deepEqual(r.salida, { action: 'reply', intent: 'greeting', reply: 'Hola', order_fields: {}, need_human: false, need_human_reason: 'none', confidence: 0.7 });
+});

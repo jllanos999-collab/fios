@@ -6,7 +6,7 @@ import { prepararDb } from '../dev/preparar-db.mjs';
 import { crearDbPg } from '../dev/pg-db.mjs';
 import { crearCanalSim } from '../dev/canal-prueba.mjs';
 import { procesarEntrada, procesarLote } from '../src/orquestador.js';
-import { alTemporizador } from '../src/despacho.js';
+import { TAREAS } from '../src/despacho.js';
 import { enviarResumenAprobado } from '../src/cliente.js';
 import { crearAlertador } from '../src/alertas.js';
 import { barrido } from '../src/barrido.js';
@@ -49,11 +49,24 @@ async function contando(ms, trabajo) {
   inicio = llamadas;
   const r = await trabajo();
   pesados.push({ n: llamadas - inicio, que: ms.map((m) => m.texto ?? m.boton_id ?? m.tipo).join(' + ') });
+  await temporizadores('avisar');   // este corre enseguida
   return r;
+}
+// Lo que hace el temporizador de cada pedido, cada tarea aparte y con su propio cupo
+const tarea = (nombre, orderId) => contando([{ texto: 'temporizador: ' + nombre }], () => TAREAS[nombre](ctx, orderId));
+const alTemporizador = (_, orderId) => tarea('oleada', orderId);
+async function temporizadores(nombre) {
+  const l = timers.filter((x) => x.tarea === nombre);
+  for (const x of l) timers.splice(timers.indexOf(x), 1);
+  for (const x of l) await tarea(nombre, x.orderId);
+  return l.length;
 }
 const mensaje = (wa_id, m) => ({ canal: 'sim', id_externo: 'e2e-' + ++n, wa_id, tipo: 'text', ...m });
 const llega = (wa_id, m) => contando([m], () => procesarEntrada(ctx, mensaje(wa_id, m)));
 const juntos = (wa_id, ...ms) => contando(ms, () => procesarLote(ctx, ms.map((m) => mensaje(wa_id, m))));   // escritos uno detrás del otro
+// Como si lo último que se le preguntó a los repartidores hubiera sido hace rato (las pruebas corren en segundos)
+const pasaRato = () => db.pool.query(`update messages set created_at = created_at - interval '10 min' where body = '¿Puedes tomar un pedido ahora?'`);
+const repaso = () => contando([{ texto: 'repaso de cada minuto' }], () => barrido(ctx));
 const texto = (wa, t) => llega(wa, { texto: t });
 const boton = (wa, id) => llega(wa, { tipo: 'button', boton_id: id, boton_titulo: id });
 async function bandeja(wa) {   // mensajes salientes nuevos para ese número (y los marca como leídos)
@@ -71,7 +84,7 @@ let mercado = 64.5;   // precio de mercado simulado: 64.50 − 5 = 59.50, la tas
 test.before(async () => {
   try { await prepararDb('despacho_e2e'); } catch (e) { disponible = false; console.log('sin Postgres local, se salta:', e.message); return; }
   db = contar(crearDbPg({ ...(await import('../dev/preparar-db.mjs')).configPg('despacho_e2e') }));
-  ctx = { db, llm: contar(llm), canal: crearCanalSim(db), usadas: () => llamadas - inicio, programar: async (orderId, ms) => { timers.push({ orderId, ms }); }, precioMercado: async () => mercado };
+  ctx = { db, llm: contar(llm), canal: crearCanalSim(db), usadas: () => llamadas - inicio, programar: async (orderId, ms, tarea) => { timers.push({ orderId, ms, tarea }); }, precioMercado: async () => mercado };
 });
 test.after(async () => { if (db) await db.cerrar(); });
 const t = (nombre, fn) => test(nombre, async (tt) => { if (!disponible) return tt.skip('sin Postgres'); await fn(); });
@@ -256,9 +269,11 @@ t('10. nadie toma el pedido → sin repartidor + alarma; vuelve uno → ronda nu
   await alTemporizador(ctx, o.id);                       // vence la de P → ola 2 → nadie nuevo
   assert.equal((await pedidoDe(C4)).status, 'no_rider');
   assert.equal((await uno(`select count(*)::int c from incidents where kind = 'no_rider' and order_id = $1`, [o.id])).c, 1);
-  assert.match(textos(await bandeja(C4)), /Estamos buscando repartidor/);
+  assert.match(textos(await bandeja(C4)), /Todavía no hay un repartidor libre para tu pedido P-/);
 
+  timers.length = 0;
   await boton(P, 'est:available');                       // P vuelve a estar libre → ronda 2
+  assert.equal(await temporizadores('reofrecer'), 1);
   const ofP = botones(await bandeja(P)).find((b) => b.startsWith('of:si'));
   assert.ok(ofP, 'P recibe la oferta de nuevo en la ronda 2');
   await boton(P, ofP);
@@ -448,7 +463,7 @@ t('18. alarmas: texto claro con botones; "Respondo yo" pasa mensajes en ambos se
     await texto(DUENO, 'Hola, soy el encargado. Ya te hago el reembolso 🙏');
     assert.equal(textos(await bandeja(C)), 'Hola, soy el encargado. Ya te hago el reembolso 🙏');
     await db.pool.query(`update incidents set created_at = now() - interval '1 hour' where id = $1`, [inc.id]);
-    await barrido(ctx);
+    await repaso();
     assert.equal((await bandeja(DUENO)).length, 0, 'reconocida: no se repite');
 
     // "Terminé": se resuelve y el bot vuelve a atender
@@ -469,7 +484,7 @@ t('18. alarmas: texto claro con botones; "Respondo yo" pasa mensajes en ambos se
     for (let k = 0; k < 5; k++) {
       await db.pool.query(`update incidents set created_at = now() - interval '1 hour',
         context = context || jsonb_build_object('realertado_at', (now() - interval '1 hour')::text) where id = $1`, [id2]);
-      await barrido(ctx);
+      await repaso();
     }
     const reps = (await bandeja(DUENO)).filter((m) => /Sigue sin atender/.test(m.texto));
     assert.equal(reps.length, 3);
@@ -906,6 +921,7 @@ t('33. despacho: nunca a quien hizo el pedido; primero repartidores y el dueño 
   await db.pool.query(`update admin_users set alert_wa_id = $1 where role = 'owner'`, [JEFE]);
   await db.pool.query(`insert into riders(wa_id, full_name) values ($1, 'Dueño') on conflict do nothing`, [JEFE]);
   await db.pool.query(`update orders set status = 'cancelled' where status in ('no_rider', 'assigned', 'at_pickup', 'picked_up', 'at_dropoff')`);   // lo que dejaron abiertas las pruebas anteriores
+  await pasaRato();
   const limpiar = () => db.pool.query('delete from sim_outbox');
   const ofertas = async (o) => (await db.pool.query(`select r.wa_id, d.wave, d.status, d.id from dispatch_offers d join riders r on r.id = d.rider_id where d.order_id = $1 order by d.sent_at`, [o.id])).rows;
   const vencer = async (o) => { await db.pool.query(`update dispatch_offers set expires_at = now() - interval '1 second' where order_id = $1 and status = 'sent'`, [o.id]); await alTemporizador(ctx, o.id); };
@@ -1183,7 +1199,70 @@ t('42. una lista larga del súper se anota completa y en orden, aunque llegue en
   assert.ok(textos(ms).includes('🛒 Lo compramos en: La Sirena\n' + LISTA.map((x) => `• 1 × ${x}`).join('\n') + '\nProductos:'), textos(ms));
 });
 
-t('43. ningún mensaje se acerca a las 50 llamadas externas: ni si la IA se corrige dos veces y cierra el pedido, ni con Google saturado', async () => {
+t('43. varios pedidos sin repartidor: a quien queda disponible se le ofrecen todos (menos el suyo) y su mensaje no gasta de más', async () => {
+  const CLIENTES = [BETO, '18297770051', '18297770052', '18297770053', '18297770054'];
+  await db.pool.query(`update orders set status = 'cancelled' where status in ('no_rider', 'dispatching', 'assigned', 'at_pickup', 'picked_up', 'at_dropoff')`);
+  await db.pool.query(`update riders set status = case when wa_id = $1 then 'off_shift' else 'paused' end::rider_status`, [BETO]);   // Beto pide estando fuera de turno
+  await pasaRato();
+  // Con las alarmas prendidas (dueño + un encargado que no ha escrito) y seis repartidores en pausa
+  const DUENO = '18490000001', PEDRO = '18490000002';
+  await db.pool.query(`update admin_users set alert_wa_id = $1 where role = 'owner'`, [DUENO]);
+  await db.pool.query(`insert into conversations(wa_id, line, role, last_inbound_at, state) values ($1, 'principal', 'customer', now(), '{"canal":"whatsapp"}')
+    on conflict (wa_id, line) do update set last_inbound_at = now()`, [DUENO]);
+  await db.pool.query(`insert into settings(key, value) values ('alert_extra', $1) on conflict (key) do update set value = excluded.value`, [JSON.stringify([{ wa_id: PEDRO, nombre: 'Pedro' }])]);
+  await db.pool.query(`insert into riders(wa_id, full_name, status) select '1829777008' || g, 'Repartidor ' || g, 'paused' from generate_series(1, 6) g`);
+  ctx.alAlertar = crearAlertador(db, ctx.canal);
+  const codigos = [];
+  for (const wa of CLIENTES) {
+    await pedirPollo(wa);
+    const o = await pedidoDe(wa);
+    await boton(wa, 'ped:conf:' + o.id);
+    assert.equal((await pedidoDe(wa)).status, 'no_rider');
+    codigos.push(o.code);
+  }
+  const preguntas = async (wa) => (await bandeja(wa)).filter((m) => /Puedes tomar un pedido/.test(m.texto)).length;
+  assert.equal(await preguntas(ANA), 1, 'son cinco pedidos, pero en 5 minutos se le pregunta una sola vez');
+  timers.length = 0; await db.pool.query('delete from sim_outbox');
+  await boton(BETO, 'est:available');
+  assert.ok(pesados.at(-1).n < 25, `el mensaje del repartidor gastó ${pesados.at(-1).n}`);
+  assert.equal(await temporizadores('reofrecer'), 4);
+  const ofertas = (await bandeja(BETO)).filter((m) => /Nuevo pedido/.test(m.texto));
+  assert.deepEqual(ofertas.map((m) => m.texto.match(/P-\d+/)[0]), codigos.slice(1), 'los de los demás, del más viejo al más nuevo, nunca el suyo');
+  assert.equal((await pedidoDe(BETO)).status, 'no_rider');
+  // Un temporizador repetido no los ofrece dos veces
+  await tarea('reofrecer', (await pedidoDe(CLIENTES[1])).id);
+  assert.deepEqual(await bandeja(BETO), []);
+
+  // Toma el primero; los otros tres vencen juntos: a nadie se le repite lo que ya se le dijo ni se abre otra alarma por el mismo pedido
+  await boton(BETO, ofertas[0].botones[0].id);
+  assert.equal((await pedidoDe(CLIENTES[1])).status, 'assigned');
+  await db.pool.query('delete from sim_outbox');
+  await db.pool.query(`update dispatch_offers set expires_at = now() - interval '1 s' where status = 'sent'`);
+  for (const wa of CLIENTES.slice(2)) await alTemporizador(ctx, (await pedidoDe(wa)).id);
+  for (const wa of CLIENTES.slice(2)) {
+    const o = await pedidoDe(wa);
+    assert.equal(o.status, 'no_rider');
+    assert.deepEqual(await bandeja(wa), [], 'el cliente ya sabe que se está buscando');
+    assert.equal((await uno(`select count(*)::int c from incidents where kind = 'no_rider' and order_id = $1`, [o.id])).c, 1);
+  }
+  assert.equal(await preguntas(ANA), 0);
+  assert.equal(await preguntas(BETO), 1, 'a Beto no se le había preguntado');
+
+  // El repaso cierra sola la alarma del que ya tiene repartidor; las otras siguen avisando
+  await db.pool.query(`update incidents set status = 'resolved' where severity = 'critical' and status = 'open' and kind <> 'no_rider'`);
+  await db.pool.query(`update incidents set created_at = now() - interval '1 hour' where kind = 'no_rider'`);
+  await bandeja(DUENO); await repaso(); await repaso(); await repaso();
+  const avisos = textos(await bandeja(DUENO)), alarma = async (wa) => (await uno(`select status from incidents where kind = 'no_rider' and order_id = $1`, [(await pedidoDe(wa)).id])).status;
+  assert.doesNotMatch(avisos, new RegExp(codigos[1] + '\\b'));
+  for (const c of [codigos[0], ...codigos.slice(2)]) assert.match(avisos, new RegExp(c + ' sin repartidor'));
+  assert.deepEqual([await alarma(CLIENTES[1]), await alarma(CLIENTES[2])], ['resolved', 'open']);
+  ctx.alAlertar = undefined;
+  await db.pool.query(`update admin_users set alert_wa_id = null where role = 'owner'`);
+  await db.pool.query(`delete from settings where key = 'alert_extra'`);
+  await db.pool.query(`update orders set status = 'cancelled' where status in ('no_rider', 'dispatching', 'assigned')`);
+});
+
+t('44. ningún mensaje se acerca a las 50 llamadas externas: ni si la IA se corrige dos veces y cierra el pedido, ni con Google saturado', async () => {
   const C = '18297770048';
   await llega(C, { tipo: 'location', ...CENTRO });
   const mal = (reply) => cli({ intent: 'ready_for_summary', reply, cart_ops: [{ op: 'add', qty: 2, catalog_item_id: '00000000-0000-0000-0000-0000000fffff', evidence: '2 pollos' }, libre('refresco', 'un refresco')],

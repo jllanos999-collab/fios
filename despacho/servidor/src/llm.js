@@ -5,7 +5,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema';
 import { PROMPTS, ESQUEMAS } from './prompts.js';
 import { buscarEnWeb, extraer, generarJSON, resolverModelos } from '../../ia/lib/gemini.js';
-import { paraModelo } from '../../ia/lib/esquema.js';
+import { acomodar, formatoEnTexto, paraModelo } from '../../ia/lib/esquema.js';
 
 export const MODELO_CLAUDE = 'claude-haiku-5-5';
 
@@ -18,7 +18,7 @@ export async function claudeJSON({ cliente, sys, user, schema, adjuntos = [] }) 
     try {
       const pedido = {
         model: MODELO_CLAUDE, max_tokens: 8000,
-        system: conEsquema ? sys : sys + '\n\nResponde SOLO con el objeto JSON, sin texto antes ni después.',
+        system: conEsquema ? sys : sys + formatoEnTexto(schema),
         messages: [{ role: 'user', content: contenido }],
         output_config: { effort: 'low', ...(conEsquema ? { format: jsonSchemaOutputFormat(schema) } : {}) },
       };
@@ -50,6 +50,7 @@ export async function claudeJSON({ cliente, sys, user, schema, adjuntos = [] }) 
 export function crearLlmGemini({ key, claudeKey, claudeCliente, fetchImpl = fetch, esperaMs }) {
   let modelos = null;
   const claude = claudeCliente ?? (claudeKey ? new Anthropic({ apiKey: claudeKey, maxRetries: 1, timeout: 25_000 }) : null);
+  const acomodada = (r, p) => (r.salida ? { ...r, salida: acomodar(ESQUEMAS[p.esquema], r.salida) } : r);
   return {
     async json({ agente, user, adjuntos = [] }) {
       const p = PROMPTS[agente];
@@ -61,11 +62,11 @@ export function crearLlmGemini({ key, claudeKey, claudeCliente, fetchImpl = fetc
       let r = await generarJSON({ key, sys: p.texto, user, schema, modelos, adjuntos, fetchImpl, esperaMs, rondas: claude ? 1 : 2 });
       if (r.error && r.error !== 'clave_invalida' && claude && adjuntos.every((a) => a.mime.startsWith('image/'))) {
         const c = await claudeJSON({ cliente: claude, sys: p.texto, user, schema, adjuntos });
-        if (!c.error) return { ...c, intentos: [...r.intentos, ...c.intentos], version: p.version, ms: Date.now() - t0 };
+        if (!c.error) return { ...acomodada(c, p), intentos: [...r.intentos, ...c.intentos], version: p.version, ms: Date.now() - t0 };
         const r2 = await generarJSON({ key, sys: p.texto, user, schema, modelos, adjuntos, fetchImpl, rondas: 1 });
         r = { ...r2, intentos: [...r.intentos, ...c.intentos, ...(r2.intentos ?? [])] };
       }
-      return { ...r, version: p.version, ms: Date.now() - t0 };
+      return { ...acomodada(r, p), version: p.version, ms: Date.now() - t0 };
     },
     // Búsqueda en internet (negocios que no están en la base). Mismo formato de respuesta.
     async web({ sys, user }) {

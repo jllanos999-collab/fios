@@ -32,6 +32,18 @@ test('503 en el primero → responde Gemma, con el prompt unido y sin modo JSON'
   assert.equal(g.generationConfig.responseMimeType, undefined);
 });
 
+test('sin formato guiado (Gemma, o el esquema rechazado) el formato va escrito en las instrucciones; con él, no se repite', async () => {
+  const schema = { type: 'object', required: ['pago'], properties: { pago: { type: 'string', enum: ['cash', 'transfer'] } } };
+  const f = falso({ 'gemini-3.5-flash-lite': err(503), 'gemma-4-31b-it': ok({ pago: 'cash' }) });
+  await generarJSON({ key: 'k', sys: 'SYS', user: 'USR', schema, modelos, fetchImpl: f.fetchImpl });
+  assert.equal(f.llamadas[0].body.systemInstruction.parts[0].text, 'SYS');
+  assert.match(f.llamadas[1].body.contents[0].parts[0].text, /^SYS[\s\S]*"enum":\["cash","transfer"\][\s\S]*USR$/);
+  const g = falso({ 'gemini-3.5-flash-lite': (ll) => (ll.at(-1).body.generationConfig.responseJsonSchema ? { ...err(400), text: async () => '{"error":\n "too many states"}' } : ok({ pago: 'cash' })) });
+  const r = await generarJSON({ key: 'k', sys: 'SYS', user: 'USR', schema, modelos, fetchImpl: g.fetchImpl });
+  assert.match(g.llamadas[1].body.systemInstruction.parts[0].text, /^SYS[\s\S]*"enum":\["cash","transfer"\]/);
+  assert.equal(r.intentos[0].detalle, '{"error": "too many states"}', 'queda por qué lo rechazó');
+});
+
 test('salta 503, 429, timeout y respuesta no-JSON hasta el que responde', async () => {
   const f = falso({
     'gemini-3.5-flash-lite': err(503), 'gemma-4-31b-it': err(429),

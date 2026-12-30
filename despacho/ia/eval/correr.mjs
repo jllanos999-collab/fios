@@ -3,7 +3,7 @@
 // Opcional: GEMINI_MODEL=id  → se prueba primero ese modelo y luego la cascada normal.
 import { normalizarMenu } from '../lib/menu.js';
 import { readFileSync, appendFileSync } from 'node:fs';
-import { paraModelo, validar } from '../lib/esquema.js';
+import { acomodar, paraModelo, validar } from '../lib/esquema.js';
 import { buscarEnWeb, generarJSON, resolverModelos, MODELOS_GRATIS } from '../lib/gemini.js';
 import { SYS_LUGARES, horaLocal } from '../../servidor/src/lugares.js';
 import { escalaSinRazon, verificarTurnoCliente, yaLoDijo, verificarTurnoRepartidor } from '../lib/guardas.js';
@@ -24,6 +24,15 @@ let modelos = await resolverModelos(KEY);
 if (process.env.GEMINI_MODEL) modelos = [{ label: process.env.GEMINI_MODEL, id: process.env.GEMINI_MODEL }, ...modelos];
 console.log('Cascada:', modelos.map((m) => `${m.label} (${m.id})`).join(' → '));
 
+// ¿Acepta Gemini cada formato? Si rechaza uno (400) la IA contesta sin guía y todo empeora: se ve aquí, antes de gastar el cupo en los casos
+let rechazados = 0;
+if (!process.argv[2]) for (const f of ['turno_cliente', 'turno_repartidor', 'menu_foto', 'audio_transcripcion']) {
+  const r = await generarJSON({ key: KEY, sys: 'Devuelve un ejemplo corto.', user: '{}', schema: paraModelo(esquema(f + '.schema.json')), modelos: modelos.slice(0, 1), rondas: 1 });
+  const no = r.intentos.find((i) => i.error === 'http_400' && i.conEsquema);
+  console.log(`Formato ${f}: ${no ? '❌ RECHAZADO · ' + no.detalle : r.conEsquema ? 'aceptado' : 'sin respuesta · ' + r.intentos.map((i) => i.error).join(', ')}`);
+  if (no) { rechazados++; if (f === 'turno_cliente') process.exit(1); }
+}
+
 const corta = (t, n = 90) => String(t ?? '').replace(/\|/g, '/').replace(/\s+/g, ' ').slice(0, n);
 const filtro = process.argv[2];
 let ok = 0, total = 0;
@@ -43,6 +52,7 @@ for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
     continue;
   }
   usoModelos[res.label] = (usoModelos[res.label] ?? 0) + 1;
+  res.salida = acomodar(ag.schema, res.salida);
   let original = structuredClone(res.salida);   // las guardas la retocan
   const verificarC = (salida) => c.agente === 'cliente'
     ? verificarTurnoCliente(salida, ag.schema, { texto: c.mensaje, menuTexto: c.menuTexto, ahora: new Date(), precioViejoDias: 7, categoria: c.sin_comercio ? null : 'comida', buscoCatalogo: !!c.resultados,
@@ -59,7 +69,7 @@ for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
       user: JSON.stringify({ ...ctxModelo, nota_sistema: aviso, ...(v.decision === 'retry' ? { tu_salida_anterior: original } : {}) }) });
     if (otra.error) break;
     console.log(`  ${c.id}: intento ${i} porque ${aviso.slice(0, 220)}`);
-    res = { ...otra, intentos: [...res.intentos, ...otra.intentos] }; original = structuredClone(res.salida); v = verificarC(res.salida); v.motivos.unshift(`(intento ${i})`);
+    res = { ...otra, salida: acomodar(ag.schema, otra.salida), intentos: [...res.intentos, ...otra.intentos] }; original = structuredClone(res.salida); v = verificarC(res.salida); v.motivos.unshift(`(intento ${i})`);
   }
   const e = c.espera, fallas = [];
   if (e.decision && !e.decision.includes(v.decision)) fallas.push(`decisión ${v.decision} ∉ ${e.decision}`);
@@ -138,4 +148,4 @@ if (process.env.GITHUB_STEP_SUMMARY) {
     '| | Caso | Mensaje | Resultado | Respuesta de la IA | Modelo · detalle |\n|---|---|---|---|---|---|\n' + filas.join('\n') + '\n' +
     (web ? `\n### Búsqueda en internet (Little Caesars, Higüey)\n\n\`\`\`\n${web.slice(0, 1500)}\n\`\`\`\n` : ''));
 }
-process.exit(ok === total ? 0 : 1);
+process.exit(ok === total && !rechazados ? 0 : 1);

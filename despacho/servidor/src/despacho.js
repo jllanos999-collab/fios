@@ -1,6 +1,6 @@
-// Despacho por oleadas. El temporizador lo da un Durable Object (Worker) o setTimeout (local);
-// aquí solo está la lógica: ctx.programar(orderId, msEpoch) pide que se llame alTemporizador.
-import { ajuste, ahoraIso, enviarA, crearIncidente, formatear } from './base.js';
+// Despacho por oleadas. El temporizador lo da un Durable Object (Worker) o setTimeout (local); aquí solo está la lógica:
+// ctx.programar(orderId, msEpoch, tarea) pide que a esa hora corra TAREAS[tarea] (sin tarea: 'oleada'), aparte y con su propio cupo de llamadas externas.
+import { ajuste, ahoraIso, enviarA, enviarRepartidores, crearIncidente, formatear, porIds } from './base.js';
 import { cargarPedido, transicionar, textoPago, gananciaRepartidor, total } from './pedido.js';
 
 export async function iniciarDespacho(ctx, orderId) {
@@ -29,26 +29,34 @@ async function lanzarOla(ctx, orderId, nuevaRonda = false) {
     const candidatos = ultimoRecurso ? duenos : repartidores.filter((r) => final || r.status !== 'unconfirmed').slice(0, olas[ola - 1]);
     if (!candidatos.length) continue;
     const vence = new Date(Date.parse(ahoraIso(ctx)) + ttl * 1000).toISOString();
-    for (const c of candidatos) {
-      const [of] = await ctx.db.insert('dispatch_offers', { order_id: orderId, rider_id: c.rider_id, wave: ola, round: ronda, score: c.score,
-        score_breakdown: c.breakdown, expires_at: vence }, { ignorarDuplicados: 'order_id,rider_id,round' });
-      if (of) await enviarA(ctx, c.wa_id, textoOferta(o, of.id, c, ultimoRecurso), orderId);
-    }
+    const ofertas = await ctx.db.insert('dispatch_offers', candidatos.map((c) => ({ order_id: orderId, rider_id: c.rider_id, wave: ola, round: ronda, score: c.score,
+      score_breakdown: c.breakdown, expires_at: vence })), { ignorarDuplicados: 'order_id,rider_id,round' });
     await ctx.programar(orderId, Date.parse(vence) + 500);
+    const de = new Map(candidatos.map((c) => [c.rider_id, c]));
+    await enviarRepartidores(ctx, ofertas.map((of) => ({ wa_id: de.get(of.rider_id).wa_id, salida: textoOferta(o, of.id, de.get(of.rider_id), ultimoRecurso) })), orderId);
     return { ola, enviados: candidatos.map((c) => c.full_name) };
   }
 
-  // Nadie disponible: alarma, aviso honesto al cliente y chequeo rápido a quien está en turno
+  // Nadie disponible. Los avisos van aparte: dueño, encargados, cliente y repartidores no caben en el mensaje de quien confirmó
   await transicionar(ctx, orderId, 'no_rider', 'system', 'despacho', 'oleadas agotadas');
-  await crearIncidente(ctx, { severidad: 'critical', tipo: 'no_rider', orderId, resumen: `${o.code}: ningún repartidor aceptó` });
-  await enviarA(ctx, o.customer.wa_id, { texto: `Estamos buscando repartidor para tu pedido ${o.code}. Te aviso apenas alguien lo tome 🙏` }, orderId);
+  await ctx.programar(orderId, Date.parse(ahoraIso(ctx)), 'avisar');
+  return { estado: 'no_rider' };
+}
+
+// Sin repartidor: aviso honesto al cliente, alarma y pregunta rápida a quien está en turno. Si ya había pasado con este pedido,
+// ni se le repite al cliente ni se abre otra alarma mientras la primera siga sin cerrar
+async function avisarSinRepartidor(ctx, orderId) {
+  const o = await cargarPedido(ctx, orderId);
+  if (o?.status !== 'no_rider') return { estado: o?.status };   // alguien lo tomó o se canceló
+  const antes = await ctx.db.select('incidents', { where: { order_id: orderId, kind: 'no_rider' }, columns: 'status' });
+  if (!antes.length) await enviarA(ctx, o.customer.wa_id, { texto: `Todavía no hay un repartidor libre para tu pedido ${o.code}. Sigo buscando y te aviso apenas alguien lo tome 🙏` }, orderId)
+    .catch((e) => console.error('aviso al cliente', o.code, e.message));
+  if (!antes.some((i) => ['open', 'acknowledged'].includes(i.status))) await crearIncidente(ctx, { severidad: 'critical', tipo: 'no_rider', orderId, resumen: `${o.code}: ningún repartidor aceptó` });
   const enTurno = await ctx.db.select('riders', { where: { is_active: true, status: ['in', ['paused', 'unconfirmed', 'busy']], ...(o.area_id ? { area_id: o.area_id } : {}) } });
   const numerosDueno = new Set((await ctx.db.select('admin_users', { where: { role: 'owner' }, columns: 'alert_wa_id' })).map((a) => a.alert_wa_id));
-  for (const r of enTurno) {
-    if (r.wa_id === o.customer.wa_id || numerosDueno.has(r.wa_id)) continue;   // ni a quien pidió, ni al dueño (ya tiene la alarma)
-    await enviarA(ctx, r.wa_id, { texto: '¿Puedes tomar un pedido ahora?',
-      botones: [{ id: 'est:available', titulo: 'Sí, disponible' }, { id: 'est:pause', titulo: 'Ahora no' }] });
-  }
+  const preguntar = enTurno.filter((r) => r.wa_id !== o.customer.wa_id && !numerosDueno.has(r.wa_id));   // ni a quien pidió, ni al dueño (ya tiene la alarma)
+  await enviarRepartidores(ctx, preguntar.map((r) => ({ wa_id: r.wa_id, salida: { texto: '¿Puedes tomar un pedido ahora?',
+    botones: [{ id: 'est:available', titulo: 'Sí, disponible' }, { id: 'est:pause', titulo: 'Ahora no' }] } })), null, { sinRepetirMs: 5 * 60e3 });
   return { estado: 'no_rider' };
 }
 
@@ -65,6 +73,7 @@ function textoOferta(o, offerId, c, ultimoRecurso) {
   };
 }
 
+// Venció una oleada (o la revisa el repaso de cada minuto)
 export async function alTemporizador(ctx, orderId) {
   const [o] = await ctx.db.select('orders', { where: { id: orderId }, limit: 1 });
   if (!o || o.status !== 'dispatching') return { estado: o?.status };
@@ -75,13 +84,19 @@ export async function alTemporizador(ctx, orderId) {
   return lanzarOla(ctx, orderId);
 }
 
-// Un repartidor quedó disponible: si hay pedidos sin repartidor, se vuelven a ofrecer
+// Un repartidor quedó disponible: si hay pedidos sin repartidor, se vuelven a ofrecer. Cada uno lo hace su propio temporizador, con su propio
+// cupo de llamadas externas (varios a la vez no cabrían en el mensaje del repartidor), empezando por el que más ha esperado
 export async function reintentarSinRepartidor(ctx, wa) {
   const [r] = await ctx.db.select('riders', { where: { wa_id: wa }, limit: 1 });   // solo los de su provincia
-  const pendientes = await ctx.db.select('orders', { where: { status: 'no_rider', ...(r?.area_id ? { area_id: r.area_id } : {}) }, order: 'created_at.asc', limit: 5 });
-  for (const p of pendientes) {
-    const [c] = await ctx.db.select('customers', { where: { id: p.customer_id }, limit: 1 });
-    if (c?.wa_id !== wa) await iniciarDespacho(ctx, p.id);   // su propio pedido no se le ofrece a él
-  }
+  const pendientes = await ctx.db.select('orders', { where: { status: 'no_rider', ...(r?.area_id ? { area_id: r.area_id } : {}) }, order: 'created_at.asc', limit: 20 });
+  const suyo = (await porIds(ctx, 'customers', pendientes.map((p) => p.customer_id))).find((c) => c.wa_id === wa)?.id;   // su propio pedido no se le ofrece a él
+  let k = 0;
+  for (const p of pendientes) if (p.customer_id !== suyo) await ctx.programar(p.id, Date.parse(ahoraIso(ctx)) + 3000 * k++, 'reofrecer');
   return pendientes.length;
 }
+async function reofrecer(ctx, orderId) {
+  const [o] = await ctx.db.select('orders', { where: { id: orderId }, limit: 1 });
+  return o?.status === 'no_rider' ? iniciarDespacho(ctx, orderId) : alTemporizador(ctx, orderId);   // o ya se volvió a ofrecer
+}
+
+export const TAREAS = { oleada: alTemporizador, reofrecer, avisar: avisarSinRepartidor };

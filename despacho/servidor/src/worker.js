@@ -8,7 +8,7 @@ import { crearDbPostgrest } from './db/postgrest.js';
 import { crearLlmGemini } from './llm.js';
 import { crearCanalWhatsApp, firmaValida, leerWebhook } from './canal/whatsapp.js';
 import { procesarLote } from './orquestador.js';
-import { alTemporizador } from './despacho.js';
+import { TAREAS } from './despacho.js';
 import { manejarApi } from './api.js';
 import { crearAuthSupabase } from './auth.js';
 import { crearFotosSupabase } from './fotos.js';
@@ -24,9 +24,9 @@ function crearCtx(env) {
     fotos: crearFotosSupabase({ url: env.SUPABASE_URL, key: env.SUPABASE_SERVICE_KEY, fetchImpl }),
     llm: crearLlmGemini({ key: env.GEMINI_API_KEY, claudeKey: env.ANTHROPIC_API_KEY, fetchImpl }),
     alAlertar: crearAlertador(db, canal),
-    programar: async (orderId, ms) => {
+    programar: async (orderId, ms, tarea = null) => {
       const stub = env.DESPACHO.get(env.DESPACHO.idFromName(orderId));
-      await stub.programar(orderId, ms);
+      await stub.programar(orderId, ms, tarea);
     },
     entrada: (m) => env.CONVERSACION.get(env.CONVERSACION.idFromName(m.wa_id)).entrada(m),
   };
@@ -57,14 +57,21 @@ export class ConversationActor extends DurableObject {
 }
 
 export class OrderDispatcher extends DurableObject {
-  async programar(orderId, ms) {
-    await this.ctx.storage.put('orderId', orderId);
-    const actual = await this.ctx.storage.getAlarm();
-    if (!actual || ms < actual || actual < Date.now()) await this.ctx.storage.setAlarm(ms);
+  async programar(orderId, ms, tarea = null) {
+    const s = this.ctx.storage, tareas = (await s.get('tareas')) ?? [];
+    await s.put({ orderId, tareas: tarea && !tareas.includes(tarea) ? [...tareas, tarea] : tareas });
+    const actual = await s.getAlarm();
+    if (!actual || ms < actual || actual < Date.now()) await s.setAlarm(ms);
   }
   async alarm() {
-    const orderId = await this.ctx.storage.get('orderId');
-    if (orderId) await alTemporizador(crearCtx(this.env), orderId);
+    const s = this.ctx.storage, g = await s.get(['orderId', 'tareas', 'enCurso']);
+    if (!g.get('orderId')) return;
+    // Una tarea por alarma (sin tareas: revisar la oleada). Si falla, Cloudflare repite la alarma y se retoma la que estaba en curso
+    const [tarea, ...tareas] = [...new Set([g.get('enCurso'), ...(g.get('tareas') ?? [])].filter(Boolean))];
+    await s.put({ tareas, enCurso: tarea ?? null });
+    await TAREAS[tarea ?? 'oleada'](crearCtx(this.env), g.get('orderId'));
+    await s.delete('enCurso');
+    if (tareas.length && !(await s.getAlarm())) await s.setAlarm(Date.now());
   }
 }
 
