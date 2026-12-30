@@ -126,18 +126,25 @@ export async function crearIncidente(ctx, { severidad = 'critical', tipo, resume
 export async function escalar(ctx, conv, { motivo, severidad = 'critical', orderId = null, riderId = null, contexto = {}, aviso }) {
   await ctx.db.update('conversations', { id: conv.id }, { mode: 'human', updated_at: ahoraIso(ctx) });
   conv.mode = 'human';
-  const ultimos = await ctx.db.select('messages', { where: { conversation_id: conv.id }, order: 'created_at.desc', limit: 8,
-    columns: 'direction,type,body,created_at' });
+  const ultimos = await mensajesRecientes(ctx, conv, 8);
   await crearIncidente(ctx, { severidad, tipo: 'escalamiento', resumen: `${{ rider: 'Repartidor', partner: 'Socio' }[conv.role] ?? 'Cliente'} ${conv.wa_id}: ${motivoLegible(motivo)}`,
-    orderId, riderId, conv, contexto: { ...contexto, motivo, ultimos_mensajes: ultimos.reverse() } });
+    orderId, riderId, conv, contexto: { ...contexto, motivo, ultimos_mensajes: ultimos } });
   await enviar(ctx, conv, { texto: aviso ?? (conv.role === 'rider'
     ? 'Entendido, ya lo veo con el equipo. Te escriben en un momento.'
     : 'Te comunico con una persona del equipo, ya te responde 🙏') }, orderId);
 }
 
-// Los últimos mensajes tal como están guardados, del más viejo al más nuevo
-export const mensajesRecientes = async (ctx, conv, n) => (await ctx.db.select('messages', { where: { conversation_id: conv.id }, order: 'created_at.desc', limit: n,
-  columns: 'direction,type,body,order_id,created_at' })).reverse();
+// Tras 3 h sin escribirse, lo que llegue es una conversación nueva: la IA no ve lo de antes
+export const SILENCIO_MS = 3 * 3600e3;
+// Lo que se habla AHORA: los últimos n mensajes, del más viejo al más nuevo, y cuándo empezó. nueva: hubo un silencio así y todavía no se había notado
+export async function charla(ctx, conv, n = 12) {
+  const m = (await ctx.db.select('messages', { where: { conversation_id: conv.id }, order: 'created_at.desc', limit: 30,
+    columns: 'direction,type,body,order_id,created_at' })).reverse();
+  const k = Math.max(0, m.findLastIndex((x, i) => i > 0 && new Date(x.created_at) - new Date(m[i - 1].created_at) > SILENCIO_MS));
+  const desde = m[k] ? new Date(m[k].created_at).toISOString() : null;
+  return { mensajes: m.slice(k).slice(-n), desde, nueva: k > 0 && !(conv.state?.charla >= desde) };
+}
+export const mensajesRecientes = async (ctx, conv, n) => (await charla(ctx, conv, n)).mensajes;
 export const comoHistorial = (conv, m) => m
   .map((x) => ({ autor: x.direction === 'in' ? ({ rider: 'repartidor', partner: 'socio' }[conv.role] ?? 'cliente') : 'sistema', texto: x.body })).filter((x) => x.texto);
 export const historial = async (ctx, conv, n = 8) => comoHistorial(conv, await mensajesRecientes(ctx, conv, n));

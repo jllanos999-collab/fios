@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 import { prepararDb } from '../dev/preparar-db.mjs';
 import { crearDbPg } from '../dev/pg-db.mjs';
 import { crearCanalSim } from '../dev/canal-prueba.mjs';
+import { pasaElTiempo } from '../dev/pasa-el-tiempo.mjs';
 import { procesarEntrada, procesarLote } from '../src/orquestador.js';
-import { TAREAS } from '../src/despacho.js';
+import { iniciarDespacho, TAREAS } from '../src/despacho.js';
 import { enviarResumenAprobado } from '../src/cliente.js';
 import { crearAlertador } from '../src/alertas.js';
 import { barrido } from '../src/barrido.js';
@@ -20,15 +21,17 @@ const OWNER = '00000000-0000-0000-0000-00000000f001';
 const POLLO = '00000000-0000-0000-0000-00000000ab01', DON_BETO = '00000000-0000-0000-0000-00000000aa01';
 
 // ---------------------------------------------------------------- IA simulada
-const cola = {}, IA_CAIDA = Symbol('ningún modelo respondió');
+const cola = {}, IA_CAIDA = Symbol('ningún modelo respondió'), fallas = [];   // fallas: lo que un guion no esperaba (el sistema atrapa el error; la prueba no)
 const llm = {
   usados: [],
   async json({ agente, user }) {
     const sig = (cola[agente] ?? []).shift();
-    if (!sig) throw new Error(`guion vacío para ${agente}; entrada: ${String(user).slice(0, 300)}`);
-    this.usados.push(agente);
-    if (sig === IA_CAIDA) return { error: 'sin_cupo', intentos: [], ms: 1 };
-    return { salida: typeof sig === 'function' ? sig(JSON.parse(user)) : sig, modelo: 'simulado', version: 'sim', ms: 1 };
+    try {
+      if (!sig) throw new Error(`guion vacío para ${agente}; entrada: ${String(user).slice(0, 300)}`);
+      this.usados.push(agente);
+      if (sig === IA_CAIDA) return { error: 'sin_cupo', intentos: [], ms: 1 };
+      return { salida: typeof sig === 'function' ? sig(JSON.parse(user)) : sig, modelo: 'simulado', version: 'sim', ms: 1 };
+    } catch (e) { fallas.push(e); throw e; }
   },
 };
 // Búsqueda en internet simulada (negocios que no están en la base)
@@ -66,6 +69,7 @@ const llega = (wa_id, m) => contando([m], () => procesarEntrada(ctx, mensaje(wa_
 const juntos = (wa_id, ...ms) => contando(ms, () => procesarLote(ctx, ms.map((m) => mensaje(wa_id, m))));   // escritos uno detrás del otro
 // Como si lo último que se le preguntó a los repartidores hubiera sido hace rato (las pruebas corren en segundos)
 const pasaRato = () => db.pool.query(`update messages set created_at = created_at - interval '10 min' where body = '¿Puedes tomar un pedido ahora?'`);
+const pasan = (wa, horas) => pasaElTiempo(db.pool, wa, horas);
 const repaso = () => contando([{ texto: 'repaso de cada minuto' }], () => barrido(ctx));
 const texto = (wa, t) => llega(wa, { texto: t });
 const boton = (wa, id) => llega(wa, { tipo: 'button', boton_id: id, boton_titulo: id });
@@ -77,6 +81,8 @@ const textos = (ms) => ms.map((m) => m.texto ?? '').join('\n---\n');
 const botones = (ms) => ms.flatMap((m) => (m.botones ?? []).map((b) => b.id));
 const uno = async (sql, p = []) => (await db.pool.query(sql, p)).rows[0];
 const pedidoDe = (wa) => uno(`select o.* from orders o join customers c on c.id = o.customer_id where c.wa_id = $1 order by o.created_at desc limit 1`, [wa]);
+const estadoDe = async (id) => (await uno('select status from orders where id = $1', [id])).status;
+const memoria = async (wa) => (await uno('select state from conversations where wa_id = $1', [wa])).state;
 const riderPorWa = (wa) => uno('select * from riders where wa_id = $1', [wa]);
 
 let disponible = true;
@@ -87,7 +93,13 @@ test.before(async () => {
   ctx = { db, llm: contar(llm), canal: crearCanalSim(db), usadas: () => llamadas - inicio, programar: async (orderId, ms, tarea) => { timers.push({ orderId, ms, tarea }); }, precioMercado: async () => mercado };
 });
 test.after(async () => { if (db) await db.cerrar(); });
-const t = (nombre, fn) => test(nombre, async (tt) => { if (!disponible) return tt.skip('sin Postgres'); await fn(); });
+const t = (nombre, fn) => test(nombre, async (tt) => {
+  if (!disponible) return tt.skip('sin Postgres');
+  try { await fn(); } catch (e) { fallas.push(e); }
+  const sobro = Object.entries(cola).flatMap(([k, v]) => v.splice(0).map(() => k));   // que no se le cuele a la siguiente
+  if (fallas.length) throw fallas.splice(0)[0];
+  assert.deepEqual(sobro, [], 'sobró guion');
+});
 
 // Un cliente pide 2 pollos de Don Beto, manda su pin (a 6.4 km del comercio) y paga con US$20
 async function pedirPollo(wa) {
@@ -559,15 +571,15 @@ t('21. tasa del dólar automática: mercado − RD$5, cada 6 h; si la fuente fal
   assert.equal(await tasa(), 59.5);
 });
 
-t('22. mensaje que llega con horas de atraso (reintento de WhatsApp): se guarda pero no se contesta', async () => {
-  const C = '18097770022';
-  await llega(C, { texto: 'Hola', enviado_at: new Date(Date.now() - 3 * 3600e3).toISOString() });
+t('22. mensaje que llega con horas de atraso (reintento de WhatsApp): se guarda con su hora, pero no se contesta', async () => {
+  const C = '18097770022', escrito = new Date(Date.now() - 5 * 3600e3);
+  await llega(C, { texto: 'Hola', enviado_at: escrito.toISOString() });
   assert.equal((await bandeja(C)).length, 0);
   const ev = await uno(`select processed_at, error from webhook_events where external_id = $1`, ['e2e-' + n]);
   assert.ok(ev.processed_at);
   assert.match(ev.error, /^atrasado/);
-  assert.ok(await uno(`select 1 from messages m join conversations c on c.id = m.conversation_id where c.wa_id = $1 and m.body = 'Hola'`, [C]));
-  guion('cliente', cli({ intent: 'greeting', reply: '¡Hola! ¿Qué te gustaría pedir?' }));
+  assert.deepEqual((await uno(`select m.created_at from messages m join conversations c on c.id = m.conversation_id where c.wa_id = $1 and m.body = 'Hola'`, [C])).created_at, escrito);
+  guion('cliente', (u) => { assert.equal(u.mensajes.length, 1, 'lo de hace horas no es de esta conversación'); return cli({ intent: 'greeting', reply: '¡Hola! ¿Qué te gustaría pedir?' }); });
   await llega(C, { texto: 'Hola otra vez', enviado_at: new Date().toISOString() });   // uno reciente sí se contesta
   assert.equal((await bandeja(C)).length, 1);
 });
@@ -604,11 +616,11 @@ t('23. temas cerrados no se mezclan: fuera de zona descarta el borrador vacío; 
   assert.equal((await uno('select status from orders where id = $1', [d2])).status, 'cancelled');
   await bandeja(C);
 
-  // c) un borrador sin cambios por más de 3 h no se usa para lo nuevo
+  // c) lo que dejó a medias hace más de 3 h no se usa para lo nuevo
   guion('cliente', cli({ intent: 'build_order', reply: '¡Claro! ¿De dónde lo retiramos?', order_fields: { category: 'paqueteria' } }));
   await texto(C, 'necesito llevar un paquete');
   const d3 = await borradorDe();
-  await db.pool.query(`update orders set updated_at = now() - interval '4 hours' where id = $1`, [d3]);
+  await pasan(C, 4);
   await bandeja(C);
   await llega(C, { tipo: 'location', lat: 18.6135, lng: -68.7040 });
   ms = textos(await bandeja(C));
@@ -734,8 +746,7 @@ t('28. negocio que no está en la base: se busca en internet; si está cerrado s
   webRespuesta = null;
 });
 
-t('12. no quedó guion sin usar ni errores de sistema', async () => {
-  for (const [k, v] of Object.entries(cola)) assert.equal(v.length, 0, 'sobró guion de ' + k);
+t('12. no quedaron errores de sistema', async () => {
   const err = await db.pool.query(`select summary from incidents where kind = 'error_sistema'`);
   assert.deepEqual(err.rows, []);
 });
@@ -1403,6 +1414,239 @@ t('48. varios pedidos sin repartidor: a quien queda disponible se le ofrecen tod
   await db.pool.query(`update orders set status = 'cancelled' where status in ('no_rider', 'dispatching', 'assigned')`);
 });
 
+const PIZZA = (reply = '¡Claro! Mándame tu ubicación 📍') => cli({ intent: 'build_order', reply, cart_ops: [libre('pizza', 'una pizza')], order_fields: { category: 'mandados', pickup_text: 'Little Caesars' } });
+const QUIERE_PIZZA = 'Quiero una pizza de Little Caesars';
+
+t('50. vuelve días después y saluda: se empieza de cero, sin el pedido, el pin ni lo hablado aquella vez', async () => {
+  const C = '18297770066';
+  guion('cliente', cli({ intent: 'build_order', reply: 'Anotado 👍 Mándame tu ubicación 📍', cart_ops: [libre('barra de salami', 'una barra de salami')],
+    order_fields: { category: 'mandados', pickup_text: 'La Sirena', dropoff_reference: 'al lado de la casa verde' } }));
+  await texto(C, 'En la sirena, quiero una barra de salami, es al lado de la casa verde');
+  await llega(C, { tipo: 'location', ...CENTRO });
+  const viejo = await pedidoDe(C);
+  assert.equal(viejo.dropoff_reference, 'al lado de la casa verde');
+  await bandeja(C); await pasan(C, 96);
+  guion('cliente', (u) => {
+    assert.deepEqual(u.mensajes, [{ autor: 'cliente', texto: 'Buenos días' }], 'la IA no ve lo de hace días');
+    assert.deepEqual([u.primer_mensaje, u.borrador, u.ubicacion_recibida], [true, null, undefined]);
+    return cli({ intent: 'greeting', reply: '¡Buenos días! Chamaquito Express a la orden 🛵 ¿Qué te llevamos hoy?' });
+  });
+  await texto(C, 'Buenos días');
+  assert.equal((await bandeja(C)).length, 1);
+  assert.equal((await pedidoDe(C)).id, viejo.id, 'saludar no abre ningún pedido');
+  assert.equal(await estadoDe(viejo.id), 'cancelled');
+  // Y sigue siendo la misma conversación: lo que pida ahora no arrastra nada de aquella
+  guion('cliente', (u) => { assert.equal(u.mensajes.length, 3); assert.equal(u.ubicacion_recibida, undefined); return PIZZA(); });
+  await texto(C, QUIERE_PIZZA);
+  const o = await pedidoDe(C);
+  assert.notEqual(o.id, viejo.id);
+  assert.deepEqual([o.dropoff_lat, o.dropoff_reference, await itemsDe(C)], [null, null, ['1 pizza']]);
+  await bandeja(C);
+
+  // El pin que mandó aquella vez sin pedir nada tampoco cuenta; el que manda ahora junto con su mensaje, sí
+  const C2 = '18297770067';
+  await llega(C2, { tipo: 'location', lat: 18.6140, lng: -68.7490 });
+  assert.ok((await memoria(C2)).pin);
+  await pasan(C2, 5);
+  guion('cliente', (u) => { assert.equal(u.ubicacion_recibida, undefined); return PIZZA(); });
+  await texto(C2, QUIERE_PIZZA);
+  const primero = await pedidoDe(C2);
+  assert.equal(primero.dropoff_lat, null);
+  await pasan(C2, 5);
+  guion('cliente', (u) => { assert.deepEqual([u.ubicacion_recibida, u.mensajes.length, u.borrador], [true, 2, null]); return PIZZA('¡Claro! ¿Una referencia para encontrarte y cómo pagas?'); });
+  await juntos(C2, { tipo: 'location', ...CENTRO }, { texto: QUIERE_PIZZA });
+  assert.equal(Number((await pedidoDe(C2)).dropoff_lat), CENTRO.lat);
+  assert.equal(await estadoDe(primero.id), 'cancelled');
+  await bandeja(C2);
+  // Un mensaje suyo que WhatsApp entrega tarde, en medio de la conversación, no la hace empezar otra vez
+  const C3 = '18297770078';
+  await llega(C3, { texto: 'Hola', enviado_at: new Date(Date.now() - 48 * 3600e3).toISOString() });
+  await llega(C3, { tipo: 'location', ...CENTRO });
+  await llega(C3, { texto: 'Buenas', enviado_at: new Date(Date.now() - 1800e3).toISOString() });
+  guion('cliente', (u) => { assert.deepEqual([u.ubicacion_recibida, u.mensajes[0].texto], [true, 'Buenas']); return PIZZA('¡Claro! ¿Una referencia para encontrarte y cómo pagas?'); });
+  await texto(C3, QUIERE_PIZZA);
+  await bandeja(C3);
+});
+
+t('51. si siguen hablando, el pedido no se pierde aunque pasen más de 3 horas; cuando se callan, se cancela solo y sin escribirle', async () => {
+  const C = '18297770068';
+  guion('cliente', PIZZA(), cli({ reply: 'Dale, aquí espero 👍' }));
+  await texto(C, QUIERE_PIZZA);
+  const { id } = await pedidoDe(C);
+  await pasan(C, 2);
+  await texto(C, 'Espérate, que voy a preguntar la dirección');
+  await pasan(C, 2);
+  guion('cliente', (u) => {
+    assert.deepEqual([u.borrador?.items.length, u.mensajes.length], [1, 5]);
+    return cli({ intent: 'modify_order', reply: 'Anotado. Mándame tu ubicación 📍', order_fields: { dropoff_reference: 'la casa azul', payment_method: 'cash' } });
+  });
+  await texto(C, 'Es la casa azul, pago en efectivo');
+  assert.deepEqual([(await pedidoDe(C)).id, (await pedidoDe(C)).dropoff_reference], [id, 'la casa azul']);
+  await db.pool.query(`update orders set updated_at = now() - interval '7 hours' where id = $1`, [id]);
+  await repaso();
+  assert.equal(await estadoDe(id), 'draft', 'lo está armando ahora');
+  await bandeja(C); await pasan(C, 4); await repaso();
+  assert.deepEqual([await estadoDe(id), (await pedidoDe(C)).cancel_reason, await bandeja(C)], ['cancelled', 'nadie lo confirmó', []]);
+});
+
+t('52. el resumen que no confirmó vale el mismo día con su botón, sin mezclarse con lo nuevo; después el botón dice que ya no está activo', async () => {
+  const C = '18297770069';
+  const viejo = async () => { await pedirPollo(C); await bandeja(C); await pasan(C, 4); return pedidoDe(C); };
+  const nuevo = async (o) => {
+    guion('cliente', (u) => { assert.deepEqual([u.borrador, u.pedido_en_curso, u.mensajes.length], [null, null, 1]); return PIZZA(); });
+    await texto(C, QUIERE_PIZZA); await repaso(); await bandeja(C);
+    assert.equal(await estadoDe(o.id), 'awaiting_customer_confirmation');
+    return (await pedidoDe(C)).id;
+  };
+  await db.pool.query(`update riders set status = 'off_shift'`);
+  let o = await viejo(), pizza = await nuevo(o);
+  await boton(C, 'ped:conf:' + o.id);
+  assert.match(textos(await bandeja(C)), new RegExp(`¡Confirmado! Tu pedido es el \\*${o.code}\\*`));
+  assert.equal(await estadoDe(o.id), 'no_rider');
+  assert.equal((await memoria(C)).draft_order_id, pizza, 'la pizza que está armando sigue ahí');
+  await db.pool.query(`update orders set status = 'cancelled' where status = 'no_rider'`);
+  await pasan(C, 9);
+
+  o = await viejo(); pizza = await nuevo(o);
+  await boton(C, 'ped:canc:' + o.id);
+  assert.deepEqual([await estadoDe(o.id), (await memoria(C)).draft_order_id], ['cancelled', pizza]);
+  await bandeja(C); await pasan(C, 9);
+
+  o = await viejo(); pizza = await nuevo(o);
+  await boton(C, 'ped:camb:' + o.id);
+  assert.match(textos(await bandeja(C)), /¿qué cambiamos\?/);
+  assert.deepEqual([await estadoDe(o.id), (await memoria(C)).draft_order_id], ['draft', o.id], 'lo próximo que diga es de este');
+
+  // Al otro día ya no vale
+  const C2 = '18297770070';
+  await pedirPollo(C2);
+  const v = await pedidoDe(C2);
+  await bandeja(C2); await pasan(C2, 7); await repaso();
+  assert.deepEqual([await estadoDe(v.id), await bandeja(C2)], ['cancelled', []]);
+  for (const [b, dice] of [['conf', /ya no está activo 🙏 Dime qué quieres/], ['camb', /ya no está activo/], ['canc', /ya está cancelado/]]) {
+    await boton(C2, `ped:${b}:${v.id}`);
+    assert.match(textos(await bandeja(C2)), dice);
+  }
+  assert.equal(await estadoDe(v.id), 'cancelled');
+  await db.pool.query(`update orders set status = 'delivered' where id = $1`, [v.id]);
+  await boton(C2, 'ped:canc:' + v.id);
+  assert.match(textos(await bandeja(C2)), /ya fue entregado/);
+  assert.deepEqual([await modoDe(C2), await alarmasDe(C2)], ['bot', 0], 'no molesta a nadie del equipo');
+
+  // Si mientras vale contesta "sí" por escrito, es a ese resumen: se le manda otra vez con sus botones
+  const C3 = '18297770071';
+  await pedirPollo(C3);
+  const p = await pedidoDe(C3);
+  await bandeja(C3); await pasan(C3, 5);
+  guion('cliente', (u) => { assert.deepEqual([u.borrador?.code, u.mensajes.length], [p.code, 1]); return cli({ intent: 'ready_for_summary', reply: 'Te preparo el resumen' }); });
+  await texto(C3, 'Sí, mándamelo 👍');
+  const ms = await bandeja(C3);
+  assert.ok(botones(ms).includes('ped:conf:' + p.id), textos(ms));
+});
+
+t('53. un envío que está con el encargado no se vence ni se mezcla con lo próximo que pida; ya aprobado, tiene un día para confirmarlo', async () => {
+  const envio = async (wa) => {
+    guion('cliente', cli({ intent: 'ready_for_summary', reply: 'Perfecto', cart_ops: [libre('una caja', 'una caja')], order_fields: { category: 'paqueteria', shipping_mode: 'intercity',
+      out_of_zone_place: 'Santo Domingo', pickup_text: 'la tienda de Ana', recipient_name: 'Ana Gómez', notes: 'Recibe: Ana Gómez, 809-555-1111', payment_method: 'cash' } }));
+    await texto(wa, 'Quiero mandar una caja a Santo Domingo por guagua, se recoge en la tienda de Ana. La recibe Ana Gómez 809-555-1111, pago en efectivo');
+    assert.match(textos(await bandeja(wa)), /Se lo paso al encargado/);
+    return pedidoDe(wa);
+  };
+  const aprobar = async (o) => {
+    await db.rpc('fn_approve_shipment', { p_actor: OWNER, p_order: o.id, p_fee: 50000, p_drop_text: 'Parada de la guagua', p_note: null });
+    await enviarResumenAprobado(ctx, o.id);
+  };
+  const C = '18297770072', o = await envio(C);
+  await pasan(C, 30); await repaso();
+  assert.equal(await estadoDe(o.id), 'draft', 'lo decide el encargado');
+  guion('cliente', (u) => { assert.deepEqual([u.borrador, u.pedido_en_curso], [null, { code: o.code, status: 'envio_esperando_al_encargado' }]); return PIZZA(); });
+  await texto(C, QUIERE_PIZZA);
+  const pizza = await pedidoDe(C);
+  assert.deepEqual([pizza.shipping_mode, await itemsDe(C)], ['local', ['1 pizza']]);
+  assert.equal((await uno('select owner_approval a from orders where id = $1', [o.id])).a.status, 'pending');
+  await bandeja(C); await aprobar(o);
+  assert.match(textos(await bandeja(C)), /aprobó tu envío/);
+  assert.equal((await memoria(C)).draft_order_id, pizza.id, 'sigue armando la pizza');
+
+  // Sin nada más en curso, lo que conteste tras la aprobación es de ese envío, aunque haga horas que no escribía
+  const C2 = '18297770073', o2 = await envio(C2);
+  await pasan(C2, 5);
+  guion('cliente', cli({ intent: 'greeting', reply: '¡Hola! Tu envío sigue con el encargado' }));
+  await texto(C2, 'Hola');
+  await pasan(C2, 5); await bandeja(C2); await aprobar(o2); await bandeja(C2);
+  guion('cliente', (u) => {
+    assert.deepEqual([u.borrador?.code, u.borrador?.estado, u.mensajes.length], [o2.code, 'awaiting_customer_confirmation', 2]);
+    return cli({ reply: 'Sale en la próxima guagua' });
+  }, cli({ intent: 'ready_for_summary', reply: 'Te preparo el resumen' }));
+  await texto(C2, '¿Y cuándo sale?'); await bandeja(C2);
+  await texto(C2, 'dale');
+  const ms = await bandeja(C2);
+  assert.ok(botones(ms).includes('ped:conf:' + o2.id), textos(ms));
+  await pasan(C2, 20); await repaso();
+  assert.equal(await estadoDe(o2.id), 'awaiting_customer_confirmation');
+  await pasan(C2, 5); await repaso();
+  assert.deepEqual([await estadoDe(o2.id), await bandeja(C2)], ['cancelled', []]);
+});
+
+t('54. lo viejo tampoco vuelve tras hablar mucho con una persona, ni en las alarmas, ni con los repartidores', async () => {
+  const C = '18297770074', C2 = '18297770077';
+  const conPersona = (wa, cuantos) => db.pool.query(`insert into messages(conversation_id, direction, type, body, created_at) select c.id, case when g % 2 = 0 then 'in' else 'out' end, 'text', 'hablando con el equipo ' || g,
+    now() - ($2::int + 5 - g) * interval '1 min' from conversations c, generate_series(1, $2::int) g where c.wa_id = $1`, [wa, cuantos]);
+  await llega(C2, { tipo: 'location', ...CENTRO });
+  await pasan(C2, 48); await conPersona(C2, 15); await bandeja(C2);
+  guion('cliente', (u) => { assert.equal(u.ubicacion_recibida, undefined); return PIZZA(); });
+  await texto(C2, QUIERE_PIZZA);
+  assert.equal((await pedidoDe(C2)).dropoff_lat, null, 'el pin de hace días no es a donde va esta pizza');
+
+  guion('cliente', PIZZA());
+  await texto(C, QUIERE_PIZZA);
+  const { id } = await pedidoDe(C);
+  await pasan(C, 48);
+  await conPersona(C, 35);
+  guion('cliente', (u) => { assert.equal(u.borrador, null); assert.ok(!JSON.stringify(u.mensajes).includes('pizza')); return cli({ reply: '¡A la orden!' }); });
+  await texto(C, 'gracias');
+  assert.equal(await estadoDe(id), 'cancelled');
+  await pasan(C, 24); await bandeja(C);
+  guion('cliente', cli({ action: 'escalate', intent: 'human_request', reply: 'Te paso con alguien', need_human: true, need_human_reason: 'other' }));
+  await texto(C, 'Quiero hablar con una persona');
+  const { context } = await uno('select context from incidents where summary like $1 order by created_at desc limit 1', ['%' + C + '%']);
+  assert.deepEqual(context.ultimos_mensajes.map((m) => m.body), ['Quiero hablar con una persona']);
+
+  await db.pool.query(`update riders set status = 'available' where wa_id = $1`, [ANA]);
+  await db.pool.query(`update conversations set role = 'rider', state = state - 'rol_forzado' - 'modo_cliente_hasta' where wa_id = $1`, [ANA]);
+  await pasan(ANA, 5); await bandeja(ANA);
+  guion('repartidor', (u) => { assert.deepEqual(u.mensajes, [{ autor: 'repartidor', texto: 'Hola, buenas' }]); return rep({ intent: 'other', intent_evidence: 'Hola, buenas', reply: '¡Hola!' }); });
+  await texto(ANA, 'Hola, buenas');
+  assert.equal(textos(await bandeja(ANA)), '¡Hola!');
+  await db.pool.query(`update riders set status = 'off_shift' where wa_id = $1`, [ANA]);
+});
+
+t('55. un pedido confirmado que nadie tomó: horas después ya no se ofrece solo ni se cancela; lo decide el equipo en el panel', async () => {
+  await db.pool.query(`update orders set status = 'cancelled' where status in ('no_rider', 'dispatching', 'assigned', 'at_pickup', 'picked_up', 'at_dropoff')`);
+  await db.pool.query(`update riders set status = 'off_shift'`);
+  await db.pool.query(`update conversations set role = 'rider', state = state - 'rol_forzado' - 'modo_cliente_hasta' where wa_id = $1`, [BETO]);
+  const ps = [];
+  for (const wa of ['18297770075', '18297770076']) {
+    await pedirPollo(wa);
+    ps.push(await pedidoDe(wa));
+    await boton(wa, 'ped:conf:' + ps.at(-1).id);
+    assert.equal(await estadoDe(ps.at(-1).id), 'no_rider');
+  }
+  const [viejo, nuevo] = ps;
+  await pasan('18297770075', 7);
+  const ofrecidos = async () => (await bandeja(BETO)).filter((m) => /Nuevo pedido/.test(m.texto)).map((m) => m.texto.match(/P-\d+/)[0]);
+  timers.length = 0; await bandeja(BETO);
+  await boton(BETO, 'est:available');
+  await temporizadores('reofrecer');
+  assert.deepEqual(await ofrecidos(), [nuevo.code]);
+  await repaso();
+  assert.equal(await estadoDe(viejo.id), 'no_rider');
+  await iniciarDespacho(ctx, viejo.id);   // botón "Volver a ofrecer" del panel
+  assert.deepEqual(await ofrecidos(), [viejo.code]);
+  await db.pool.query(`update orders set status = 'cancelled' where id = any($1)`, [ps.map((o) => o.id)]);
+});
+
+// Va de última: mira lo que gastaron todas las demás
 t('49. ningún mensaje se acerca a las 50 llamadas externas: ni si la IA se corrige dos veces y cierra el pedido, ni con Google saturado', async () => {
   const C = '18297770048';
   await llega(C, { tipo: 'location', ...CENTRO });

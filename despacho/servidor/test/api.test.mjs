@@ -189,6 +189,25 @@ t('Inicio, Finanzas y Reportes: lo lee el dueño; el operador no ve el dinero', 
   assert.equal((await api('GET', '/api/reportes', null, { a: authOperador })).cuerpo.error, 'ONLY_OWNER');
 });
 
+t('lo que el cliente dejó sin confirmar no cuenta como pedido ni como cancelado', async () => {
+  const cuentas = async () => { const { cuerpo: i } = await api('GET', '/api/inicio'), { cuerpo: r } = await api('GET', '/api/reportes'); return [i.pedidos_hoy, i.cancelados_hoy, i.serie.at(-1).pedidos, r.pedidos.total, r.pedidos.por_estado.cancelled ?? 0]; };
+  const antes = await cuentas();
+  const [c] = await db.insert('customers', { wa_id: '18097778899', name: 'Prueba' });
+  const nuevo = async (...pasos) => {
+    const [o] = await db.insert('orders', { kind: 'errand', category_id: 'mandados', customer_id: c.id, dropoff_lat: 18.616, dropoff_lng: -68.708, delivery_fee_minor: 15000 });
+    for (const [p_to, p_actor] of pasos) await db.rpc('fn_transition_order', { p_order: o.id, p_to, p_actor, p_actor_id: null, p_reason: 'prueba' });
+    return o.id;
+  };
+  await nuevo();
+  await nuevo(['awaiting_customer_confirmation', 'system']);
+  const dejado = await nuevo(['awaiting_customer_confirmation', 'system'], ['cancelled', 'system']);
+  assert.deepEqual(await cuentas(), antes);
+  const cancelado = await nuevo(['awaiting_customer_confirmation', 'system'], ['confirmed', 'customer'], ['cancelled', 'owner']);
+  assert.deepEqual(await cuentas(), antes.map((x) => x + 1), 'el que sí confirmó cuenta');
+  const lista = (await api('GET', '/api/pedidos?estado=cancelled')).cuerpo, comision = (id) => lista.find((o) => o.id === id).rider_share_bps;
+  assert.deepEqual([comision(dejado), comision(cancelado) > 0], [null, true], 'el panel los distingue');
+});
+
 t('foto del catálogo: subir, cambiar el nombre la vuelve a mirar, aprobar y quitar', async () => {
   const { crearFotosMemoria } = await import('../src/fotos.js');
   ctx.fotos = crearFotosMemoria();

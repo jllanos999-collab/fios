@@ -3,8 +3,8 @@ import { descuidos, enMenu, escalaSinRazon, itemDe, pagoDicho, queQueda, referen
 import { equivalente } from '../../ia/lib/numeros.js';
 import { claves, dichoAsi, limpio, loNombraron, mismoNegocio } from '../../ia/lib/parecido.js';
 import { esquemaDe } from './llm.js';
-import { ajuste, ahoraIso, comoHistorial, crearIncidente, enviar, escalar, guardarEstado, historial, mensajesRecientes, obtenerConversacion, porIds, registrarIA, tasaActual, formatear } from './base.js';
-import { cargarPedido, textoResumen, total, producto } from './pedido.js';
+import { ajuste, ahoraIso, charla, comoHistorial, crearIncidente, enviar, escalar, guardarEstado, historial, obtenerConversacion, porIds, registrarIA, SILENCIO_MS, tasaActual, formatear } from './base.js';
+import { cargarPedido, conEncargado, SIN_CONFIRMAR, textoResumen, total, producto } from './pedido.js';
 import { enviarFotos, fotosEnviables, pideFoto, prometeFoto } from './fotos.js';
 import { enviarMenus, menusEnviables, NOMBRA_MENU, prometeMenu } from './menus.js';
 import { buscarNegocio, horaLocal, textoLugar } from './lugares.js';
@@ -18,34 +18,46 @@ export async function asegurarCliente(ctx, conv, nombre) {
     ?? (await ctx.db.select('customers', { where: { wa_id: conv.wa_id }, limit: 1 }))[0];
 }
 
-const BORRADOR_VENCE_MS = 3 * 3600e3;   // un borrador sin cambios por 3 h se da por abandonado
-
 export async function borrador(ctx, conv) {
   const id = conv.state?.draft_order_id;
-  if (!id) return null;
-  const o = await cargarPedido(ctx, id);
-  if (!o || !['draft', 'awaiting_customer_confirmation'].includes(o.status)) return null;
-  const ultimo = Date.parse(o.updated_at ?? o.created_at);
-  if (Date.parse(ahoraIso(ctx)) - ultimo > BORRADOR_VENCE_MS) {   // conversación vieja: lo nuevo no se mezcla con lo de antes
-    await descartarBorrador(ctx, conv, o, 'abandonado (sin cambios por 3 h)');
-    return null;
-  }
-  return o;
+  const o = id ? await cargarPedido(ctx, id) : null;
+  return o && SIN_CONFIRMAR.includes(o.status) ? o : null;
 }
 
-// El cliente cerró el tema ("deja eso") o el borrador quedó viejo: se cancela y lo próximo empieza de cero
-export async function descartarBorrador(ctx, conv, d, motivo) {
-  if (d && ['draft', 'awaiting_customer_confirmation'].includes(d.status)) {
+// El cliente cerró el tema ("deja eso") o lo dejó a medias hace horas: se cancela y lo próximo empieza de cero
+export async function descartarBorrador(ctx, conv, d, motivo, estado = {}) {
+  if (d && SIN_CONFIRMAR.includes(d.status)) {
     await ctx.db.rpc('fn_transition_order', { p_order: d.id, p_to: 'cancelled', p_actor: 'system', p_actor_id: null, p_reason: motivo }).catch(() => {});
   }
-  await guardarEstado(ctx, conv, { draft_order_id: null, pin: null, ultima_intencion: null, aparte: null });
+  await guardarEstado(ctx, conv, { draft_order_id: null, pin: null, ultima_intencion: null, aparte: null, ...estado });
+}
+// "sí", "dale, mándalo", "confirmo el pedido": contesta a un resumen, no pide nada nuevo
+const SI = 's[ií]+p?|claro( que s[ií])?|dale|okay|ok|confirm\\p{L}*|m[aá]nda(me)?lo|env[ií]a(me)?lo', ENTRE = '[^\\p{L}\\p{N}?]';
+const CONFIRMA = new RegExp(`^${ENTRE}*(${SI})(${ENTRE}+(${SI}|lo quiero|por favor|porfa|ya|gracias|((el|mi) )?pedido))*${ENTRE}*$`, 'iu');
+// Lo que se está hablando ahora y el pedido que lleva. Si el cliente vuelve horas después se empieza de cero: el pin y el pedido de aquella vez no cuentan
+async function charlaDeAhora(ctx, conv, texto = '') {
+  const { mensajes, desde, nueva } = await charla(ctx, conv);
+  const d = await borrador(ctx, conv);
+  // Tras una conversación larguísima (con una persona) el silencio ya no se ve: se nota porque el pedido es de mucho antes
+  if (!nueva && !(d && new Date(desde) - new Date(d.updated_at) > SILENCIO_MS)) return { mensajes, d };
+  const deCero = { charla: desde, vistos: null, stale: null, fallos_ia: 0 };
+  // De ese se habla ahora: el encargado acaba de aprobar su envío, o el cliente contesta "sí" a un resumen que todavía vale
+  if (d && (mensajes.some((m) => m.order_id === d.id) || (d.status === 'awaiting_customer_confirmation' && CONFIRMA.test(texto)))) {
+    await guardarEstado(ctx, conv, deCero);
+    return { mensajes, d };
+  }
+  // Lo que quedó a medias se cancela. Un resumen ya enviado aguanta un rato más con su botón (lo vence el repaso) y un envío sigue con el encargado
+  await descartarBorrador(ctx, conv, d?.status === 'draft' && !conEncargado(d) ? d : null, 'lo dejó a medias', deCero);
+  return { mensajes, d: null };
 }
 const CIERRE = /\b(d[eé]ja(lo|la)?( eso| esto| as[ií])?|olv[ií]d(alo|ate|a eso)|ya no( quiero| lo quiero| hace falta)?|no importa|mejor no|cancela(lo)?)\b/i;
 
+// El último que ya confirmó, o un envío que está con el encargado
+const EN_CURSO = ['confirmed', 'dispatching', 'no_rider', 'assigned', 'at_pickup', 'picked_up', 'at_dropoff'];
 async function pedidoEnCurso(ctx, cliente) {
-  const [o] = await ctx.db.select('orders', { where: { customer_id: cliente.id, status: ['in',
-    ['confirmed', 'dispatching', 'no_rider', 'assigned', 'at_pickup', 'picked_up', 'at_dropoff']] }, order: 'created_at.desc', limit: 1 });
-  return o ?? null;
+  const o = (await ctx.db.select('orders', { where: { customer_id: cliente.id, status: ['in', [...SIN_CONFIRMAR, ...EN_CURSO]] }, order: 'created_at.desc', limit: 10 }))
+    .find((x) => EN_CURSO.includes(x.status) || conEncargado(x));
+  return o ? { code: o.code, status: EN_CURSO.includes(o.status) ? o.status : o.owner_approval.status === 'pending' ? 'envio_esperando_al_encargado' : 'envio_aprobado_falta_que_confirme' } : null;
 }
 
 // ---------------------------------------------------------------- herramientas (solo lectura)
@@ -76,10 +88,7 @@ async function herramienta(ctx, conv, cliente, t, vistos, area) {
     case 'get_saved_addresses':
       return (await ctx.db.select('customer_addresses', { where: { customer_id: cliente.id }, order: 'last_used_at.desc', limit: 5 }))
         .map((a) => ({ id: a.id, label: a.label, reference: a.reference }));
-    case 'get_order_status': {
-      const o = await pedidoEnCurso(ctx, cliente);
-      return o ? { code: o.code, status: o.status } : { status: 'sin_pedido_en_curso' };
-    }
+    case 'get_order_status': return await pedidoEnCurso(ctx, cliente) ?? { status: 'sin_pedido_en_curso' };
     case 'quote_delivery': {
       const d = await borrador(ctx, conv);
       if (!d?.merchant || d.dropoff_lat == null) return { ok: false, falta: 'ubicacion_o_comercio' };
@@ -183,11 +192,11 @@ async function resolverNegocio(ctx, salida, { draft, vistos, area, buscado, dich
   return { motivos };
 }
 
-// Lo que el cliente ha dicho de ESTE pedido (sin el mensaje actual): desde el último mensaje de otro pedido y en las últimas 3 h
-function dichoDelPedido(ctx, mensajes, draft, texto) {
+// Lo que el cliente ha dicho de ESTE pedido (sin el mensaje actual): desde el último mensaje de otro pedido
+function dichoDelPedido(mensajes, draft, texto) {
   let desde = 0;
   mensajes.forEach((m, k) => { if (m.order_id && m.order_id !== draft?.id) desde = k + 1; });
-  const t = mensajes.slice(desde).filter((m) => m.direction === 'in' && m.body && Date.parse(ahoraIso(ctx)) - Date.parse(m.created_at) < BORRADOR_VENCE_MS).map((m) => m.body);
+  const t = mensajes.slice(desde).filter((m) => m.direction === 'in' && m.body).map((m) => m.body);
   if (t.at(-1) === texto) t.pop();
   return t;
 }
@@ -225,21 +234,20 @@ const CORRECCIONES = 2;   // veces que se le devuelve a la IA una salida con err
 const LLAMADAS_PARA_PENSAR = 26;
 export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre } = {}) {
   const cliente = await asegurarCliente(ctx, conv, nombre);
+  const { mensajes: recientes, d: draft } = await charlaDeAhora(ctx, conv, texto);   // va primero: si vuelve horas después, limpia lo de antes
   const vistos = { items: new Set(conv.state?.vistos?.items ?? []), merchants: new Set(conv.state?.vistos?.merchants ?? []) };
   const resultados = [];
-  let draft = await borrador(ctx, conv);
   let r, salida, v, nota = null, rechazada = null, correcciones = 0, reintento = false, buena = null, fotos = [], menus = [], sinProducto = false, aparte = null;
   const anotado = {};   // la referencia y el pago que ya entendió en este turno: si al corregir otra cosa los olvida, no se pierden
   let area = await areaDe(ctx, conv, draft, cliente);
   // Lo que no cambia dentro del turno se lee una sola vez
-  const recientes = await mensajesRecientes(ctx, conv, 12);
   const mensajes = comoHistorial(conv, recientes.slice(-8));
   // Mensajes anteriores del cliente (sin el actual): una cita de ahí es real, no inventada
   const previos = recientes.filter((m) => m.direction === 'in' && m.body).map((m) => m.body);
   if (previos.at(-1) === texto) previos.pop();
-  const tema = dichoDelPedido(ctx, recientes, draft, texto);
+  const tema = dichoDelPedido(recientes, draft, texto);
   const negocio = await ajuste(ctx, 'business_name', 'Chamaquito Express');
-  const enCurso = draft ? null : await pedidoEnCurso(ctx, cliente).then((o) => (o ? { code: o.code, status: o.status } : null));
+  const enCurso = draft ? null : await pedidoEnCurso(ctx, cliente);
   const yaBusco = () => resultados.some((x) => BUSQUEDAS.includes(x.tool));
   // El negocio que dijo el cliente y las reglas: qué se hace con lo que propuso la IA
   const revisar = async () => {
@@ -809,13 +817,14 @@ export async function enviarResumenAprobado(ctx, orderId) {
   }
   if (d.status === 'draft') await ctx.db.rpc('fn_transition_order', { p_order: d.id, p_to: 'awaiting_customer_confirmation', p_actor: 'owner', p_actor_id: null, p_reason: 'envío aprobado' });
   d = await cargarPedido(ctx, orderId);
+  if (!await borrador(ctx, conv)) await guardarEstado(ctx, conv, { draft_order_id: d.id });   // de esto se habla ahora: un "dale" es para este envío
   return enviar(ctx, conv, { texto: `✅ El encargado aprobó tu envío a *${d.destination_place}*.\n\n` + textoResumen(d), botones: botonesResumen(d) }, d.id);
 }
 
 // Pin de ubicación del cliente
 // silencioso: llegó junto con un texto (mismo lote): se guarda sin contestar; el turno del texto responde por los dos
 export async function ubicacionCliente(ctx, conv, lat, lng, { silencioso = false } = {}) {
-  const d = await borrador(ctx, conv);
+  const { mensajes: recientes, d } = await charlaDeAhora(ctx, conv);
   // Si ya se sabe de dónde sale (comercio o recogida), el punto tiene que ser de esa misma provincia
   const recoge = d && (d.shipping_mode === 'intercity' || (d.kind === 'parcel' && d.pickup_lat == null));
   const z = await revisarZona(ctx, lat, lng, d && (d.merchant_id || (!recoge && d.pickup_lat != null)) ? d.area_id : null);
@@ -826,7 +835,7 @@ export async function ubicacionCliente(ctx, conv, lat, lng, { silencioso = false
     if (!z.ok) return fueraDeZonaPorPin(ctx, conv, z);
     if (silencioso) return null;
     // ¿Acaba de pedir algo (y su turno no llegó a armar el pedido)? El pin es parte de esa misma conversación
-    const pedido = ['build_order', 'browse', 'modify_order'].includes(conv.state?.ultima_intencion) ? await textosRecientes(ctx, conv) : [];
+    const pedido = ['build_order', 'browse', 'modify_order'].includes(conv.state?.ultima_intencion) ? textosRecientes(recientes) : [];
     if (pedido.length) return turnoCliente(ctx, conv, [...pedido, '📍 [envió su ubicación]'].join('\n'), { origen: 'text' });
     return enviar(ctx, conv, { texto: '📍 Ubicación recibida, está dentro de nuestra zona ✅\n¿Qué necesitas? Pedir comida o algo de una tienda, un mandado, o llevar un paquete.' });
   }
@@ -844,7 +853,7 @@ export async function ubicacionCliente(ctx, conv, lat, lng, { silencioso = false
   await actualizar(ctx, d, { dropoff_lat: lat, dropoff_lng: lng });
   if (!z.ok) return fueraDeZonaPorPin(ctx, conv, z, d.id);
   if (!silencioso && !(d.dropoff_reference && d.payment_plan?.method)) {
-    const olvidado = loQueYaDijo(d, dichoDelPedido(ctx, await mensajesRecientes(ctx, conv, 12), d));
+    const olvidado = loQueYaDijo(d, dichoDelPedido(recientes, d));
     if (Object.keys(olvidado).length) await actualizar(ctx, d, olvidado);
   }
   if (!d.dropoff_reference) {
@@ -858,9 +867,8 @@ export async function ubicacionCliente(ctx, conv, lat, lng, { silencioso = false
 
 // Textos del cliente de los últimos minutos que todavía no armaron un pedido (sin saludos ni el pin mismo)
 const RECIENTE_MS = 10 * 60e3;
-async function textosRecientes(ctx, conv) {
-  const m = await ctx.db.select('messages', { where: { conversation_id: conv.id }, order: 'created_at.desc', limit: 8,
-    columns: 'direction,type,body,created_at' });
+function textosRecientes(recientes) {
+  const m = recientes.slice(-8).reverse();
   const desde = Date.parse(m[0]?.created_at) - RECIENTE_MS;   // m[0] es el pin que acaba de llegar
   const salida = [];
   for (const [n, x] of m.entries()) {   // del más nuevo hacia atrás, hasta otro pin

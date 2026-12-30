@@ -28,10 +28,11 @@ const sumaMinor = (xs, k) => xs.reduce((s, x) => s + Number(x[k] ?? 0), 0);
 
 const ESTADOS_PEDIDO = { draft: 'Borrador', awaiting_customer_confirmation: 'Esperando confirmación', confirmed: 'Confirmado', dispatching: 'Buscando repartidor',
   no_rider: 'Sin repartidor', assigned: 'Asignado', at_pickup: 'En el comercio', picked_up: 'En camino', at_dropoff: 'En destino',
-  delivered: 'Entregado', failed_delivery: 'Entrega fallida', closed: 'Cerrado', cancelled: 'Cancelado' };
-const TONO_PEDIDO = (s) => (s === 'no_rider' || s === 'failed_delivery' ? 'peligro' : ['delivered', 'closed'].includes(s) ? 'ok' : s === 'cancelled' ? '' : s === 'awaiting_customer_confirmation' ? 'aviso' : 'info');
+  delivered: 'Entregado', failed_delivery: 'Entrega fallida', closed: 'Cerrado', cancelled: 'Cancelado', sin_confirmar: 'No se confirmó' };
+const TONO_PEDIDO = (s) => (s === 'no_rider' || s === 'failed_delivery' ? 'peligro' : ['delivered', 'closed'].includes(s) ? 'ok' : ['cancelled', 'sin_confirmar'].includes(s) ? '' : s === 'awaiting_customer_confirmation' ? 'aviso' : 'info');
 const ESTADOS_REP = { available: ['Disponible', 'ok'], busy: ['Ocupado', 'info'], paused: ['Pausa', 'aviso'], unconfirmed: ['Sin confirmar', 'aviso'],
   off_shift: ['Fuera de turno', ''], suspended: ['Suspendido', 'peligro'] };
+const estadoPedido = (o) => (o.status === 'cancelled' && o.rider_share_bps == null ? 'sin_confirmar' : o.status);   // el cliente lo dejó a medias
 const chipEstadoPedido = (s) => h`<span class="chip ${TONO_PEDIDO(s)}">${ESTADOS_PEDIDO[s] ?? s}</span>`;
 const chipRider = (s) => h`<span class="chip ${ESTADOS_REP[s]?.[1] ?? ''}">${ESTADOS_REP[s]?.[0] ?? s}</span>`;
 const RUBROS = ['comida', 'farmacia', 'supermercado', 'mandados', 'paqueteria'];
@@ -374,7 +375,7 @@ VISTAS.pedidos.despues = () => {
     const vis = ps.filter((p) => !q || [p.code, p.customer_name_snapshot, comercio.get(p.merchant_id), p.pickup_text].some((x) => String(x ?? '').toLowerCase().includes(q)));
     $('#ped-cuenta').textContent = `${vis.length} pedido${vis.length === 1 ? '' : 's'}${ps.length === 200 ? ' (los 200 más recientes)' : ''}`;
     $('#ped-lista').innerHTML = vis.length ? vis.map((p) => h`<div class="item toque" data-acc="pedido" data-id="${p.id}">
-      <div class="t">${p.code} ${crudo(chipEstadoPedido(p.status))}${areaSel ? '' : chipArea(p.area_id)}</div>
+      <div class="t">${p.code} ${crudo(chipEstadoPedido(estadoPedido(p)))}${areaSel ? '' : chipArea(p.area_id)}</div>
       <div class="s">${comercio.get(p.merchant_id) ?? p.pickup_text ?? NOMBRE_RUBRO[p.category_id] ?? p.category_id}${p.customer_name_snapshot ? ' → ' + p.customer_name_snapshot : ''}${p.rider_id ? ' · ' + (rider.get(p.rider_id) ?? '') : ''}</div>
       <div class="m">${dinero(p.delivery_fee_minor, p.currency)}<small>${p.delivered_at ? 'entregado ' + hora(p.delivered_at) : hace(p.created_at)}</small></div></div>`).join('')
       : '<p class="vacio">Sin pedidos con esos filtros</p>';
@@ -397,7 +398,7 @@ ACC.pedido = async ({ id }) => {
   if (!o) return;
   const plan = o.payment_plan ?? {};
   const fila = (a, b) => crudo(h`<tr><td>${a}</td><td class="num">${b}</td></tr>`);
-  dialogo(h`<div class="cabeza"><div><h2>${o.code}</h2><p class="sutil">${NOMBRE_RUBRO[o.category_id] ?? o.category_id} · creado ${fechaHora(o.created_at)}</p></div>${crudo(chipEstadoPedido(o.status))}</div>
+  dialogo(h`<div class="cabeza"><div><h2>${o.code}</h2><p class="sutil">${NOMBRE_RUBRO[o.category_id] ?? o.category_id} · creado ${fechaHora(o.created_at)}</p></div>${crudo(chipEstadoPedido(estadoPedido(o)))}</div>
     ${o.shipping_mode === 'intercity' ? crudo(h`<div class="nota" style="border-left:4px solid var(--aviso)">
       <b>Envío fuera de la zona</b> · ${{ pending: 'esperando tu aprobación', approved: 'aprobado', rejected: 'rechazado' }[o.owner_approval?.status] ?? 'el cliente aún no termina'}
       ${o.notes ? crudo(h`<div>📦 ${o.notes}</div>`) : ''}

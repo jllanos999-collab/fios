@@ -53,6 +53,8 @@ const sumarDias = (dia, n) => new Date(Date.parse(dia + 'T00:00:00Z') + n * 864e
 // 'day' viene como texto ISO de PostgREST o como Date del driver local
 const diaDe = (x) => (x instanceof Date ? x.toISOString() : String(x)).slice(0, 10);
 const FECHA = (x, def) => { if (x == null || x === '') return def; if (!/^\d{4}-\d{2}-\d{2}$/.test(x)) throw new Error('BAD_DATE'); return x; };
+// Pedido es lo que el cliente confirmó (ahí se congela la comisión): lo que dejó a medias no cuenta ni como pedido ni como cancelado
+const esPedido = (o) => o.rider_share_bps != null;
 const MONEDA = (x) => { if (!['DOP', 'USD'].includes(x)) throw new Error('BAD_CURRENCY'); return x; };
 
 // Zona tal como la manda el formulario del panel (SQL la valida)
@@ -93,17 +95,17 @@ async function ruta(ctx, admin, metodo, p, q, b) {
       const hoy = diaRD(Date.parse(ahoraIso(ctx)));
       const desde = sumarDias(hoy, -7);
       const [ps, gs] = await Promise.all([
-        db.select('orders', { where: { created_at: ['gte', inicioDiaUtc(desde)], ...deArea }, columns: 'status,created_at,delivered_at', limit: 3000 }),
+        db.select('orders', { where: { created_at: ['gte', inicioDiaUtc(desde)], ...deArea }, columns: 'status,created_at,delivered_at,rider_share_bps', limit: 3000 }),
         admin.role === 'owner' ? db.select('v_area_daily_revenue', { where: { day: ['gte', desde], ...deArea } }) : [],
       ]);
       const dia = (t) => diaRD(Date.parse(t));
       const serie = Array.from({ length: 7 }, (_, i) => sumarDias(hoy, i - 6)).map((d) => ({ dia: d,
-        pedidos: ps.filter((o) => o.status !== 'draft' && dia(o.created_at) === d).length,
+        pedidos: ps.filter((o) => esPedido(o) && dia(o.created_at) === d).length,
         entregados: ps.filter((o) => o.delivered_at && dia(o.delivered_at) === d).length,
         ganancia_minor: admin.role === 'owner' ? gs.filter((g) => g.currency === 'DOP' && diaDe(g.day) === d).reduce((a, g) => a + Number(g.owner_revenue_minor ?? 0), 0) : null }));
-      const deHoy = ps.filter((o) => dia(o.created_at) === hoy && o.status !== 'draft');
+      const deHoy = ps.filter((o) => dia(o.created_at) === hoy && esPedido(o));
       return { hoy, serie, pedidos_hoy: deHoy.length, cancelados_hoy: deHoy.filter((o) => ['cancelled', 'failed_delivery'].includes(o.status)).length,
-        semana_pasada: { dia: desde, pedidos: ps.filter((o) => o.status !== 'draft' && dia(o.created_at) === desde).length,
+        semana_pasada: { dia: desde, pedidos: ps.filter((o) => esPedido(o) && dia(o.created_at) === desde).length,
           ganancia_minor: admin.role === 'owner' ? gs.filter((g) => g.currency === 'DOP' && diaDe(g.day) === desde).reduce((a, g) => a + Number(g.owner_revenue_minor ?? 0), 0) : null },
         dinero: admin.role === 'owner' };
     }
@@ -114,7 +116,7 @@ async function ruta(ctx, admin, metodo, p, q, b) {
       if (q.get('repartidor')) where.rider_id = uuid(q.get('repartidor'));
       if (q.get('desde')) where.created_at = ['gte', inicioDiaUtc(FECHA(q.get('desde')))];
       return db.select('orders', { where, order: 'created_at.desc', limit: Math.min(200, Number(q.get('limite') ?? 50)),
-        columns: 'id,code,status,kind,category_id,currency,product_amount_estimated_minor,product_amount_final_minor,delivery_fee_minor,tip_minor,rider_id,merchant_id,area_id,pickup_text,customer_name_snapshot,created_at,delivered_at' });
+        columns: 'id,code,status,kind,category_id,currency,product_amount_estimated_minor,product_amount_final_minor,delivery_fee_minor,tip_minor,rider_id,rider_share_bps,merchant_id,area_id,pickup_text,customer_name_snapshot,created_at,delivered_at' });
     }
     case 'GET api/pedidos/:id': {
       const o = await cargarPedido(ctx, uuid(id));
@@ -151,7 +153,7 @@ async function ruta(ctx, admin, metodo, p, q, b) {
       const [c] = await db.select('customers', { where: { id: o.customer_id }, limit: 1 });
       const [conv] = await db.select('conversations', { where: { wa_id: c.wa_id, line: 'principal' }, limit: 1 });
       if (conv) {
-        await db.update('conversations', { id: conv.id }, { state: { ...(conv.state ?? {}), draft_order_id: null } });
+        if (conv.state?.draft_order_id === o.id) await db.update('conversations', { id: conv.id }, { state: { ...conv.state, draft_order_id: null } });   // si ya arma otro, ese sigue
         await enviar(ctx, conv, { texto: `Lo sentimos 🙏 El encargado no pudo aprobar tu envío a ${o.destination_place ?? 'ese destino'}: ${b.motivo}` }, o.id);
       }
       return { ok: true };
@@ -338,7 +340,7 @@ async function ruta(ctx, admin, metodo, p, q, b) {
       const [gs, ganRep, ps, rs] = await Promise.all([
         db.select('v_area_daily_revenue', { where: { day: ['gte', antes], ...deArea } }),
         db.select('v_rider_daily_earnings', { where: { day: ['gte', desde] } }),
-        db.select('orders', { where: { created_at: ['gte', inicioDiaUtc(antes)], ...deArea }, columns: 'status,category_id,created_at,delivered_at,rider_id,currency', limit: 20000 }),
+        db.select('orders', { where: { created_at: ['gte', inicioDiaUtc(antes)], ...deArea }, columns: 'status,category_id,created_at,delivered_at,rider_id,currency,rider_share_bps', limit: 20000 }),
         db.select('riders', { where: deArea, columns: 'id,full_name' }),
       ]);
       const enRango = (d, a, b) => d >= a && d <= b;
@@ -349,7 +351,7 @@ async function ruta(ctx, admin, metodo, p, q, b) {
         return Object.fromEntries(['DOP', 'USD'].map((cur) => [cur, { casa: t(cur, 'owner_revenue_minor'), repartidores: t(cur, 'riders_earnings_minor'),
           propinas: t(cur, 'tips_minor'), productos: t(cur, 'product_passthrough_minor'), entregados: t(cur, 'orders_delivered') }]));
       };
-      const pedidos = (a, b) => ps.filter((o) => o.status !== 'draft' && enRango(diaRD(Date.parse(o.created_at)), a, b));
+      const pedidos = (a, b) => ps.filter((o) => esPedido(o) && enRango(diaRD(Date.parse(o.created_at)), a, b));
       const actuales = pedidos(desde, hasta);
       const cuenta = (xs, f) => xs.reduce((m, x) => { const k = f(x); m[k] = (m[k] ?? 0) + 1; return m; }, {});
       const tiempos = actuales.filter((o) => o.delivered_at).map((o) => (Date.parse(o.delivered_at) - Date.parse(o.created_at)) / 60e3);

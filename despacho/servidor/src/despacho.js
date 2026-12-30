@@ -1,7 +1,7 @@
 // Despacho por oleadas. El temporizador lo da un Durable Object (Worker) o setTimeout (local); aquí solo está la lógica:
 // ctx.programar(orderId, msEpoch, tarea) pide que a esa hora corra TAREAS[tarea] (sin tarea: 'oleada'), aparte y con su propio cupo de llamadas externas.
 import { ajuste, ahoraIso, enviarA, enviarRepartidores, crearIncidente, formatear, porIds } from './base.js';
-import { cargarPedido, transicionar, textoPago, gananciaRepartidor, total } from './pedido.js';
+import { cargarPedido, transicionar, textoPago, gananciaRepartidor, total, VIEJO_MS } from './pedido.js';
 
 export async function iniciarDespacho(ctx, orderId) {
   const [o] = await ctx.db.select('orders', { where: { id: orderId }, limit: 1 });
@@ -85,10 +85,12 @@ export async function alTemporizador(ctx, orderId) {
 }
 
 // Un repartidor quedó disponible: si hay pedidos sin repartidor, se vuelven a ofrecer. Cada uno lo hace su propio temporizador, con su propio
-// cupo de llamadas externas (varios a la vez no cabrían en el mensaje del repartidor), empezando por el que más ha esperado
+// cupo de llamadas externas (varios a la vez no cabrían en el mensaje del repartidor), empezando por el que más ha esperado.
+// Los de hace horas no: quizás el cliente ya no lo quiere; el equipo lo cancela o lo vuelve a ofrecer desde el panel
 export async function reintentarSinRepartidor(ctx, wa) {
   const [r] = await ctx.db.select('riders', { where: { wa_id: wa }, limit: 1 });   // solo los de su provincia
-  const pendientes = await ctx.db.select('orders', { where: { status: 'no_rider', ...(r?.area_id ? { area_id: r.area_id } : {}) }, order: 'created_at.asc', limit: 20 });
+  const pendientes = await ctx.db.select('orders', { where: { status: 'no_rider', updated_at: ['gt', new Date(Date.parse(ahoraIso(ctx)) - VIEJO_MS).toISOString()],
+    ...(r?.area_id ? { area_id: r.area_id } : {}) }, order: 'created_at.asc', limit: 20 });
   const suyo = (await porIds(ctx, 'customers', pendientes.map((p) => p.customer_id))).find((c) => c.wa_id === wa)?.id;   // su propio pedido no se le ofrece a él
   let k = 0;
   for (const p of pendientes) if (p.customer_id !== suyo) await ctx.programar(p.id, Date.parse(ahoraIso(ctx)) + 3000 * k++, 'reofrecer');

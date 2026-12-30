@@ -1,10 +1,13 @@
 // Red de seguridad que corre cada minuto (cron del Worker / intervalo local):
 // si un temporizador se perdió, el pedido no se queda trabado; las alarmas críticas sin atender se repiten.
-import { ahoraIso, crearIncidente, porIds } from './base.js';
+import { ahoraIso, crearIncidente, porIds, SILENCIO_MS } from './base.js';
+import { SIN_CONFIRMAR, VIEJO_MS } from './pedido.js';
 import { mirarPendientes } from './fotos.js';
 import { actualizarTasa } from './tasa.js';
 
 const CUPO = 20;   // Cloudflare corta en 50 llamadas externas y cada alarma gasta unas 12: lo que no quepa, en el próximo minuto
+// Cuánto espera lo que el cliente no ha confirmado. Un envío fuera de la zona no vence mientras lo revisa el encargado y, ya aprobado, dura un día
+const vale = (o) => ({ pending: Infinity, approved: 24 * 3600e3 })[o.owner_approval?.status] ?? VIEJO_MS;
 
 export async function barrido(ctx) {
   const ahora = ahoraIso(ctx), cabe = () => (ctx.usadas?.() ?? 0) <= CUPO;
@@ -32,6 +35,16 @@ export async function barrido(ctx) {
     const context = { ...i.context, realertado_at: ahora, realertas: n + 1, max_realertas: maxRep };
     await ctx.db.update('incidents', { id: i.id }, { context });
     if (ctx.alAlertar) await ctx.alAlertar({ ...i, context, repetida: true });
+  }
+
+  // Pedidos que el cliente dejó sin confirmar: al rato se cancelan solos, sin mandarle nada, salvo el que se está armando ahora mismo
+  const hace = (ms) => new Date(Date.parse(ahora) - ms).toISOString();
+  const viejos = !cabe() ? [] : (await ctx.db.select('orders', { where: { status: ['in', SIN_CONFIRMAR], updated_at: ['lt', hace(VIEJO_MS)] }, order: 'updated_at.desc', limit: 40,
+    columns: 'id,code,updated_at,owner_approval' })).filter((o) => new Date(ahora) - new Date(o.updated_at) > vale(o));
+  const hablando = viejos.length ? await ctx.db.select('conversations', { where: { last_inbound_at: ['gt', hace(SILENCIO_MS)] }, columns: 'state' }) : [];
+  for (const o of viejos.filter((x) => !hablando.some((c) => c.state?.draft_order_id === x.id))) {
+    if (!cabe()) break;
+    await ctx.db.rpc('fn_transition_order', { p_order: o.id, p_to: 'cancelled', p_actor: 'system', p_actor_id: null, p_reason: 'nadie lo confirmó' }).catch((e) => console.error('sin confirmar', o.code, e.message));
   }
 
   // Pedido "dispatching" sin ofertas vivas por más de 10 min = algo raro → alarma

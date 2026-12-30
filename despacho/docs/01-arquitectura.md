@@ -164,6 +164,14 @@ flowchart TD
 | `panel/` | Panel del dueño (web y app) |
 | `apk/` | App de Android: marco que abre el panel publicado |
 
+## Lo viejo se descarta
+| Qué | Cuándo | Qué pasa |
+|---|---|---|
+| Conversación | 3 h sin escribirse (`SILENCIO_MS`, `base.js`) | Lo próximo empieza de cero: la IA no ve lo de antes, el pin de entonces no cuenta y el borrador se cancela |
+| Pedido sin confirmar | 6 h (`VIEJO_MS`, `pedido.js`). Un envío fuera de la zona no vence mientras lo revisa el encargado y, ya aprobado, dura 24 h | El repaso de cada minuto lo cancela sin escribirle al cliente. El panel lo muestra como "No se confirmó" y no lo cuenta como pedido. Sus botones contestan que ya no está activo |
+| Pedido confirmado que nadie tomó | 6 h | Ya no se ofrece solo a los repartidores, pero no se cancela: lo decide el equipo en el panel |
+| Mensaje que WhatsApp entrega tarde | 15 min (`ATRASO_MAX_MS`, `orquestador.js`) | Se guarda con la hora en que se escribió y no se contesta |
+
 ## Provincias (áreas de trabajo)
 `db/009_provincias.sql`. Cada fila de `areas` tiene su zona; `riders`, `merchants`, `orders` e `incidents` llevan `area_id`. Tarifas y comisiones con
 `area_id` null son generales; si la provincia tiene la suya, gana la suya. La provincia del pedido la pone la base (comercio → recogida → entrega → la dicha

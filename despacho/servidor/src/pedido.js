@@ -22,6 +22,12 @@ export async function cargarPedido(ctx, id) {
   return o;
 }
 
+export const SIN_CONFIRMAR = ['draft', 'awaiting_customer_confirmation'];
+// Un pedido que lleva esto sin moverse ya es viejo: sin confirmar, se cancela solo; sin repartidor, no se vuelve a ofrecer solo
+export const VIEJO_MS = 6 * 3600e3;
+// Envío fuera de la zona que el encargado está revisando o ya aprobó: sigue su camino aunque el cliente hable de otra cosa
+export const conEncargado = (o) => ['pending', 'approved'].includes(o?.owner_approval?.status);
+
 const n = (x) => (x == null ? null : Number(x));
 export function producto(o) {
   if (o.kind === 'parcel') return 0;

@@ -79,15 +79,16 @@ async function registrar(ctx, lista) {
   const conv = await obtenerConversacion(ctx, wa_id, { entrante: true });
   const canal = por === 'sim' ? 'sim' : 'whatsapp';   // por dónde se le responde a este número
   if (conv.state?.canal !== canal) await guardarEstado(ctx, conv, { canal });
-  const desde = ctx._turno.desde = Date.parse(nuevos[0].ev.received_at);   // la hora de la base
+  const desde = ctx._turno.desde = +new Date(nuevos[0].ev.received_at);   // la hora de la base
+  // Atrasado (p.ej. WhatsApp lo reintentó horas después): se guarda con la hora en que lo escribió, pero no se contesta fuera de contexto
+  const atrasado = (m) => m.enviado_at && Date.parse(ahoraIso(ctx)) - Date.parse(m.enviado_at) > ATRASO_MAX_MS;
   const filas = await ctx.db.insert('messages', nuevos.map(({ m }, k) => ({ conversation_id: conv.id, wamid: por === 'whatsapp' ? String(m.id_externo) : null,
     direction: 'in', type: m.tipo === 'button' ? 'interactive' : m.tipo,
     body: m.texto ?? m.boton_titulo ?? (m.tipo === 'location' ? '📍 [envió su ubicación]' : null), payload: sinMedia(m),
-    ...(nuevos.length > 1 ? { created_at: new Date(desde + k).toISOString() } : {}) })));   // guardados a la vez, pero en el orden en que los escribió
+    ...(atrasado(m) ? { created_at: m.enviado_at } : nuevos.length > 1 ? { created_at: new Date(desde + k).toISOString() } : {}) })));   // guardados a la vez, pero en el orden en que los escribió
   for (const [k, x] of nuevos.entries()) {
     Object.assign(x, { conv, msg: filas.find((f) => f.wamid && f.wamid === String(x.m.id_externo)) ?? filas[k] });
-    // Mensaje atrasado (p.ej. WhatsApp lo reintentó horas después): se guarda, pero no se contesta fuera de contexto
-    if (x.m.enviado_at && Date.parse(ahoraIso(ctx)) - Date.parse(x.m.enviado_at) > ATRASO_MAX_MS) {
+    if (atrasado(x.m)) {
       await ctx.db.update('webhook_events', { id: x.ev.id }, { processed_at: ahoraIso(ctx), error: `atrasado: escrito ${x.m.enviado_at}, no se respondió` });
       x.fin = { atrasado: true };
     }

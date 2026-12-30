@@ -5,7 +5,7 @@
 //   rp:llegue|retire_ok|retire_dif|pague|pago_luego|cobro_ok|cobro_dif|problema:<orderId>   (repartidor)
 //   pa:<pendingId>:si|no|DOP|USD                             (respuesta a una pregunta del sistema)
 import { ahoraIso, crearIncidente, enviar, escalar, guardarEstado } from './base.js';
-import { cargarPedido, transicionar } from './pedido.js';
+import { cargarPedido, SIN_CONFIRMAR, transicionar } from './pedido.js';
 import { iniciarDespacho } from './despacho.js';
 import { aplicarCliente, asegurarCliente, elOtro } from './cliente.js';
 import { ejecutar, resolverPendienteRepartidor, riderDe } from './repartidor.js';
@@ -34,13 +34,19 @@ async function botonPedido(ctx, conv, accion, orderId) {
   const o = await cargarPedido(ctx, orderId);
   const cliente = await asegurarCliente(ctx, conv);
   if (!o || o.customer_id !== cliente.id) return enviar(ctx, conv, { texto: 'Ese pedido no es tuyo.' });
+  // Botones de un resumen de hace rato: ese pedido ya venció, se canceló o se entregó
+  if (['conf', 'camb', 'canc'].includes(accion)) {
+    if (o.status === 'cancelled') return enviar(ctx, conv, { texto: accion === 'canc' ? `El pedido *${o.code}* ya está cancelado 👍` : `El pedido *${o.code}* ya no está activo 🙏 Dime qué quieres y te lo armo de nuevo.` }, o.id);
+    if (['delivered', 'closed'].includes(o.status)) return enviar(ctx, conv, { texto: `El pedido *${o.code}* ya fue entregado 👍 Si hubo algún problema, cuéntame.` }, o.id);
+  }
+  const actual = conv.state?.draft_order_id === o.id;   // el que se está armando; si no, es de antes y no toca lo de ahora
   switch (accion) {
     case 'conf': {
       if (o.status !== 'awaiting_customer_confirmation') return enviar(ctx, conv, { texto: `El pedido ${o.code} ya no está esperando confirmación.` }, o.id);
       if (o.shipping_mode === 'intercity' && o.owner_approval?.status !== 'approved') return enviar(ctx, conv, { texto: 'Tu envío todavía está con el encargado; te aviso apenas lo apruebe 🙏' }, o.id);
       await ctx.db.rpc('fn_transition_order', { p_order: o.id, p_to: 'confirmed', p_actor: 'customer', p_actor_id: conv.wa_id, p_reason: 'botón' });
-      const aparte = conv.state?.aparte;   // había pedido algo de otro negocio: sigue ese
-      await guardarEstado(ctx, conv, { draft_order_id: null, vistos: null, aparte: null });
+      const aparte = actual && conv.state.aparte;   // había pedido algo de otro negocio: sigue ese
+      if (actual) await guardarEstado(ctx, conv, { draft_order_id: null, vistos: null, aparte: null });
       await ctx.db.update('conversations', { id: conv.id }, { active_order_id: o.id });
       await enviar(ctx, conv, { texto: `✅ ¡Confirmado! Tu pedido es el *${o.code}*. Ya estamos buscando repartidor.` + (aparte ? `\n\n¿Te armo ahora ${elOtro(aparte)}?` : '') }, o.id);
       return iniciarDespacho(ctx, o.id);
@@ -49,6 +55,7 @@ async function botonPedido(ctx, conv, accion, orderId) {
       if (o.status === 'awaiting_customer_confirmation') {
         await ctx.db.rpc('fn_transition_order', { p_order: o.id, p_to: 'draft', p_actor: 'customer', p_actor_id: conv.wa_id, p_reason: 'quiere cambiar' });
       }
+      if (!actual && SIN_CONFIRMAR.includes(o.status)) await guardarEstado(ctx, conv, { draft_order_id: o.id });   // vuelve a ser el que se arma
       return enviar(ctx, conv, { texto: 'Dale, ¿qué cambiamos?' }, o.id);
     case 'canc':
       if (!['draft', 'awaiting_customer_confirmation', 'confirmed', 'dispatching'].includes(o.status)) {
@@ -56,7 +63,7 @@ async function botonPedido(ctx, conv, accion, orderId) {
           aviso: 'Tu pedido ya está en camino; te comunico con una persona para ver la cancelación 🙏' });
       }
       await transicionar(ctx, o.id, 'cancelled', 'customer', conv.wa_id, 'cliente canceló');
-      await guardarEstado(ctx, conv, { draft_order_id: null, aparte: null });
+      if (actual) await guardarEstado(ctx, conv, { draft_order_id: null, aparte: null });
       return;
     case 'ticket_ok': case 'ticket_no': {
       const abiertos = await ctx.db.select('pending_actions', { where: { conversation_id: conv.id, kind: 'ticket_approval', status: 'open' } });

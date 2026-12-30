@@ -5,6 +5,7 @@ import { appendFileSync } from 'node:fs';
 import { configPg, prepararDb } from './preparar-db.mjs';
 import { crearDbPg } from './pg-db.mjs';
 import { crearCanalSim } from './canal-prueba.mjs';
+import { pasaElTiempo } from './pasa-el-tiempo.mjs';
 import { crearLlmGemini } from '../src/llm.js';
 import { procesarEntrada } from '../src/orquestador.js';
 
@@ -36,6 +37,8 @@ const CASOS = [
       '2 leches, pan, detergente, jabón de cuaba, queso y 3 jugos. Es la casa amarilla frente al parque, pago en efectivo', PIN],
     espera: (o) => [[o.mode === 'bot', 'se rindió y lo pasó a una persona'], [/sirena/i.test(o.pickup_text), `se compra en: ${o.pickup_text}`],
       [o.items.length === 12 && o.items.some((i) => Number(i.qty) === 3 && /^jugo/i.test(i.description)), `${o.items.length} de 12 productos: ` + o.items.map((i) => `${Number(i.qty)} ${i.description}`).join(', ')], [o.status === 'awaiting_customer_confirmation', `no llegó al resumen (${o.status})`]] },
+  { nombre: 'Vuelve días después y solo saluda (30 dic)', pasos: ['En la sirena, quiero una barra de salami, es al lado de la casa verde, pago en efectivo', PIN, { dias: 4 }, 'Buenos días'],
+    espera: (o) => [[o.mode === 'bot', 'se rindió y lo pasó a una persona'], [o.ultimo && !/salami|sirena|casa verde|resumen/i.test(o.ultimo), 'sacó lo de hace días'], [o.cuantos === 1, `abrió otro pedido (${o.cuantos})`]] },
 ];
 // El primer chat otra vez, como si Google rechazara el formato: así contestan los modelos de reserva
 CASOS.push({ ...CASOS[0], nombre: 'El primer chat, contestando sin la guía de formato (modelos de reserva)', sinGuia: true });
@@ -67,6 +70,7 @@ for (const c of elegidos) {
   const wa = `1809777${String(9000 + c.i)}`, chat = [], repite = [];
   let ultimo = '';
   for (const [paso, p] of c.pasos.entries()) {
+    if (p.dias) { await pasaElTiempo(db.pool, wa, p.dias * 24); chat.push(`⏳ (${p.dias} días después)`); ultimo = ''; continue; }
     chat.push(typeof p === 'string' ? `👤 ${p}` : '👤 📍 (ubicación)');
     await procesarEntrada(ctx, { canal: 'sim', id_externo: 'real-' + ++n, wa_id: wa, ...(typeof p === 'string' ? { tipo: 'text', texto: p } : { tipo: 'location', ...p }) });
     const { rows } = await db.pool.query('delete from sim_outbox where wa_id = $1 returning payload, created_at', [wa]);
@@ -76,7 +80,7 @@ for (const c of elegidos) {
       chat.push('🤖 ' + String(m.payload.texto ?? '').replace(/\n/g, '\n   ') + (m.payload.botones?.length ? `\n   [${m.payload.botones.map((b) => b.titulo).join('] [')}]` : ''));
     }
   }
-  const o = { items: [], ultimo, ...(await uno('select o.* from orders o join customers c on c.id = o.customer_id where c.wa_id = $1 order by o.created_at desc limit 1', [wa])),
+  const o = { items: [], ultimo, ...(await uno('select o.*, count(*) over ()::int cuantos from orders o join customers c on c.id = o.customer_id where c.wa_id = $1 order by o.created_at desc limit 1', [wa])),
     ...(await uno('select mode from conversations where wa_id = $1', [wa])) };
   if (o.id) o.items = (await db.pool.query('select * from order_items where order_id = $1 order by created_at', [o.id])).rows;
   const ia = (await db.pool.query(`select a.model, a.validation_errors v from ai_decisions a join conversations c on c.id = a.conversation_id where c.wa_id = $1 order by a.id`, [wa])).rows;
