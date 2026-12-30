@@ -1051,7 +1051,7 @@ t('36. "una compra… en la sirena, una barra de salami": lo dijo todo → no se
   assert.ok(botones(ms).some((b) => b.startsWith('ped:conf:')));
 });
 
-const itemsDe = async (wa) => (await db.pool.query(`select i.description d, i.qty::int n, i.unit_price_minor::int p from order_items i where i.order_id = $1 order by i.created_at, i.description`,
+const itemsDe = async (wa) => (await db.pool.query(`select i.description d, i.qty::float n, i.unit_price_minor::int p from order_items i where i.order_id = $1 order by i.created_at, i.description`,
   [(await pedidoDe(wa)).id])).rows.map((x) => `${x.n} ${x.d}${x.p != null ? ' ' + x.p / 100 : ''}`);
 const alarmasDe = async (wa) => (await uno(`select count(*)::int c from incidents where summary like $1`, ['%' + wa + '%'])).c;
 const libre = (free_text, evidence, mas = {}) => ({ op: 'add', qty: 1, free_text, evidence, ...mas });
@@ -1262,6 +1262,25 @@ t('45. una lista entera anotada como UN producto → se le devuelve una vez para
   guion('cliente', pizza(), pizza());
   await texto(C2, 'una pizza de jamón, queso y maíz de Yulissa');
   assert.deepEqual(await itemsDe(C2), ['1 pizza de jamón, queso y maíz']);
+});
+
+t('45b. la cantidad sale una sola vez en el resumen, y lo que vende el negocio no se confunde con su nombre', async () => {
+  const C = '18297770064', f = { category: 'mandados', pickup_text: 'La Sirena', dropoff_reference: 'la casa amarilla', payment_method: 'cash' };
+  guion('cliente', cli({ intent: 'build_order', reply: 'Anotado todo. Mándame tu ubicación 📍', order_fields: f, cart_ops: [libre('2 libras de arroz', '2 libras de arroz', { qty: 2 }), libre('3 jugos', '3 jugos', { qty: 3 }),
+    libre('media libra de queso', 'media libra de queso', { qty: 0.5 }), libre('un cartón de huevos', 'un cartón de huevos')] }));
+  await texto(C, 'De La Sirena: 2 libras de arroz, 3 jugos, media libra de queso y un cartón de huevos. Es la casa amarilla, pago en efectivo');
+  assert.deepEqual(await itemsDe(C), ['2 libras de arroz', '3 jugos', '0.5 libra de queso', '1 cartón de huevos']);
+  await llega(C, { tipo: 'location', ...CENTRO });
+  assert.match(textos(await bandeja(C)), /• 2 × libras de arroz\n• 3 × jugos\n• 0\.5 × libra de queso\n• 1 × cartón de huevos/);
+  // "Pica pollo" del Pica Pollo Yulissa: es lo que quiere, no el nombre del negocio (sin devolvérselo a la IA)
+  const C2 = '18297770065';
+  guion('cliente', cli({ intent: 'build_order', reply: 'Anotado tu pica pollo de Yulissa. Solo me falta tu ubicación 📍', cart_ops: [libre('pica pollo', 'un pica pollo')],
+    order_fields: { category: 'mandados', pickup_text: 'Pica Pollo Yulissa', dropoff_reference: 'al lao de la iglesia', payment_method: 'cash', money_mentions: [{ kind: 'tender', evidence: 'pago con mil' }] } }));
+  await texto(C2, 'mandame un pica pollo de yulissa que toy al lao de la iglesia y pago con mil');
+  assert.deepEqual(await itemsDe(C2), ['1 pica pollo']);
+  const o = await pedidoDe(C2);
+  assert.deepEqual([o.pickup_text, Number(o.payment_plan.tender_minor)], ['Pica Pollo Yulissa', 100000]);
+  await bandeja(C2);
 });
 
 t('46. la referencia y el pago que ya dijo no se le piden otra vez, aunque la IA no los anote ni a la segunda', async () => {

@@ -542,7 +542,8 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
       if (op._repetida && !(op._tema && op.op === 'add' && sinNada)) continue;
       const existente = itemDe(op, d.items);
       if (op.op === 'remove' && existente) { await ctx.db.borrar('order_items', { id: existente.id }); d.items = d.items.filter((i) => i !== existente); continue; }
-      const cant = Math.max(1, Number(op.qty ?? 1));
+      // Media libra sí; medio producto del catálogo no
+      const cant = Number(op.qty) > 0 && !(op.catalog_item_id ?? existente?.catalog_item_id) ? Number(op.qty) : Math.max(1, Number(op.qty ?? 1));
       if (existente) { await ctx.db.update('order_items', { id: existente.id }, { qty: op.op === 'set_qty' ? cant : Number(existente.qty) + cant }); continue; }
       if (op.op !== 'add' && op.op !== 'set_qty') continue;
       if (op.free_text && !op.catalog_item_id && !op._menu && !['farmacia', 'supermercado', 'mandados', 'paqueteria'].includes(d.category_id)) continue;

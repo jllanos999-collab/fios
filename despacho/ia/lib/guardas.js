@@ -6,7 +6,7 @@
 //   escalate → humano + alarma. Con clientes, solo por algo del CLIENTE (queja, receta, lo pidió…):
 //              un error de la propia IA (un código mal puesto, una cita que no está) se corrige, nunca lo paga el cliente
 import { validar } from './esquema.js';
-import { normalizar, parsearMonto, montoYMedio, preciosYMedio, mismoMonto, HAY_MEDIDA, equivalente, formatear } from './numeros.js';
+import { normalizar, palabrasANumero, parsearMonto, montoYMedio, preciosYMedio, mismoMonto, HAY_MEDIDA, equivalente, formatear } from './numeros.js';
 import { limpio, claves, dichoAsi, mismoLugar, mismoNegocio, parecida } from './parecido.js';
 
 // La cita debe estar en lo que la persona REALMENTE dijo (normalizado). Si no, la IA la inventó.
@@ -97,7 +97,27 @@ const SERVICIO = 'compras? pedidos? mandados? orden delivery domicilio servicios
 const PIDE_ALGO = new RegExp('(?<!\\p{L})(quiero|dame|m[aá]nda(me|nos)|tr[aá]e(me|nos)|c[oó]mpra(me|nos)|b[uú]sca(me|nos)|necesito)\\s+(un|una|uno|unos|unas|dos|tres|cuatro|cinco|medi[ao]|\\d+)' +
   `\\s+(?!(?:${SERVICIO})(?!\\p{L}))\\p{L}{3,}`, 'iu');
 const SIN_PRODUCTO = new RegExp(`^(?:${SERVICIO}|un[ao]?s?|el|l[ao]s?|mis?|del?|en|para|por|con|hacer|quiero|necesito|favor|vari[ao]s|algun[ao]s?)$`);
-const noEsProducto = (t, negocio) => { const suyo = limpio(negocio).split(' '); return !!limpio(t) && limpio(t).split(' ').every((w) => SIN_PRODUCTO.test(w) || suyo.includes(w)); };
+const GESTION = /^(compras?|pedidos?|mandados?|encargos?|diligencias?|cosas?|cositas?|algo|productos?|articulos?)$/;
+// "Una compra", "compra en La Sirena". Pero "pica pollo" del Pica Pollo Yulissa sí es lo que quiere, aunque sea parte del nombre del negocio
+const noEsProducto = (t, negocio) => {
+  const dice = limpio(t).split(' ').filter(Boolean), resto = dice.filter((w) => !SIN_PRODUCTO.test(w));
+  if (!dice.length || !resto.length) return dice.length > 0;
+  const suyo = limpio(negocio).split(' ').filter((w) => w && !SIN_PRODUCTO.test(w));
+  return dice.some((w) => GESTION.test(w)) && resto.every((w) => suyo.includes(w)) && (dice.includes('en') || suyo.every((w) => resto.includes(w)));
+};
+// "2 libras de arroz" con qty 2 se leería "2 × 2 libras de arroz" (¿cuatro?): la cantidad va una sola vez, en qty.
+// "Dos libras y media" son 2.5 aunque la IA ponga 2. "7 up", "tres leches" o "1/4 de pollo" son parte del nombre
+const NUMERO_EN_EL_NOMBRE = /^(7 ?up|tres leches|(4|cuatro) quesos)(?![a-z])/;
+export function cantidadUnaVez(op) {
+  if (!['add', 'set_qty'].includes(op?.op) || op.catalog_item_id || typeof op.free_text !== 'string' || NUMERO_EN_EL_NOMBRE.test(normalizar(op.free_text))) return;
+  const m = op.free_text.trim().match(/^(\d+(?:[.,]\d+)?|\p{L}+)\s+(\p{L}.+)$/su);
+  const n = !m ? null : /^\d/.test(m[1]) ? Number(m[1].replace(',', '.')) : /^medi[ao]$/i.test(m[1]) ? 0.5 : palabrasANumero(m[1]);
+  if (!n) return;
+  const qty = Number(op.qty ?? 1), media = m[2].match(/^(\p{L}+\s+)?y\s+medi[ao]\s+(.+)$/isu);
+  if (media) {
+    if (HAY_MEDIDA.test(normalizar(op.free_text)) && [1, n, n + 0.5, n + 1].includes(qty)) Object.assign(op, { qty: n + 0.5, free_text: (media[1] ?? '') + media[2] });
+  } else if (n === qty || /^una?$/i.test(m[1])) op.free_text = m[2];
+}
 export function soloProductos(salida, { negocio, paquete } = {}) {   // en un paquete sí puede ser "una compra"
   const f = salida?.order_fields ?? {}, ops = salida?.cart_ops;
   if (!Array.isArray(ops) || paquete || f.category === 'paqueteria' || f.shipping_mode === 'intercity') return false;
@@ -200,6 +220,7 @@ export function verificarTurnoCliente(salida, schema, ctx) {
   const b = ctx.borrador ?? {};
   if (soloProductos(salida, { negocio: b.negocio, paquete: ctx.categoria === 'paqueteria' })) r.motivos.push('no_es_un_producto');
   const ops = salida.cart_ops ?? [];
+  ops.forEach(cantidadUnaVez);
   // Cómo paga se anota aunque la IA lo haya olvidado
   if (['build_order', 'modify_order', 'ready_for_summary'].includes(salida.intent) && [undefined, 'unknown'].includes(salida.order_fields?.payment_method) && pagoDicho(ctx.texto)) {
     (salida.order_fields ??= {}).payment_method = pagoDicho(ctx.texto);

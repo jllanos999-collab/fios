@@ -35,7 +35,7 @@ const CASOS = [
   { nombre: 'Una lista larga del súper', yaDijo: 0, pasos: ['Buenas, necesito una compra de La Sirena: 2 libras de arroz, 1 aceite, 1 barra de salami, un cartón de huevos, 1 libra de azúcar, café, ' +
       '2 leches, pan, detergente, jabón de cuaba, queso y 3 jugos. Es la casa amarilla frente al parque, pago en efectivo', PIN],
     espera: (o) => [[o.mode === 'bot', 'se rindió y lo pasó a una persona'], [/sirena/i.test(o.pickup_text), `se compra en: ${o.pickup_text}`],
-      [o.items.length === 12, `${o.items.length} de 12 productos: ` + o.items.map((i) => `${Number(i.qty)} ${i.description}`).join(', ')], [o.status === 'awaiting_customer_confirmation', `no llegó al resumen (${o.status})`]] },
+      [o.items.length === 12 && o.items.some((i) => Number(i.qty) === 3 && /^jugo/i.test(i.description)), `${o.items.length} de 12 productos: ` + o.items.map((i) => `${Number(i.qty)} ${i.description}`).join(', ')], [o.status === 'awaiting_customer_confirmation', `no llegó al resumen (${o.status})`]] },
 ];
 // El primer chat otra vez, como si Google rechazara el formato: así contestan los modelos de reserva
 CASOS.push({ ...CASOS[0], nombre: 'El primer chat, contestando sin la guía de formato (modelos de reserva)', sinGuia: true });
@@ -80,7 +80,9 @@ for (const c of elegidos) {
     ...(await uno('select mode from conversations where wa_id = $1', [wa])) };
   if (o.id) o.items = (await db.pool.query('select * from order_items where order_id = $1 order by created_at', [o.id])).rows;
   const ia = (await db.pool.query(`select a.model, a.validation_errors v from ai_decisions a join conversations c on c.id = a.conversation_id where c.wa_id = $1 order by a.id`, [wa])).rows;
-  const fallas = [...c.espera(o).filter(([bien]) => !bien).map(([, x]) => x), ...(repite.length ? ['volvió a pedir lo que ya le dijo: ' + repite.join(', ')] : [])];
+  const doble = o.items.filter((i) => Number(i.description.match(/^\s*(\d+)\s/)?.[1]) === Number(i.qty) && Number(i.qty) > 1);   // "2 × 2 libras de arroz"
+  if (doble.length) repite.push('la cantidad dos veces: ' + doble.map((i) => `${Number(i.qty)} × ${i.description}`).join(', '));
+  const fallas = [...c.espera(o).filter(([bien]) => !bien).map(([, x]) => x), ...(repite.length ? ['repite: ' + repite.join(', ')] : [])];
   if (!fallas.length) ok++;
   const parte = `${fallas.length ? '❌' : '✅'} ${c.i + 1}. ${c.nombre}\n${chat.join('\n')}\n   · IA: ${ia.map((x) => `${x.model}${x.v?.length ? ' (' + x.v.map((y) => y.slice(0, 160)).join('; ') + ')' : ''}`).join(' → ')}` +
     (fallas.length ? `\n   FALLAS: ${fallas.join(' · ')}` : '');

@@ -318,11 +318,31 @@ test('"una compra", "un mandado" o "unas cositas del súper" no son productos; l
   assert.equal(quedan('compra de La Sirena', {}, { negocio: 'La Sirena' }), 0);
   for (const t of ['té', '7 up', 'M&M', 'una orden de mofongo', 'comida de perro', 'algo de comer', 'compra del mes', 'pan']) assert.equal(quedan(t), 1, t);
   assert.equal(quedan('una compra', { category: 'paqueteria' }), 1, 'un paquete sí puede ser una compra que ya está hecha');
+  // Lo que venden suele estar en el nombre del negocio: sigue siendo un producto
+  for (const [t, pickup_text] of [['pica pollo', 'Pica Pollo Yulissa'], ['una orden de pica pollo', 'Pica Pollo Yulissa'], ['pedido de pollo', 'Pollo Loco'], ['un servicio de empanadas', 'Empanadas Doña Ana']]) assert.equal(quedan(t, { pickup_text }), 1, t);
+  assert.equal(quedan('pollos', {}, { negocio: 'Pollos Don Beto' }), 1);
+  assert.equal(quedan('compra en la sirena', { pickup_text: 'La Sirena de Higüey' }), 0);
   assert.equal(quedan('', {}), 1, 'vacío: lo revisa la regla de siempre');
   // Por el catálogo o con la guarda completa
   const o = { ...base, action: 'reply', intent: 'build_order', reply: '¿Qué te compro?', order_fields: { category: 'mandados' }, cart_ops: [{ op: 'add', free_text: 'una compra', evidence: 'una compra' }] };
   const r = verificarTurnoCliente(o, CLI, ctxCliente('una compra'));
   assert.deepEqual([r.decision, o.cart_ops, r.motivos.includes('no_es_un_producto')], ['apply', [], true]);
+});
+
+test('la cantidad va una sola vez: "2 libras de arroz" con qty 2 no sale como "2 × 2 libras de arroz"', async () => {
+  const { cantidadUnaVez } = await import('../lib/guardas.js');
+  const queda = (free_text, qty, mas) => { const op = { op: 'add', free_text, evidence: 'x', ...(qty === undefined ? {} : { qty }), ...mas }; cantidadUnaVez(op); return [op.qty, op.free_text]; };
+  for (const [t, qty, ...x] of [
+    ['2 libras de arroz', 2, 2, 'libras de arroz'], ['3 jugos', 3, 3, 'jugos'], ['dos panes', 2, 2, 'panes'], ['un cartón de huevos', 1, 1, 'cartón de huevos'], ['una barra de salami', undefined, undefined, 'barra de salami'],
+    ['una barra de salami', 2, 2, 'barra de salami'], ['dos libras y media de pollo', 2.5, 2.5, 'libras de pollo'], ['dos libras y media de pollo', 2, 2.5, 'libras de pollo'], ['2 y media libras de pollo', 1, 2.5, 'libras de pollo'],
+    ['media libra de queso', 0.5, 0.5, 'libra de queso'],
+    // así ya se entiende, o el número es parte del nombre
+    ['2 libras de arroz', 1, 1, '2 libras de arroz'], ['media libra de queso', 1, 1, 'media libra de queso'], ['dos y medio de salami', 1, 1, 'dos y medio de salami'], ['1/4 de pollo', 1, 1, '1/4 de pollo'], ['7 up', 7, 7, '7 up'],
+    ['tres leches', 3, 3, 'tres leches'], ['arroz', 2, 2, 'arroz'], ['pan', 1, 1, 'pan']]) assert.deepEqual(queda(t, qty), x, `${t} (${qty})`);
+  assert.deepEqual(queda('2 refrescos', 2, { catalog_item_id: 'i1' }), [2, '2 refrescos'], 'en los del catálogo el nombre lo pone el catálogo');
+  const o = { ...base, action: 'reply', intent: 'build_order', reply: 'Anotado', order_fields: { category: 'mandados' }, cart_ops: [{ op: 'add', free_text: '2 libras de arroz', qty: 2, evidence: '2 libras de arroz' }] };
+  assert.equal(verificarTurnoCliente(o, CLI, ctxCliente('2 libras de arroz')).decision, 'apply');
+  assert.deepEqual([o.cart_ops[0].qty, o.cart_ops[0].free_text], [2, 'libras de arroz']);
 });
 
 test('cómo paga y la referencia se entienden aunque estén mal escritos, y sin confundirlos con otra cosa', async () => {
