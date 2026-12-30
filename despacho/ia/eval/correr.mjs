@@ -6,7 +6,7 @@ import { readFileSync, appendFileSync } from 'node:fs';
 import { acomodar, paraModelo, validar } from '../lib/esquema.js';
 import { buscarEnWeb, generarJSON, resolverModelos, MODELOS_GRATIS } from '../lib/gemini.js';
 import { SYS_LUGARES, horaLocal } from '../../servidor/src/lugares.js';
-import { escalaSinRazon, verificarTurnoCliente, yaLoDijo, verificarTurnoRepartidor } from '../lib/guardas.js';
+import { descuidos, escalaSinRazon, verificarTurnoCliente, verificarTurnoRepartidor } from '../lib/guardas.js';
 
 const aqui = (p) => new URL('../' + p, import.meta.url);
 const prompt = (f) => readFileSync(aqui('prompts/' + f), 'utf8').replace(/^---[\s\S]*?---\s*/, '');
@@ -61,12 +61,14 @@ for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
   let v = verificarC(res.salida);
   // Igual que el servidor: lo que no pasa la revisión se le devuelve con el motivo (dos veces como mucho)
   for (let i = 2; i <= 3; i++) {
-    const esC = c.agente === 'cliente', aviso = esC && yaLoDijo(res.salida, c.mensaje) ? 'El cliente YA dijo lo que quiere: anótalo en cart_ops (con evidence) y order_fields, y pide solo lo que falta'
+    const esC = c.agente === 'cliente', b = ctxModelo.borrador, olvidos = esC && i === 2 ? descuidos(res.salida, c.mensaje, { vacio: !b?.items?.length, sinProducto: v.motivos.includes('no_es_un_producto'),
+      tiene: { referencia: b?.referencia, pago: b?.pago?.method, pin: b?.tiene_pin } }) : [];
+    const aviso = olvidos.length ? olvidos.map((x) => x[1]).join('\nAdemás: ')
       : esC && i === 2 && escalaSinRazon(res.salida, c.mensaje) ? 'Eso no es motivo para pasar el chat a una persona: resuélvelo tú. Anota lo que sí entendiste y pregúntale al cliente solo lo que falta'
       : v.decision === 'retry' ? 'Tu salida anterior (tu_salida_anterior) fue rechazada: ' + v.errores.map((x) => x.replace(/^ai_guard:/, '')).join('; ') + '. Corrige eso y conserva lo demás.' : null;
     if (!aviso) break;
     const otra = await generarJSON({ key: KEY, sys: ag.sys, schema: paraModelo(ag.schema), modelos,
-      user: JSON.stringify({ ...ctxModelo, nota_sistema: aviso, ...(v.decision === 'retry' ? { tu_salida_anterior: original } : {}) }) });
+      user: JSON.stringify({ ...ctxModelo, nota_sistema: aviso, ...(v.decision === 'retry' || olvidos.length ? { tu_salida_anterior: original } : {}) }) });
     if (otra.error) break;
     console.log(`  ${c.id}: intento ${i} porque ${aviso.slice(0, 220)}`);
     res = { ...otra, salida: acomodar(ag.schema, otra.salida), intentos: [...res.intentos, ...otra.intentos] }; original = structuredClone(res.salida); v = verificarC(res.salida); v.motivos.unshift(`(intento ${i})`);
@@ -78,6 +80,7 @@ for (const c of D.casos.filter((c) => !filtro || c.id === filtro)) {
   if (e.show_photos && String(res.salida.show_photos ?? '') !== String(e.show_photos)) fallas.push(`show_photos=${res.salida.show_photos ?? '(vacío)'} (esperaba ${e.show_photos})`);
   if (e.show_menu && res.salida.show_menu !== e.show_menu) fallas.push(`show_menu=${res.salida.show_menu ?? '(vacío)'} (esperaba ${e.show_menu})`);
   if (e.cart_min && (res.salida.cart_ops ?? []).length < e.cart_min) fallas.push(`cart_ops ${(res.salida.cart_ops ?? []).length} < ${e.cart_min}`);
+  if (e.cart_max !== undefined && (res.salida.cart_ops ?? []).length > e.cart_max) fallas.push(`cart_ops ${(res.salida.cart_ops ?? []).length} > ${e.cart_max}`);
   if (e.item && !new RegExp(e.item, 'i').test(JSON.stringify(res.salida.cart_ops ?? []).replace(/"evidence":"[^"]*"/g, ''))) fallas.push('cart_ops=' + JSON.stringify(res.salida.cart_ops ?? []));
   if (e.qty && Number(res.salida.cart_ops?.[0]?.qty ?? 1) !== e.qty) fallas.push(`qty=${res.salida.cart_ops?.[0]?.qty} (esperaba ${e.qty})`);
   for (const m of e.montos ?? []) if (!v.montos.some((x) => x.minor === m)) fallas.push(`sin monto ${m / 100}: ${JSON.stringify(res.salida.order_fields?.money_mentions ?? [])}`);

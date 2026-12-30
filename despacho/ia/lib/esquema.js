@@ -50,7 +50,11 @@ export function paraModelo(schema) {
   if (Array.isArray(schema)) return schema.map(paraModelo);
   if (schema && typeof schema === 'object') {
     const o = {};
-    for (const [k, v] of Object.entries(schema)) if (!['$id', 'title'].includes(k) && !(k === 'maxItems' && v > TOPE_LISTA)) o[k] = paraModelo(v);
+    for (const [k, v] of Object.entries(schema)) {
+      if (['$id', 'title'].includes(k) || (k === 'maxItems' && v > TOPE_LISTA)) continue;
+      // Dentro de "properties" las claves son campos nuestros (el menú en foto tiene uno que se llama "title")
+      o[k] = k === 'properties' ? Object.fromEntries(Object.entries(v).map(([campo, x]) => [campo, paraModelo(x)])) : paraModelo(v);
+    }
     // Obligado a decidir qué anota ([] si nada): siendo opcional, a veces contestaba bien y olvidaba el producto
     if (o.properties?.cart_ops && o.required && !o.required.includes('cart_ops')) o.required = [...o.required, 'cart_ops'];
     return o;

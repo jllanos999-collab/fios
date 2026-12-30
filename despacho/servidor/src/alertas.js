@@ -148,6 +148,14 @@ export function botonesAlarma(i) {
   return [{ id: `al:ok:${i.id}`, titulo: '✅ Ya se atendió' }, { id: `al:yo:${i.id}`, titulo: '💬 Respondo yo' }];
 }
 
+// Por qué WhatsApp no la dejó salir, en palabras del dueño (con el código de Meta, por si hay que buscarlo)
+const NO_SALIO = [[/131047|re-engagement/i, 'hace más de 24 horas que no le escribe al bot'], [/#132\d{3}|template/i, 'la plantilla de las alarmas no está activa en Meta'],
+  [/131026|131030/, 'ese número no puede recibir mensajes del bot'], [/#190\b|access token/i, 'la clave de WhatsApp venció']];
+export function porQueNoSalio(error) {
+  const m = String(error), claro = NO_SALIO.find(([re]) => re.test(m))?.[1], codigo = m.match(/#(\d+)/)?.[1];
+  return claro ? claro + (codigo ? ` (código ${codigo})` : '') : m.slice(0, 160);
+}
+
 // Gancho de alarma (ctx.alAlertar): solo las críticas, a todos los encargados
 export function crearAlertador(db, canal) {
   return async (i) => {
@@ -157,7 +165,7 @@ export function crearAlertador(db, canal) {
     const partes = await partesAlarma(db, i).catch(() => undefined);
     const convs = await db.select('conversations', { where: { wa_id: ['in', quienes.map((a) => a.wa_id)], line: 'principal' }, columns: 'wa_id,last_inbound_at,state' }).catch(() => null);
     for (const a of quienes) {
-      await enviarAlarma(db, canal, a.wa_id, i, { partes, conv: convs ? convs.find((c) => c.wa_id === a.wa_id) ?? null : undefined }).catch((e) => { console.error('alarma', i.id, e.message); fallos.push(`${a.nombre}: ${String(e.message).slice(0, 160)}`); });
+      await enviarAlarma(db, canal, a.wa_id, i, { partes, conv: convs ? convs.find((c) => c.wa_id === a.wa_id) ?? null : undefined }).catch((e) => { console.error('alarma', i.id, e.message); fallos.push(`${a.nombre}: ${porQueNoSalio(e.message)}`); });
     }
     // Una alarma que no salió no puede quedar en silencio: el panel lo dice en la tarjeta del aviso
     if (fallos.length) await db.update('incidents', { id: i.id }, { context: { ...(i.context ?? {}), alarma_no_enviada: fallos } }).catch(() => {});

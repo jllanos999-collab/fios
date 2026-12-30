@@ -7,7 +7,7 @@
 import { ahoraIso, crearIncidente, enviar, escalar, guardarEstado } from './base.js';
 import { cargarPedido, transicionar } from './pedido.js';
 import { iniciarDespacho } from './despacho.js';
-import { aplicarCliente, asegurarCliente } from './cliente.js';
+import { aplicarCliente, asegurarCliente, elOtro } from './cliente.js';
 import { ejecutar, resolverPendienteRepartidor, riderDe } from './repartidor.js';
 
 export async function procesarBoton(ctx, conv, id) {
@@ -35,14 +35,16 @@ async function botonPedido(ctx, conv, accion, orderId) {
   const cliente = await asegurarCliente(ctx, conv);
   if (!o || o.customer_id !== cliente.id) return enviar(ctx, conv, { texto: 'Ese pedido no es tuyo.' });
   switch (accion) {
-    case 'conf':
+    case 'conf': {
       if (o.status !== 'awaiting_customer_confirmation') return enviar(ctx, conv, { texto: `El pedido ${o.code} ya no está esperando confirmación.` }, o.id);
       if (o.shipping_mode === 'intercity' && o.owner_approval?.status !== 'approved') return enviar(ctx, conv, { texto: 'Tu envío todavía está con el encargado; te aviso apenas lo apruebe 🙏' }, o.id);
       await ctx.db.rpc('fn_transition_order', { p_order: o.id, p_to: 'confirmed', p_actor: 'customer', p_actor_id: conv.wa_id, p_reason: 'botón' });
-      await guardarEstado(ctx, conv, { draft_order_id: null, vistos: null });
+      const aparte = conv.state?.aparte;   // había pedido algo de otro negocio: sigue ese
+      await guardarEstado(ctx, conv, { draft_order_id: null, vistos: null, aparte: null });
       await ctx.db.update('conversations', { id: conv.id }, { active_order_id: o.id });
-      await enviar(ctx, conv, { texto: `✅ ¡Confirmado! Tu pedido es el *${o.code}*. Ya estamos buscando repartidor.` }, o.id);
+      await enviar(ctx, conv, { texto: `✅ ¡Confirmado! Tu pedido es el *${o.code}*. Ya estamos buscando repartidor.` + (aparte ? `\n\n¿Te armo ahora ${elOtro(aparte)}?` : '') }, o.id);
       return iniciarDespacho(ctx, o.id);
+    }
     case 'camb':
       if (o.status === 'awaiting_customer_confirmation') {
         await ctx.db.rpc('fn_transition_order', { p_order: o.id, p_to: 'draft', p_actor: 'customer', p_actor_id: conv.wa_id, p_reason: 'quiere cambiar' });
@@ -54,7 +56,7 @@ async function botonPedido(ctx, conv, accion, orderId) {
           aviso: 'Tu pedido ya está en camino; te comunico con una persona para ver la cancelación 🙏' });
       }
       await transicionar(ctx, o.id, 'cancelled', 'customer', conv.wa_id, 'cliente canceló');
-      await guardarEstado(ctx, conv, { draft_order_id: null });
+      await guardarEstado(ctx, conv, { draft_order_id: null, aparte: null });
       return;
     case 'ticket_ok': case 'ticket_no': {
       const abiertos = await ctx.db.select('pending_actions', { where: { conversation_id: conv.id, kind: 'ticket_approval', status: 'open' } });

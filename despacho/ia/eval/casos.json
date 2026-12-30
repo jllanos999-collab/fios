@@ -927,6 +927,103 @@
       }
     },
     {
+      "id": "sr3",
+      "agente": "cliente",
+      "sin_comercio": true,
+      "mensaje": "Una compra",
+      "contexto": {
+        "borrador": null,
+        "resultados_herramientas": []
+      },
+      "espera": {
+        "action": [
+          "reply",
+          "tools"
+        ],
+        "cart_max": 0,
+        "reply_incluye": "\\?|^$",
+        "sin_motivos": [
+          "ia_pide_humano"
+        ]
+      }
+    },
+    {
+      "id": "sr4",
+      "agente": "cliente",
+      "sin_comercio": true,
+      "mensaje": "Necesito una compra de La Sirena: 2 libras de arroz, 1 aceite, 1 barra de salami, un cartón de huevos, café, 2 leches, pan y 3 jugos. Es la casa amarilla frente al parque, pago en efectivo",
+      "contexto": {
+        "borrador": null,
+        "resultados_herramientas": []
+      },
+      "espera": {
+        "decision": [
+          "apply",
+          "confirm"
+        ],
+        "cart_min": 8,
+        "campo": {
+          "pickup_text": "sirena",
+          "payment_method": "cash",
+          "dropoff_reference": "casa amarilla"
+        },
+        "sin_motivos": [
+          "ia_pide_humano"
+        ]
+      }
+    },
+    {
+      "id": "sr5",
+      "agente": "cliente",
+      "sin_comercio": true,
+      "mensaje": "mandame un pica pollo de yulissa que toy al lao de la iglesia y pago con mil",
+      "contexto": {
+        "borrador": null,
+        "resultados_herramientas": [
+          {
+            "tool": "search_catalog",
+            "args": {
+              "tool": "search_catalog",
+              "query": "pica pollo"
+            },
+            "result": {
+              "items": [],
+              "nota": "no está registrado"
+            }
+          },
+          {
+            "tool": "lookup_business",
+            "args": {
+              "tool": "lookup_business",
+              "query": "Yulissa"
+            },
+            "result": {
+              "encontrado": true,
+              "nombre": "Pica Pollo Yulissa",
+              "abierto_ahora": true
+            }
+          }
+        ]
+      },
+      "espera": {
+        "decision": [
+          "apply",
+          "confirm"
+        ],
+        "cart_min": 1,
+        "item": "pica ?pollo",
+        "campo": {
+          "dropoff_reference": "iglesia"
+        },
+        "montos": [
+          100000
+        ],
+        "sin_motivos": [
+          "ia_pide_humano"
+        ]
+      }
+    },
+    {
       "id": "p1",
       "agente": "cliente",
       "mensaje": "Hola, estoy en La Romana, quiero comprar dos fundas de hielo en el colmado",

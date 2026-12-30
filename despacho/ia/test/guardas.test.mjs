@@ -309,3 +309,73 @@ test('"mejor que sean 3": con un solo producto en el pedido es ese; con varios, 
   assert.match(r.errores.join(), /add_sin_item/);
   assert.equal(v(['pan', 'leche'], { free_text: 'pan' }).decision, 'apply');
 });
+
+test('"una compra", "un mandado" o "unas cositas del súper" no son productos; lo demás sí', async () => {
+  const { soloProductos } = await import('../lib/guardas.js');
+  const quedan = (free_text, order_fields = {}, ctx = {}) => { const s = { order_fields, cart_ops: [{ op: 'add', free_text, evidence: 'x' }] }; soloProductos(s, ctx); return s.cart_ops.length; };
+  for (const t of ['Una compra', 'una compra de supermercado', 'un mandado', 'mi pedido', 'unas cositas del súper', 'delivery', 'algo']) assert.equal(quedan(t), 0, t);
+  assert.equal(quedan('compra en La Sirena', { pickup_text: 'La Sirena' }), 0);
+  assert.equal(quedan('compra de La Sirena', {}, { negocio: 'La Sirena' }), 0);
+  for (const t of ['té', '7 up', 'M&M', 'una orden de mofongo', 'comida de perro', 'algo de comer', 'compra del mes', 'pan']) assert.equal(quedan(t), 1, t);
+  assert.equal(quedan('una compra', { category: 'paqueteria' }), 1, 'un paquete sí puede ser una compra que ya está hecha');
+  assert.equal(quedan('', {}), 1, 'vacío: lo revisa la regla de siempre');
+  // Por el catálogo o con la guarda completa
+  const o = { ...base, action: 'reply', intent: 'build_order', reply: '¿Qué te compro?', order_fields: { category: 'mandados' }, cart_ops: [{ op: 'add', free_text: 'una compra', evidence: 'una compra' }] };
+  const r = verificarTurnoCliente(o, CLI, ctxCliente('una compra'));
+  assert.deepEqual([r.decision, o.cart_ops, r.motivos.includes('no_es_un_producto')], ['apply', [], true]);
+});
+
+test('cómo paga y la referencia se entienden aunque estén mal escritos, y sin confundirlos con otra cosa', async () => {
+  const { pagoDicho, referenciaDicha } = await import('../lib/guardas.js');
+  for (const [t, x] of [['pago en efetivo', 'cash'], ['no, en efectivo', 'cash'], ['efestivo mi rey', 'cash'], ['por trasferencia', 'transfer'], ['te transfiero', 'transfer'],
+    ['no tengo efectivo', null], ['sin efectivo', null], ['¿efectivo o transferencia?', null], ['mi casa es la azul', null], ['pago con tarjeta', null], ['', null]]) assert.equal(pagoDicho(t), x, t);
+  for (const [t, x] of [
+    ['En la sirena, quiero una barra de salami te mando la ubicación ahora, es al lado de la casa verde, pago en efectivo', 'al lado de la casa verde'],
+    ['Mándame un chicharrón de Don Beto, estoy al lado de la iglesia, pago con mil', 'al lado de la iglesia'], ['toy atra del play pago en efetivo', 'atra del play'],
+    ['Es la casa amarilla frente al parque, pago en efectivo', 'la casa amarilla frente al parque'], ['vivo en la calle Duarte 5 te mando la ubicación', 'la calle Duarte 5'],
+    ['una pizza del Little Caesars que está al lado del parque', null], ['el colmado es al lado del parque', null], ['estoy en La Romana', null], ['estoy cerca de ahí', null],
+    ['estoy en la casa de mi mamá', null], ['es una pizza grande', null], [null, null]]) assert.equal(referenciaDicha(t), x, t);
+  assert.equal(referenciaDicha('casa verde frente al colmado, en efectivo'), null);
+  assert.equal(referenciaDicha('casa verde frente al colmado, en efectivo', true), 'casa verde frente al colmado', 'se le acaba de pedir: no hace falta el "es"');
+  // La guarda anota el pago; lo que diga la IA manda
+  const v = (order_fields, intent = 'build_order') => { const o = { ...base, action: 'reply', intent, reply: 'Listo', ...(order_fields ? { order_fields } : {}) }; const r = verificarTurnoCliente(o, CLI, ctxCliente('pago en efectivo')); return [o.order_fields?.payment_method, r.motivos.includes('forma_de_pago_anotada_por_sistema')]; };
+  assert.deepEqual([v(undefined), v({ payment_method: 'unknown' }), v({ payment_method: 'transfer' }), v(undefined, 'other')], [['cash', true], ['cash', true], ['transfer', false], [undefined, false]]);
+});
+
+test('descuidos: todo lo que la IA dejó sin anotar o volvió a pedir se le devuelve junto; una respuesta buena, no', async () => {
+  const { descuidos } = await import('../lib/guardas.js');
+  const s = (reply, mas = {}) => ({ action: 'reply', intent: 'build_order', reply, cart_ops: [{ op: 'add', free_text: 'salami', evidence: 'salami' }], ...mas });
+  const motivos = (...x) => descuidos(...x).map((y) => y[0]);
+  const T = 'un salami, es al lado de la iglesia, pago en efectivo', TODO = { order_fields: { dropoff_reference: 'al lado de la iglesia', payment_method: 'cash' } };
+  assert.deepEqual(motivos(s('Anotado. Mándame tu ubicación 📍', TODO), T), []);
+  assert.deepEqual(motivos(s('Anotado. Mándame tu ubicación 📍', TODO), T, { tiene: { pin: true } }), ['ya_se_sabe']);
+  assert.match(descuidos(s('Me falta una referencia (ej. casa verde) y ¿pagas en efectivo o transferencia?', TODO), T)[0][1], /la referencia es "al lado de la iglesia"; paga en efectivo/);
+  assert.match(descuidos(s('Anotado', { order_fields: { payment_method: 'cash' } }), T)[0][1], /dijo "al lado de la iglesia"/);
+  assert.deepEqual(motivos(s('¿Cómo pagas?'), 'un salami', { tiene: { pago: 'cash' } }), ['ya_se_sabe'], 'lo había dicho en otro mensaje');
+  assert.deepEqual(motivos(s('¿Cómo pagas? Mándame una referencia y tu ubicación'), 'un salami'), [], 'eso sí falta');
+  assert.deepEqual(motivos(s('Anotado', { order_fields: { pickup_text: 'el colmado al lado de la iglesia', payment_method: 'cash' } }), T), [], 'ya lo puso como lugar de compra');
+  assert.deepEqual(motivos(s('¿Alguna referencia?', { order_fields: { category: 'paqueteria' } }), T), [], 'en un paquete hay dos lugares');
+  // Varios productos en uno
+  const lista = (t) => motivos(s('Anotado', { cart_ops: [{ op: 'add', free_text: t, evidence: 'x' }] }), t);
+  for (const t of ['arroz, aceite y salami', '2 panes y 1 leche', 'arroz\naceite\npan']) assert.deepEqual(lista(t), ['varios_en_uno'], t);
+  for (const t of ['dos libras y media de pollo', 'arroz con habichuela', 'pan y queso', 'pizza grande']) assert.deepEqual(lista(t), [], t);
+  assert.deepEqual(motivos(s('Anotado. ¿Cómo pagas?', { cart_ops: [{ op: 'add', free_text: 'arroz, aceite, pan', evidence: 'x' }] }), 'arroz, aceite, pan, en efectivo'), ['varios_en_uno', 'ya_se_sabe']);
+  // Empezó con "una compra": hay que preguntarle qué quiere, no anotar eso
+  const compra = (reply, op = {}) => motivos(s(reply, { cart_ops: [] }), 'quiero una compra', { sinProducto: true, ...op });
+  assert.deepEqual([compra('Listo, mándame tu ubicación 📍'), compra('¿Qué te compro?'), compra('Listo', { vacio: false })], [['falta_el_producto'], [], []]);
+});
+
+test('cambiar el pedido de negocio: vaciarlo vale si ahora nombró el otro, cite lo que cite; una operación vieja ya no cuenta', async () => {
+  const { queQueda } = await import('../lib/guardas.js');
+  const borrador = { negocio: 'Pollos Don Beto', categoria: 'comida', items: [{ catalog_item_id: 'i1', description: '1/4 pollo' }] };
+  const v = (texto, cart_ops) => verificarTurnoCliente({ ...base, action: 'reply', intent: 'modify_order', reply: 'Listo', order_fields: { category: 'mandados', pickup_text: 'La Sirena' }, cart_ops }, CLI,
+    ctxCliente(texto, { borrador, merchantActual: 'm1', textosPrevios: ['quiero pollo'], textosTema: ['quiero pollo'] }));
+  const otraVez = { op: 'add', free_text: 'pollo', qty: 1, evidence: 'quiero pollo' };
+  assert.equal(v('no, de la sirena', [{ op: 'clear', evidence: 'quiero pollo' }, { ...otraVez }]).decision, 'apply');
+  const r = v('no, de allá', [{ op: 'clear', evidence: 'quiero pollo' }, { ...otraVez }]);
+  assert.equal(r.decision, 'retry', 'aquí no dijo de dónde: no se le vacía el pedido');
+  assert.equal(r.aparte, 'La Sirena');
+  const [a, b] = [{ description: 'a' }, { description: 'b' }];
+  assert.deepEqual(queQueda([a, b], [{ op: 'clear', _repetida: true }]), [a, b]);
+  assert.deepEqual(queQueda([a, b], [{ op: 'remove', free_text: 'a' }]), [b]);
+});

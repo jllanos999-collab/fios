@@ -46,3 +46,12 @@ test('el formato por escrito trae los campos obligatorios y los valores permitid
   assert.match(t, /"enum":\["cash","transfer","unknown"\]/);
   assert.equal(formatoEnTexto({}), '');
 });
+
+test('ningún campo obligatorio se pierde al preparar el formato para la IA (el menú en foto tiene uno que se llama "title")', () => {
+  for (const f of readdirSync(DIR)) {
+    const m = paraModelo(leer(f));
+    assert.equal(m.title, undefined);
+    for (const k of m.required) assert.ok(m.properties[k], `${f}: ${k}`);
+  }
+  assert.deepEqual(paraModelo(leer('menu_foto.schema.json')).properties.title, { type: 'string', maxLength: 60 });
+});

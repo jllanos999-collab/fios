@@ -17,21 +17,22 @@ const EN_MANDADO = (negocio, producto) => (o) => [
   [o.mode === 'bot', 'se rindió y lo pasó a una persona'], [!o.merchant_id && negocio.test(o.pickup_text), `se compra en: ${o.pickup_text}`],
   [o.items.length === 1 && producto.test(o.items[0]?.description), 'productos: ' + JSON.stringify(o.items.map((i) => i.description))],
   [o.payment_plan?.method === 'cash', 'pago: ' + JSON.stringify(o.payment_plan)], [o.status === 'awaiting_customer_confirmation', `no llegó al resumen (${o.status})`]];
+const VUELVE_A_PEDIR = /(una|alguna) referencia|efectivo o (por )?transferencia|c[oó]mo (vas a |quieres )?pag/i;   // yaDijo: desde qué mensaje ya dio la referencia y el pago
 const CASOS = [
-  { nombre: 'Lo dio todo en un mensaje, de un súper sin registrar (26 dic)',
+  { nombre: 'Lo dio todo en un mensaje, de un súper sin registrar (26 dic)', yaDijo: 2,
     pasos: ['Hola', 'Una compra', 'En la sirena, quiero una barra de salami te mando la ubicación ahora, es al lado de la casa verde, pago en efectivo', PIN],
     espera: (o) => [...EN_MANDADO(/sirena/i, /salami/i)(o), [/casa verde/i.test(o.dropoff_reference), `referencia: ${o.dropoff_reference}`]] },
-  { nombre: 'Primero el producto y después el negocio (21 dic)',
+  { nombre: 'Primero el producto y después el negocio (21 dic)', yaDijo: 2,
     pasos: ['Quiero una pizza', 'De Little Caesars', 'Efectivo, es la casa azul frente al parque', PIN], espera: EN_MANDADO(/c[ae]+s[ae]r/i, /pizza/i) },
   { nombre: 'Negocio registrado, mal escrito', pasos: ['wenas kiero una funda de arro del super la eskina, pago en efetivo'],
     espera: (o) => [[o.mode === 'bot', 'se rindió y lo pasó a una persona'], [o.merchant_id === LA_ESQUINA, `comercio: ${o.merchant_id ?? o.pickup_text}`],
       [o.items.length === 1 && /arro/i.test(o.items[0]?.description), 'productos: ' + JSON.stringify(o.items.map((i) => i.description))]] },
-  { nombre: 'Producto del catálogo, y después algo de otro negocio',
+  { nombre: 'Producto del catálogo, y después algo de otro negocio', yaDijo: 0,
     pasos: ['Mándame un chicharrón de Don Beto, estoy al lado de la iglesia, pago con mil', PIN, 'y también una barra de salami de La Sirena'],
     espera: (o) => [[o.mode === 'bot', 'se rindió y lo pasó a una persona'], [o.merchant_id === DON_BETO, `comercio: ${o.merchant_id ?? o.pickup_text}`],
       [o.items.length === 1 && o.items[0]?.catalog_item_id === CHICHARRON, 'productos: ' + JSON.stringify(o.items.map((i) => i.description))],
-      [Number(o.payment_plan?.tender_minor) === 100000, 'pago: ' + JSON.stringify(o.payment_plan)]] },
-  { nombre: 'Una lista larga del súper', pasos: ['Buenas, necesito una compra de La Sirena: 2 libras de arroz, 1 aceite, 1 barra de salami, un cartón de huevos, 1 libra de azúcar, café, ' +
+      [Number(o.payment_plan?.tender_minor) === 100000, 'pago: ' + JSON.stringify(o.payment_plan)], [/sirena/i.test(o.ultimo), 'no contestó nada sobre lo de La Sirena']] },
+  { nombre: 'Una lista larga del súper', yaDijo: 0, pasos: ['Buenas, necesito una compra de La Sirena: 2 libras de arroz, 1 aceite, 1 barra de salami, un cartón de huevos, 1 libra de azúcar, café, ' +
       '2 leches, pan, detergente, jabón de cuaba, queso y 3 jugos. Es la casa amarilla frente al parque, pago en efectivo', PIN],
     espera: (o) => [[o.mode === 'bot', 'se rindió y lo pasó a una persona'], [/sirena/i.test(o.pickup_text), `se compra en: ${o.pickup_text}`],
       [o.items.length === 12, `${o.items.length} de 12 productos: ` + o.items.map((i) => `${Number(i.qty)} ${i.description}`).join(', ')], [o.status === 'awaiting_customer_confirmation', `no llegó al resumen (${o.status})`]] },
@@ -63,18 +64,23 @@ const partes = [], elegidos = CASOS.map((c, i) => ({ ...c, i })).filter((c) => !
 for (const c of elegidos) {
   if (rechazo) break;   // no se gasta más cupo: hay que arreglar el formato
   ctx.llm = c.sinGuia ? sinGuia : conGuia;
-  const wa = `1809777${String(9000 + c.i)}`, chat = [];
-  for (const p of c.pasos) {
+  const wa = `1809777${String(9000 + c.i)}`, chat = [], repite = [];
+  let ultimo = '';
+  for (const [paso, p] of c.pasos.entries()) {
     chat.push(typeof p === 'string' ? `👤 ${p}` : '👤 📍 (ubicación)');
     await procesarEntrada(ctx, { canal: 'sim', id_externo: 'real-' + ++n, wa_id: wa, ...(typeof p === 'string' ? { tipo: 'text', texto: p } : { tipo: 'location', ...p }) });
     const { rows } = await db.pool.query('delete from sim_outbox where wa_id = $1 returning payload, created_at', [wa]);
-    for (const m of rows.sort((a, b) => a.created_at - b.created_at)) chat.push('🤖 ' + String(m.payload.texto ?? '').replace(/\n/g, '\n   ') + (m.payload.botones?.length ? `\n   [${m.payload.botones.map((b) => b.titulo).join('] [')}]` : ''));
+    for (const m of rows.sort((a, b) => a.created_at - b.created_at)) {
+      ultimo = String(m.payload.texto ?? '');
+      if (paso >= (c.yaDijo ?? Infinity) && VUELVE_A_PEDIR.test(ultimo)) repite.push(ultimo.match(VUELVE_A_PEDIR)[0]);
+      chat.push('🤖 ' + String(m.payload.texto ?? '').replace(/\n/g, '\n   ') + (m.payload.botones?.length ? `\n   [${m.payload.botones.map((b) => b.titulo).join('] [')}]` : ''));
+    }
   }
-  const o = { items: [], ...(await uno('select o.* from orders o join customers c on c.id = o.customer_id where c.wa_id = $1 order by o.created_at desc limit 1', [wa])),
+  const o = { items: [], ultimo, ...(await uno('select o.* from orders o join customers c on c.id = o.customer_id where c.wa_id = $1 order by o.created_at desc limit 1', [wa])),
     ...(await uno('select mode from conversations where wa_id = $1', [wa])) };
   if (o.id) o.items = (await db.pool.query('select * from order_items where order_id = $1 order by created_at', [o.id])).rows;
   const ia = (await db.pool.query(`select a.model, a.validation_errors v from ai_decisions a join conversations c on c.id = a.conversation_id where c.wa_id = $1 order by a.id`, [wa])).rows;
-  const fallas = c.espera(o).filter(([bien]) => !bien).map(([, x]) => x);
+  const fallas = [...c.espera(o).filter(([bien]) => !bien).map(([, x]) => x), ...(repite.length ? ['volvió a pedir lo que ya le dijo: ' + repite.join(', ')] : [])];
   if (!fallas.length) ok++;
   const parte = `${fallas.length ? '❌' : '✅'} ${c.i + 1}. ${c.nombre}\n${chat.join('\n')}\n   · IA: ${ia.map((x) => `${x.model}${x.v?.length ? ' (' + x.v.map((y) => y.slice(0, 160)).join('; ') + ')' : ''}`).join(' → ')}` +
     (fallas.length ? `\n   FALLAS: ${fallas.join(' · ')}` : '');

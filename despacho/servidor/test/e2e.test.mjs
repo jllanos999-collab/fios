@@ -622,10 +622,12 @@ t('24. mandado: al decir cómo paga, la IA repite el presupuesto dicho antes →
     cart_ops: [{ op: 'add', free_text: 'dulce de leche', qty: 1, evidence: 'traeme 150 pesos de dulce de leche' }],
     order_fields: { category: 'mandados', pickup_text: 'Miguel Repostería', money_mentions: [{ kind: 'budget', evidence: '150 pesos' }] } }));
   await texto(C, 'traeme 150 pesos de dulce de leche donde Miguel Repostería');
-  guion('cliente', cli({ intent: 'build_order', reply: '¿Cómo pagas?',
+  const pago = (reply) => cli({ intent: 'build_order', reply,
     cart_ops: [{ op: 'add', free_text: 'dulce de leche', qty: 1, evidence: 'traeme 150 pesos de dulce de leche' }],
-    order_fields: { payment_method: 'cash', payment_currency: 'DOP', money_mentions: [{ kind: 'budget', evidence: '150 pesos de dulce de leche' }] } }));
+    order_fields: { payment_method: 'cash', payment_currency: 'DOP', money_mentions: [{ kind: 'budget', evidence: '150 pesos de dulce de leche' }] } });
+  guion('cliente', pago('¿Cómo pagas?'), (u) => { assert.match(u.nota_sistema, /ya lo dio: paga en efectivo/); return pago('Listo, en efectivo. Mándame tu ubicación 📍'); });
   await texto(C, 'Efectivos mi rey');
+  assert.doesNotMatch(textos(await bandeja(C)), /Cómo pagas/, 'lo que ya dijo no se le vuelve a preguntar');
   const conv = await uno(`select mode from conversations where wa_id = $1`, [C]);
   assert.equal(conv.mode, 'bot', 'no se pasó a humano');
   const o = await pedidoDe(C);
@@ -1199,7 +1201,127 @@ t('42. una lista larga del súper se anota completa y en orden, aunque llegue en
   assert.ok(textos(ms).includes('🛒 Lo compramos en: La Sirena\n' + LISTA.map((x) => `• 1 × ${x}`).join('\n') + '\nProductos:'), textos(ms));
 });
 
-t('43. varios pedidos sin repartidor: a quien queda disponible se le ofrecen todos (menos el suyo) y su mensaje no gasta de más', async () => {
+t('43. "Una compra" no es un producto: si la IA la anota (y hasta elige el negocio), el pedido queda limpio y pasa al que diga el cliente', async () => {
+  // Así contestó un modelo de reserva el chat del 26 de diciembre
+  const C = '18297770055', ESQUINA = '00000000-0000-0000-0000-00000000aa03';
+  guion('cliente', cli({ intent: 'greeting', reply: '¡Buenas! Chamaquito Express a la orden 🛵 ¿Qué te llevamos hoy?' }));
+  await texto(C, 'Hola');
+  guion('cliente', cli({ action: 'tools', intent: 'browse', reply: '', tool_requests: [{ tool: 'list_merchants', category: 'supermercado' }] }),
+    cli({ intent: 'build_order', reply: '¡Claro! Súper La Esquina está disponible. ¿Qué te anoto de Súper La Esquina?', cart_ops: [libre('Una compra', 'Una compra')], order_fields: { category: 'supermercado', merchant_id: ESQUINA } }));
+  await texto(C, 'Una compra');
+  assert.match(textos(await bandeja(C)), /Qué te anoto/);
+  assert.deepEqual(await itemsDe(C), [], '"Una compra" no se anota como producto');
+  guion('cliente', cli({ intent: 'build_order', reply: 'Anotada la barra de salami de La Sirena. Mándame tu ubicación 📍', cart_ops: [libre('barra de salami', 'una barra de salami')],
+    order_fields: { category: 'supermercado', merchant_id: 'La Sirena', payment_method: 'cash', dropoff_reference: 'al lado de la casa verde' } }));
+  await texto(C, 'En la sirena, quiero una barra de salami te mando la ubicación ahora, es al lado de la casa verde, pago en efectivo');
+  assert.match(textos(await bandeja(C)), /salami de La Sirena/);
+  await llega(C, { tipo: 'location', ...CENTRO });
+  const ms = await bandeja(C), o = await pedidoDe(C);
+  assert.deepEqual([o.status, o.merchant_id, o.category_id, o.pickup_text], ['awaiting_customer_confirmation', null, 'mandados', 'La Sirena'], textos(ms));
+  assert.match(textos(ms), /Lo compramos en: La Sirena\n• 1 × barra de salami\nProductos[\s\S]*al lado de la casa verde/);
+  assert.deepEqual([await modoDe(C), await alarmasDe(C)], ['bot', 0]);
+  // Si además no pregunta qué quiere, se le devuelve para que lo pregunte
+  const C2 = '18297770056';
+  guion('cliente', cli({ intent: 'build_order', reply: 'Listo, te hago la compra. Mándame tu ubicación 📍', cart_ops: [libre('una compra', 'quiero una compra')], order_fields: { category: 'mandados' } }),
+    (u) => { assert.match(u.nota_sistema, /todavía no ha dicho qué quiere/); return cli({ intent: 'build_order', reply: '¡Claro! ¿Qué te compro y dónde?' }); });
+  await texto(C2, 'quiero una compra');
+  assert.match(textos(await bandeja(C2)), /Qué te compro/);
+});
+
+t('44. "No, de La Sirena": el negocio lo había elegido la IA → el pedido se cambia entero, sin perder lo que pidió antes', async () => {
+  const C = '18297770057', SALAMI = 'Quiero una barra de salami';
+  guion('cliente', cli({ intent: 'build_order', reply: 'Anotada la barra de salami de Súper La Esquina. Mándame tu ubicación 📍', cart_ops: [libre('barra de salami', SALAMI)], order_fields: { category: 'supermercado', merchant_id: 'Súper La Esquina' } }));
+  await texto(C, SALAMI);
+  assert.equal((await pedidoDe(C)).merchant_id, '00000000-0000-0000-0000-00000000aa03');
+  const cambio = { category: 'mandados', pickup_text: 'La Sirena' };
+  guion('cliente', cli({ intent: 'modify_order', reply: 'Perfecto, de La Sirena', order_fields: cambio }), (u) => {
+    assert.match(u.nota_sistema, /dos_negocios.*Si lo que quiere es que sea de La Sirena, pon primero una operación "clear"/);
+    // cita el mensaje anterior en las dos operaciones: igual vale, porque ahora nombró el otro negocio
+    return cli({ intent: 'modify_order', reply: 'Perfecto, te compro la barra de salami en La Sirena', cart_ops: [{ op: 'clear', evidence: SALAMI }, libre('barra de salami', SALAMI)], order_fields: cambio });
+  });
+  await texto(C, 'No, de la sirena');
+  const o = await pedidoDe(C);
+  assert.deepEqual([o.merchant_id, o.pickup_text, o.kind], [null, 'La Sirena', 'errand']);
+  assert.deepEqual(await itemsDe(C), ['1 barra de salami']);
+  assert.match(textos(await bandeja(C)), /en La Sirena/);
+});
+
+t('45. una lista entera anotada como UN producto → se le devuelve una vez para que la separe', async () => {
+  const C = '18297770058', LISTA = '2 libras de arroz, 1 aceite, un cartón de huevos, café y 3 jugos';
+  const f = { category: 'mandados', pickup_text: 'La Sirena', dropoff_reference: 'la casa amarilla frente al parque', payment_method: 'cash' };
+  guion('cliente', cli({ intent: 'build_order', reply: 'Anotado. Mándame tu ubicación 📍', cart_ops: [libre(LISTA, LISTA)], order_fields: f }), (u) => {
+    assert.match(u.nota_sistema, /Pon una operación por cada producto/);
+    assert.equal(u.tu_salida_anterior.cart_ops[0].free_text, LISTA);
+    return cli({ intent: 'build_order', reply: 'Anotado todo. Mándame tu ubicación 📍', order_fields: f,
+      cart_ops: [['libras de arroz', 2, '2 libras de arroz'], ['aceite', 1, '1 aceite'], ['cartón de huevos', 1, 'un cartón de huevos'], ['café', 1, 'café'], ['jugos', 3, '3 jugos']].map(([x, qty, e]) => libre(x, e, { qty })) });
+  });
+  await texto(C, `Necesito de La Sirena: ${LISTA}. Es la casa amarilla frente al parque, pago en efectivo`);
+  assert.deepEqual(await itemsDe(C), ['2 libras de arroz', '1 aceite', '1 cartón de huevos', '1 café', '3 jugos']);
+  // Una pizza con sus ingredientes sí es un solo producto: si la IA lo sostiene, se queda así
+  const C2 = '18297770059', pizza = () => cli({ intent: 'build_order', reply: 'Anotada', cart_ops: [libre('pizza de jamón, queso y maíz', 'una pizza de jamón, queso y maíz')], order_fields: { category: 'mandados', pickup_text: 'Yulissa' } });
+  guion('cliente', pizza(), pizza());
+  await texto(C2, 'una pizza de jamón, queso y maíz de Yulissa');
+  assert.deepEqual(await itemsDe(C2), ['1 pizza de jamón, queso y maíz']);
+});
+
+t('46. la referencia y el pago que ya dijo no se le piden otra vez, aunque la IA no los anote ni a la segunda', async () => {
+  const C = '18297770060', DIJO = 'Mándame un pica pollo de Yulissa, estoy al lado de la iglesia, pago en efectivo';
+  const f = { category: 'mandados', pickup_text: 'Yulissa' }, pica = [libre('pica pollo', 'un pica pollo')];
+  guion('cliente', cli({ intent: 'build_order', reply: 'Para mandártelo necesito:\n1️⃣ Tu ubicación 📍\n2️⃣ Una referencia\n3️⃣ ¿Pagas en efectivo o transferencia?', cart_ops: pica, order_fields: f }), (u) => {
+    assert.match(u.nota_sistema, /ya lo dio: dijo "al lado de la iglesia".*paga en efectivo/);
+    return cli({ intent: 'build_order', reply: '¡Claro! Solo mándame tu ubicación 📍', cart_ops: pica, order_fields: f });   // no repregunta, pero sigue sin anotarlos
+  });
+  await texto(C, DIJO);
+  assert.match(textos(await bandeja(C)), /Solo mándame tu ubicación/);
+  let o = await pedidoDe(C);
+  assert.deepEqual([o.dropoff_reference, o.payment_plan?.method], ['al lado de la iglesia', 'cash'], 'los anota el sistema');
+  await llega(C, { tipo: 'location', ...CENTRO });
+  assert.match(textos(await bandeja(C)), /Resumen de tu pedido[\s\S]*al lado de la iglesia/);
+  // Lo dijo antes de que hubiera pedido: al llegar el pin se busca en lo que ya escribió
+  const C2 = '18297770061', sinAnotarla = () => cli({ intent: 'build_order', reply: '¿De qué negocio lo quieres?', cart_ops: pica, order_fields: { category: 'mandados' } });
+  guion('cliente', sinAnotarla(), sinAnotarla());
+  await texto(C2, 'Mándame un pica pollo que estoy frente a la bomba');
+  await db.pool.query(`update orders set dropoff_reference = null, payment_plan = null where id = $1`, [(await pedidoDe(C2)).id]);
+  await bandeja(C2);
+  await llega(C2, { tipo: 'location', ...CENTRO });
+  const ms = textos(await bandeja(C2));
+  assert.doesNotMatch(ms, /referencia/);
+  assert.match(ms, /me falta:\n• cómo pagas/, 'solo lo que de verdad no ha dicho');
+  // Si al corregir otra cosa la IA olvida lo que ya había entendido, no se pierde
+  const C3 = '18297770062';
+  await pedirPollo(C3); await db.pool.query(`update orders set dropoff_reference = null where id = $1`, [(await pedidoDe(C3)).id]); await bandeja(C3);
+  guion('cliente', cli({ intent: 'modify_order', reply: 'Anotado el salami', cart_ops: [libre('salami', 'un salami')], order_fields: { category: 'mandados', pickup_text: 'La Sirena', dropoff_reference: 'la casa verde de dos pisos', payment_method: 'transfer' } }),
+    cli({ intent: 'modify_order', reply: 'Lo de La Sirena va en un pedido aparte 👍' }));
+  await texto(C3, 'y un salami de la sirena. Es la casa verde de dos pisos, pago por transferencia');
+  o = await pedidoDe(C3);
+  assert.deepEqual([o.dropoff_reference, o.payment_plan.method, o.merchant_id], ['la casa verde de dos pisos', 'transfer', DON_BETO]);
+});
+
+t('47. pide algo de otro negocio y ese mismo mensaje completa el pedido: el resumen lo menciona, y al confirmar se sigue con lo otro', async () => {
+  const C = '18297770063', PIDE = 'y también una barra de salami de La Sirena';
+  guion('cliente', cli({ intent: 'build_order', reply: 'Anotado el chicharrón. Mándame tu ubicación 📍', cart_ops: [libre('chicharrón', 'un chicharrón')], order_fields: { merchant_id: 'Don Beto', payment_method: 'cash' } }),
+    cli({ intent: 'build_order', reply: 'Anotado el chicharrón. Mándame tu ubicación 📍', cart_ops: [{ op: 'add', catalog_item_id: '00000000-0000-0000-0000-00000000ab02', qty: 1, evidence: 'un chicharrón' }], order_fields: { merchant_id: DON_BETO, payment_method: 'cash' } }));
+  await texto(C, 'Mándame un chicharrón de Don Beto, pago en efectivo');
+  await llega(C, { tipo: 'location', ...CENTRO });
+  assert.match(textos(await bandeja(C)), /Alguna referencia/);
+  guion('cliente', cli({ intent: 'modify_order', reply: 'Anotado el salami', cart_ops: [libre('barra de salami', PIDE)], order_fields: { category: 'mandados', pickup_text: 'La Sirena', dropoff_reference: 'la casa verde' } }),
+    cli({ intent: 'modify_order', reply: 'El salami te lo llevo en otro viaje', order_fields: { dropoff_reference: 'la casa verde' } }));
+  await texto(C, `Es la casa verde, ${PIDE}`);
+  const ms = await bandeja(C);
+  assert.match(textos(ms), /Resumen de tu pedido[\s\S]*Chicharrón[\s\S]*👉 Lo de \*La Sirena\* va en un pedido aparte, apenas confirmes este\./);
+  await db.pool.query(`update riders set status = 'off_shift'`);
+  await boton(C, botones(ms).find((b) => b.startsWith('ped:conf:')));
+  assert.match(textos(await bandeja(C)), /¡Confirmado![\s\S]*¿Te armo ahora lo de \*La Sirena\*\?/);
+  const primero = (await pedidoDe(C)).id;
+  guion('cliente', cli({ intent: 'build_order', reply: '¡Claro! Anotada la barra de salami de La Sirena. Mándame tu ubicación 📍', cart_ops: [libre('barra de salami', 'sí')], order_fields: { category: 'mandados', pickup_text: 'La Sirena' } }));
+  await texto(C, 'sí');
+  assert.notEqual((await pedidoDe(C)).id, primero, 'es un pedido nuevo');
+  assert.deepEqual(await itemsDe(C), ['1 barra de salami']);
+  assert.equal((await pedidoDe(C)).pickup_text, 'La Sirena');
+  assert.equal((await uno('select state from conversations where wa_id = $1', [C])).state.aparte, null, 'no se vuelve a ofrecer');
+});
+
+t('48. varios pedidos sin repartidor: a quien queda disponible se le ofrecen todos (menos el suyo) y su mensaje no gasta de más', async () => {
   const CLIENTES = [BETO, '18297770051', '18297770052', '18297770053', '18297770054'];
   await db.pool.query(`update orders set status = 'cancelled' where status in ('no_rider', 'dispatching', 'assigned', 'at_pickup', 'picked_up', 'at_dropoff')`);
   await db.pool.query(`update riders set status = case when wa_id = $1 then 'off_shift' else 'paused' end::rider_status`, [BETO]);   // Beto pide estando fuera de turno
@@ -1262,7 +1384,7 @@ t('43. varios pedidos sin repartidor: a quien queda disponible se le ofrecen tod
   await db.pool.query(`update orders set status = 'cancelled' where status in ('no_rider', 'dispatching', 'assigned')`);
 });
 
-t('44. ningún mensaje se acerca a las 50 llamadas externas: ni si la IA se corrige dos veces y cierra el pedido, ni con Google saturado', async () => {
+t('49. ningún mensaje se acerca a las 50 llamadas externas: ni si la IA se corrige dos veces y cierra el pedido, ni con Google saturado', async () => {
   const C = '18297770048';
   await llega(C, { tipo: 'location', ...CENTRO });
   const mal = (reply) => cli({ intent: 'ready_for_summary', reply, cart_ops: [{ op: 'add', qty: 2, catalog_item_id: '00000000-0000-0000-0000-0000000fffff', evidence: '2 pollos' }, libre('refresco', 'un refresco')],

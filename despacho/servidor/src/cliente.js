@@ -1,7 +1,7 @@
 // Turno de un CLIENTE: herramientas de solo lectura → salida JSON → guardas → aplicar/confirmar/escalar.
-import { enMenu, escalaSinRazon, itemDe, olvidoAnotar, queQueda, verificarTurnoCliente, yaLoDijo } from '../../ia/lib/guardas.js';
+import { descuidos, enMenu, escalaSinRazon, itemDe, pagoDicho, queQueda, referenciaDicha, soloProductos, verificarTurnoCliente } from '../../ia/lib/guardas.js';
 import { equivalente } from '../../ia/lib/numeros.js';
-import { claves, limpio, loNombraron, mismoNegocio } from '../../ia/lib/parecido.js';
+import { claves, dichoAsi, limpio, loNombraron, mismoNegocio } from '../../ia/lib/parecido.js';
 import { esquemaDe } from './llm.js';
 import { ajuste, ahoraIso, comoHistorial, crearIncidente, enviar, escalar, guardarEstado, historial, mensajesRecientes, obtenerConversacion, porIds, registrarIA, tasaActual, formatear } from './base.js';
 import { cargarPedido, textoResumen, total, producto } from './pedido.js';
@@ -38,7 +38,7 @@ export async function descartarBorrador(ctx, conv, d, motivo) {
   if (d && ['draft', 'awaiting_customer_confirmation'].includes(d.status)) {
     await ctx.db.rpc('fn_transition_order', { p_order: d.id, p_to: 'cancelled', p_actor: 'system', p_actor_id: null, p_reason: motivo }).catch(() => {});
   }
-  await guardarEstado(ctx, conv, { draft_order_id: null, pin: null, ultima_intencion: null });
+  await guardarEstado(ctx, conv, { draft_order_id: null, pin: null, ultima_intencion: null, aparte: null });
 }
 const CIERRE = /\b(d[eé]ja(lo|la)?( eso| esto| as[ií])?|olv[ií]d(alo|ate|a eso)|ya no( quiero| lo quiero| hace falta)?|no importa|mejor no|cancela(lo)?)\b/i;
 
@@ -191,6 +191,16 @@ function dichoDelPedido(ctx, mensajes, draft, texto) {
   if (t.at(-1) === texto) t.pop();
   return t;
 }
+// Cómo paga y la referencia ("es al lado de la casa verde") que el cliente ya dijo de este pedido y la IA no anotó: se completa, no se le vuelve a pedir
+function loQueYaDijo(d, textos) {
+  if (d.kind === 'parcel' || d.shipping_mode === 'intercity') return {};
+  const ref = !d.dropoff_reference && textos.map((t) => referenciaDicha(t)).findLast(Boolean), pago = !d.payment_plan?.method && textos.map(pagoDicho).findLast(Boolean);
+  return { ...(ref && !dichoAsi(ref, d.pickup_text ?? '') ? { dropoff_reference: ref } : {}), ...(pago ? { payment_plan: { ...(d.payment_plan ?? {}), method: pago } } : {}) };
+}
+// Lo que pidió de otro negocio va en un pedido aparte (true: la IA lo dijo sin nombrarlo)
+export const elOtro = (x) => (x === true ? 'lo otro que pediste' : `lo de *${x}*`);
+const notaAparte = (x) => (x ? `\n\n👉 ${elOtro(x).replace(/^l/, 'L')} va en un pedido aparte, apenas confirmes este.` : '');
+const DICE_APARTE = /pedido aparte|en otro pedido/i;
 // La IA no supo corregirse: no se aplica nada dudoso ni se dice que quedó anotado. La primera vez el cliente solo tiene que
 // repetirlo; si vuelve a pasar en su próximo mensaje, lo atiende una persona.
 async function noEntendi(ctx, conv, draft, v, salida) {
@@ -199,6 +209,7 @@ async function noEntendi(ctx, conv, draft, v, salida) {
     await guardarEstado(ctx, conv, { fallos_ia: 0 });
     return escalar(ctx, conv, { motivo: 'el bot no entendió dos mensajes seguidos: ' + motivos.join('; '), orderId: draft?.id, contexto: { salida } });
   }
+  if (v?.aparte) await guardarEstado(ctx, conv, { aparte: v.aparte });
   return enviar(ctx, conv, { texto: hay('dos_negocios') ? `Este pedido ya es de *${draft?.merchant?.name ?? draft?.pickup_text}* 👍 Lo del otro negocio te lo llevamos en un pedido aparte, apenas confirmes este.`
     : hay('item_no_disponible') ? 'Ese producto no está disponible ahora mismo 🙏 ¿Qué otra cosa te anoto?'
     : draft?.items.length ? 'Disculpa, eso último no lo entendí bien 🙏 ¿Me lo escribes otra vez, con otras palabras?'
@@ -217,7 +228,8 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
   const vistos = { items: new Set(conv.state?.vistos?.items ?? []), merchants: new Set(conv.state?.vistos?.merchants ?? []) };
   const resultados = [];
   let draft = await borrador(ctx, conv);
-  let r, salida, v, nota = null, rechazada = null, correcciones = 0, reintento = false, buena = null, fotos = [], menus = [];
+  let r, salida, v, nota = null, rechazada = null, correcciones = 0, reintento = false, buena = null, fotos = [], menus = [], sinProducto = false, aparte = null;
+  const anotado = {};   // la referencia y el pago que ya entendió en este turno: si al corregir otra cosa los olvida, no se pierden
   let area = await areaDe(ctx, conv, draft, cliente);
   // Lo que no cambia dentro del turno se lee una sola vez
   const recientes = await mensajesRecientes(ctx, conv, 12);
@@ -234,12 +246,15 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
     const neg = await resolverNegocio(ctx, salida, { draft, vistos, area, buscado: yaBusco(),
       dicho: [...recientes.map((m) => m.body ?? ''), texto, ...resultados.filter((x) => x.tool === 'lookup_business').map((x) => JSON.stringify(x))] });
     const res = await verificar(ctx, salida, texto, draft, vistos, { buscoCatalogo: yaBusco(), previos, tema, area });
-    res.motivos.unshift(...neg.motivos, ...(neg.error ? [neg.error] : []));
+    res.motivos.unshift(...(sinProducto ? ['no_es_un_producto'] : []), ...neg.motivos, ...(neg.error ? [neg.error] : []));
     if (neg.error) res.errores.unshift(neg.error);
+    aparte = res.aparte ?? aparte;
     return res;
   };
   // Se le devuelve a la IA con una nota (y, si se equivocó, con lo que había contestado)
   const deNuevo = (aviso, suya = null) => { nota = aviso; rechazada = suya; };
+  const loSuyo = () => Object.fromEntries(['action', 'intent', 'reply', 'cart_ops', 'order_fields'].filter((k) => salida?.[k] !== undefined)
+    .map((k) => [k, JSON.parse(JSON.stringify(salida[k], (c, x) => (c.startsWith('_') ? undefined : x)))]));
   for (let paso = 0; paso < 5; paso++) {
     const cabe = (tope) => paso < tope && (ctx.usadas?.() ?? 0) < LLAMADAS_PARA_PENSAR;   // ¿otra vuelta de la IA?
     const { z, otras } = await zonaParaIA(ctx, area);
@@ -264,6 +279,11 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
       break;
     }
     salida = structuredClone(r.salida);   // en el registro queda lo que dijo la IA, sin lo que corrija el sistema
+    sinProducto = soloProductos(salida, { negocio: draft?.merchant?.name ?? draft?.pickup_text, paquete: draft?.kind === 'parcel' });
+    for (const [k, vale] of [['dropoff_reference', (x) => typeof x === 'string' && x.trim()], ['payment_method', (x) => ['cash', 'transfer'].includes(x)]]) {
+      if (vale(salida?.order_fields?.[k])) anotado[k] = salida.order_fields[k];
+      else if (anotado[k] && salida?.action === 'reply') (salida.order_fields ??= {})[k] = anotado[k];
+    }
     if (salida?.area) area = await fijarArea(ctx, conv, draft, salida.area, [texto, ...previos]) ?? area;
     if (salida?.action === 'tools' && salida.tool_requests?.length && cabe(3)) {
       for (const t of salida.tool_requests) {
@@ -284,20 +304,22 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
     // Red: "déjame ver…" sin pedir herramientas, preguntar lo que ya dijo, o querer pasar el chat a una persona sin motivo → que lo vuelva a hacer
     if (!reintento && cabe(3)) {
       const promete = salida?.action !== 'tools' && !yaBusco() && PROMETE_BUSCAR.test(salida?.reply ?? '');
-      const repregunta = yaLoDijo(salida, texto);
-      const olvido = !draft?.items.length && draft?.kind !== 'parcel' && olvidoAnotar(salida, tema);   // lo dijo antes y no hay nada anotado
+      const olvidos = descuidos(salida, texto, { antes: tema, vacio: !draft?.items.length && draft?.kind !== 'parcel', sinProducto, tiene: {
+        referencia: draft?.dropoff_reference ?? tema.map((t) => referenciaDicha(t)).findLast(Boolean), pago: draft?.payment_plan?.method ?? tema.map(pagoDicho).findLast(Boolean),
+        pin: draft ? draft.dropoff_lat != null : !!conv.state?.pin, paquete: draft?.kind === 'parcel' || draft?.shipping_mode === 'intercity' } });
+      const porAnotar = [olvidos.map((x) => x[0]).join('+'), olvidos.map((x) => x[1]).join('\nAdemás: ')];
       const enOtra = await zonaNuestra(ctx, area, salida);   // lo dio por fuera, pero es otra provincia que sí atendemos
       const sinRazon = escalaSinRazon(salida, texto);
       const [motivo, aviso] = enOtra ? ['zona_nuestra', `Ese lugar SÍ lo atendemos: pertenece a "${enOtra}". Pon area: "${enOtra}" y sigue con el pedido normal (si es llevar algo de una zona nuestra a otra, regla 13).`]
-        : repregunta ? ['ya_lo_dijo', 'El cliente YA dijo lo que quiere en este mensaje. No se lo vuelvas a preguntar: anótalo en cart_ops (con evidence) y order_fields, y pide solo lo que falta.']
+        : olvidos[0]?.[0] === 'ya_lo_dijo' ? porAnotar
         : promete ? ['promete_buscar_sin_herramienta', 'Dijiste que ibas a buscar pero no pediste herramientas. Pide search_catalog o list_merchants ahora (action "tools").']
         : sinRazon && salida.need_human_reason === 'unverified_price' ? ['escala_por_precio', 'No escales por precios ni por el menú: pide search_catalog y pon los ids en show_items; el sistema muestra los precios reales.']
         : sinRazon ? ['escala_sin_razon:' + salida.need_human_reason, NO_ES_MOTIVO]
-        : olvido ? ['olvido_anotar', `El cliente ya dijo lo que quiere en un mensaje anterior ("${olvido.slice(0, 160)}") y el pedido no tiene nada anotado. Si sigue siendo eso, anótalo en cart_ops (en evidence, esas mismas palabras) junto con lo que dijo ahora, y no se lo vuelvas a preguntar.`]
-        : [];
+        : olvidos.length ? porAnotar : [];
       if (motivo) {
-        reintento = true; deNuevo(aviso);
-        if (['ya_lo_dijo', 'olvido_anotar'].includes(motivo)) buena = { salida };
+        const soloAnotar = motivo === porAnotar[0];   // la respuesta sirve, solo le falta anotar o no repreguntar
+        reintento = true; deNuevo(aviso, soloAnotar ? loSuyo() : null);
+        if (soloAnotar) buena = { salida };
         await registrarIA(ctx, { conv, orderId: draft?.id, agente: 'cliente', r, motivos: [motivo], valida: false });
         continue;
       }
@@ -341,9 +363,7 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
       if (v.motivos.some((x) => /^(ai_guard:item_|free_text_en_|no_esta_en_el_menu|item_no_disponible)/.test(x)) && (comercio || !yaBusco()) && !resultados.some((x) => x.args.por === 'sistema' && x.args.merchant_id === comercio)) {
         resultados.push({ tool: 'search_catalog', args: { tool: 'search_catalog', merchant_id: comercio, por: 'sistema' }, result: await buscarParaIA(ctx, salida, comercio, vistos, area) });
       }
-      deNuevo('Tu salida anterior (tu_salida_anterior) fue rechazada: ' + v.errores.map((x) => x.replace(/^ai_guard:/, '')).join('; ') + '. Corrige eso y conserva lo demás.',
-        Object.fromEntries(['action', 'intent', 'reply', 'cart_ops', 'order_fields'].filter((k) => salida?.[k] !== undefined)
-          .map((k) => [k, JSON.parse(JSON.stringify(salida[k], (c, x) => (c.startsWith('_') ? undefined : x)))])));
+      deNuevo('Tu salida anterior (tu_salida_anterior) fue rechazada: ' + v.errores.map((x) => x.replace(/^ai_guard:/, '')).join('; ') + '. Corrige eso y conserva lo demás.', loSuyo());
       continue;
     }
     break;
@@ -376,7 +396,9 @@ export async function turnoCliente(ctx, conv, texto, { origen = 'text', nombre }
     salida.show_items = [...new Set(encontrados.map((i) => i.id))].slice(0, 10);
   }
   salida.show_items = (salida.show_items ?? []).filter((id) => vistos.items.has(id));
-  salida._texto = texto;
+  salida._texto = texto; salida._dicho = [...tema, texto];
+  // Lo de otro negocio va en un pedido aparte: el cliente tiene que enterarse aunque la respuesta sea el resumen de este
+  salida._aparte = (salida.cart_ops ?? []).some((o) => o.op === 'clear') ? null : aparte ?? (DICE_APARTE.test(salida.reply ?? '') || null);
   // show_place: el sistema agrega lo que se encontró en internet del último negocio buscado
   const lugar = [...resultados].reverse().find((x) => x.tool === 'lookup_business' && x.result?.encontrado);
   salida._lugar = salida.show_place && lugar ? lugar.result.clave : null;
@@ -499,7 +521,8 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
       reabierto = true;
     }
     const cambios = await otroNegocio(ctx, d, f, ops, interurbano);
-    const sinNada = !d.items.length;   // al llegar este mensaje no había ningún producto anotado
+    // Al llegar este mensaje no había ningún producto anotado, o con él se vacía el pedido para armarlo otra vez ("no, de La Sirena")
+    const sinNada = !d.items.length || ops.some((o) => o.op === 'clear' && !o._repetida);
     const sueltos = d.items.some((i) => !i.catalog_item_id) && ops.some((o) => o.op === 'add' && o.catalog_item_id) &&
       (!!cambios.merchant_id || (d.kind === 'catalog' && !(await menusEnviables(ctx, d.merchant_id, new Set([d.merchant_id]))).length));
     const nuevos = [];
@@ -541,7 +564,10 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
         (ops.length || (f.out_of_zone_place && f.out_of_zone_place !== d.destination_place))) cambios.owner_approval = null;
     if (f.dropoff_reference) cambios.dropoff_reference = f.dropoff_reference;
     // Le pedimos la referencia y contestó con ella, pero la IA no la anotó: la guarda el sistema
-    else if (!d.dropoff_reference && conv.state?.pide_ref === d.id && esReferencia(textoCliente, ops, f)) cambios.dropoff_reference = textoCliente.trim().slice(0, 200);
+    else if (!d.dropoff_reference && conv.state?.pide_ref === d.id) {
+      const ref = esReferencia(textoCliente, ops, f) ? textoCliente.trim().slice(0, 200) : !f.pickup_text && referenciaDicha(textoCliente, true);
+      if (ref) cambios.dropoff_reference = ref;
+    }
     if (f.pickup_text && !d.merchant_id) cambios.pickup_text = f.pickup_text;
     if (f.notes) cambios.notes = f.notes;
     if (f.recipient_name) cambios.customer_name_snapshot = f.recipient_name;
@@ -564,21 +590,25 @@ export async function aplicarCliente(ctx, conv, cliente, salida, v, monedaElegid
     if (Object.keys(plan).length) cambios.payment_plan = plan;
     if (Object.keys(cambios).length) await ctx.db.update('orders', { id: d.id }, cambios);
     d = await cargarPedido(ctx, d.id);
+    const olvidado = loQueYaDijo(d, salida._dicho ?? []);
+    if (Object.keys(olvidado).length) await actualizar(ctx, d, olvidado);
     await recalcularEstimado(ctx, d);
+    if (salida._aparte && conv.state?.aparte !== salida._aparte) await guardarEstado(ctx, conv, { aparte: salida._aparte });
   }
 
-  if (salida.intent === 'ready_for_summary' && d) return intentarResumen(ctx, conv, d, salida.reply);
+  if (salida.intent === 'ready_for_summary' && d) return intentarResumen(ctx, conv, d, salida.reply, salida._aparte);
   // Con este mensaje se completó lo que faltaba (aunque la IA no lo diga): va el resumen para confirmar
   if (d && d.status === 'draft' && faltabaAntes > 0 && !faltantes(d).length && ['build_order', 'modify_order', 'other'].includes(salida.intent) &&
-      !/\?/.test(textoCliente)) return intentarResumen(ctx, conv, d, salida.reply);
+      !/\?/.test(textoCliente)) return intentarResumen(ctx, conv, d, salida.reply, salida._aparte);
   // Cambió algo después del resumen, o la IA dijo que lo preparaba: el resumen sale en este mismo turno
   if (d && d.status === 'draft' && d.shipping_mode !== 'intercity' && !/\?/.test(salida.reply ?? '') && !/\?/.test(textoCliente) &&
-      ((reabierto && !faltantes(d).length) || PROMETE_RESUMEN.test(salida.reply ?? ''))) return intentarResumen(ctx, conv, d, salida.reply);
+      ((reabierto && !faltantes(d).length) || PROMETE_RESUMEN.test(salida.reply ?? ''))) return intentarResumen(ctx, conv, d, salida.reply, salida._aparte);
   if (d && !d.dropoff_reference && /referencia/i.test(salida.reply ?? '') && conv.state?.pide_ref !== d.id) await guardarEstado(ctx, conv, { pide_ref: d.id });
   const tasa = salida.show_rate ? await tasaActual(ctx) : null;
   const lineaTasa = tasa ? `\n\n💵 Tasa de hoy: US$1 = ${formatear(Math.round(tasa * 100), 'DOP')}. Puedes pagar en pesos o en dólares.` : '';
   const lineaLugar = salida._lugar ? textoLugar(conv, salida._lugar) : '';
-  return enviar(ctx, conv, { texto: salida.reply + await textoMenu(ctx, salida.show_items) + lineaLugar + lineaTasa }, d?.id);
+  const lineaOtro = DICE_APARTE.test(salida.reply ?? '') ? '' : notaAparte(salida._aparte);
+  return enviar(ctx, conv, { texto: salida.reply + await textoMenu(ctx, salida.show_items) + lineaLugar + lineaTasa + lineaOtro }, d?.id);
 }
 
 // El cliente dijo el negocio después de empezar, o se cambió de negocio: el pedido pasa a ser de ese. Devuelve qué cambiar en él.
@@ -629,7 +659,7 @@ function esReferencia(texto, ops, f) {
   if (f.payment_method && f.payment_method !== 'unknown') return false;
   return !/^(hola|buenas?|ok|okay|dale|gracias|s[ií]|no|listo|perfecto)\W*$/i.test(t);
 }
-export async function intentarResumen(ctx, conv, d, replyIA) {
+export async function intentarResumen(ctx, conv, d, replyIA, aparte = null) {
   if (d.shipping_mode === 'intercity') return pedirAprobacionEnvio(ctx, conv, d, replyIA);
   const falta = faltantes(d);
   if (falta.length) {
@@ -673,7 +703,7 @@ export async function intentarResumen(ctx, conv, d, replyIA) {
       `(${formatear(eq, d.currency)}) no alcanza. ¿Con cuánto pagarías?` }, d.id);
   }
   if (d.status === 'draft') await ctx.db.rpc('fn_transition_order', { p_order: d.id, p_to: 'awaiting_customer_confirmation', p_actor: 'ai', p_actor_id: null, p_reason: 'resumen' });
-  return enviar(ctx, conv, { texto: textoResumen(d), botones: botonesResumen(d) }, d.id);
+  return enviar(ctx, conv, { texto: textoResumen(d) + notaAparte(aparte), botones: botonesResumen(d) }, d.id);
 }
 const botonesResumen = (d) => [{ id: `ped:conf:${d.id}`, titulo: 'Confirmar' }, { id: `ped:camb:${d.id}`, titulo: 'Cambiar algo' }, { id: `ped:canc:${d.id}`, titulo: 'Cancelar' }];
 
@@ -812,6 +842,10 @@ export async function ubicacionCliente(ctx, conv, lat, lng, { silencioso = false
   }
   await actualizar(ctx, d, { dropoff_lat: lat, dropoff_lng: lng });
   if (!z.ok) return fueraDeZonaPorPin(ctx, conv, z, d.id);
+  if (!silencioso && !(d.dropoff_reference && d.payment_plan?.method)) {
+    const olvidado = loQueYaDijo(d, dichoDelPedido(ctx, await mensajesRecientes(ctx, conv, 12), d));
+    if (Object.keys(olvidado).length) await actualizar(ctx, d, olvidado);
+  }
   if (!d.dropoff_reference) {
     if (conv.state?.pide_ref !== d.id) await guardarEstado(ctx, conv, { pide_ref: d.id });
     return enviarSi({ texto: '📍 Recibido. ¿Alguna referencia para encontrarte? (color de la casa, frente a qué queda…)' }, d.id);

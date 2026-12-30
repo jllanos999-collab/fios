@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { crearCanalWhatsApp, leerWebhook, variablePlantilla } from '../src/canal/whatsapp.js';
-import { crearAlertador, enviarAlarma, motivoLegible } from '../src/alertas.js';
+import { crearAlertador, enviarAlarma, motivoLegible, porQueNoSalio } from '../src/alertas.js';
 
 function falsoFetch(responder) {
   const enviados = [];
@@ -75,7 +75,10 @@ test('alarma que no sale por WhatsApp: queda anotado en el aviso y a los demás 
   const canal = { enviar: async () => { throw new Error('sin red'); }, enviarPlantilla: async (wa) => { if (wa === '1849') throw new Error('(#132001) Template name does not exist'); llegaron.push(wa); } };
   await crearAlertador(db, canal)({ id: 'i1', kind: 'escalamiento', severity: 'critical', summary: 'Cliente 1: x', context: { motivo: 'ia_pide_humano:complaint' } });
   assert.deepEqual(llegaron, ['1829']);
-  assert.deepEqual(cambios, [['incidents', { id: 'i1' }, { context: { motivo: 'ia_pide_humano:complaint', alarma_no_enviada: ['Dueño: (#132001) Template name does not exist'] } }]]);
+  assert.deepEqual(cambios, [['incidents', { id: 'i1' }, { context: { motivo: 'ia_pide_humano:complaint', alarma_no_enviada: ['Dueño: la plantilla de las alarmas no está activa en Meta (código 132001)'] } }]]);
+  assert.equal(porQueNoSalio('WA_400: (#131047) Re-engagement message'), 'hace más de 24 horas que no le escribe al bot (código 131047)');
+  assert.equal(porQueNoSalio('WA_401: (#190) Error validating access token'), 'la clave de WhatsApp venció (código 190)');
+  assert.equal(porQueNoSalio('fetch failed'), 'fetch failed');
 });
 
 test('webhook: guarda cuándo escribió la persona (para descartar reintentos atrasados)', () => {
