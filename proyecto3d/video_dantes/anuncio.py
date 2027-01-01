@@ -19,8 +19,10 @@ def _degr():
     y = np.linspace(0, 1, 512); a = np.clip((y-.25)/.75, 0, 1)**1.3*215; im = np.zeros((512, 8, 4), 'u1'); im[..., :3] = (4, 4, 6); im[..., 3] = a[:, None]; return Image.fromarray(im).resize((1080, 900))
 def piso2d(e, a=1.): e.sprite(("degr",), _degr, 960, (1920-450)*K_, a, K_)
 def _logo(caja):
-    im = Image.open(AQ+"/logo_original.png").convert("RGB"); s = im.width/1254; im = im.crop([int(v*s) for v in caja]); a = np.asarray(im).astype('f4'); m = a.max(-1); al = np.clip((m-9)/60, 0, 1); c = a/np.maximum(al, .05)[..., None]; return Image.fromarray(np.dstack([np.clip(np.where(al[..., None] > .98, a, c), 0, 255), al*255]).astype('u1'), "RGBA")
-LG = (14, 78, 1240, 592); LT = (14, 78, 1240, 706)
+    im = Image.open(AQ+"/logo_v2.png").convert("RGB"); s = im.width/1254; a = np.asarray(im).astype('f4').copy()
+    if caja != TEL: a[:int(462*s), :int(145*s)] = 0; a[:int(462*s), int(1085*s):] = 0; a[:int(156*s), int(925*s):] = 0; a[:int(496*s), int(1040*s):] *= (np.arange(int(496*s)) < 455*s)[:, None, None]     # solo el logo, sin los adornos del fondo
+    a = a[int(caja[1]*s):int(caja[3]*s), int(caja[0]*s):int(caja[2]*s)]; m = a.max(-1); al = np.clip((m-9)/60, 0, 1); c = a/np.maximum(al, .05)[..., None]; return Image.fromarray(np.dstack([np.clip(np.where(al[..., None] > .98, a, c), 0, 255), al*255]).astype('u1'), "RGBA")
+LG = (140, 128, 1090, 455); LT = (22, 128, 1232, 532); TEL = (160, 968, 1092, 1088)
 def _halo():
     y, x = np.mgrid[-1:1:256j, -1:1:256j]; im = np.zeros((256, 256, 4), 'u1'); im[..., :3] = (4, 4, 6); im[..., 3] = np.clip((1-np.sqrt(x*x+y*y))*2.2, 0, 1)**1.2*235; return Image.fromarray(im).resize((1080, 620))
 def logo(e, x, y, w, a=1., esc=1., caja=LG, cl=(0, 0, 1, 1)): e.sprite(("halo",), _halo, x*K_, y*K_, a, K_*1.35); e.sprite(("logo", caja), lambda: _logo(caja), x*K_, y*K_, a, w*K_/(_logo_w(caja))*esc, cl=cl)
@@ -30,7 +32,7 @@ def boton(e, y, t_, a=1., w=900, tam=50):
     """Marco hexagonal como el del logo."""
     def f():
         s = 2; W_, H_ = w*s, 130*s; im = Image.new("RGBA", (W_, H_)); d = ImageDraw.Draw(im); q = 44*s; p = [(q, 6), (W_-q, 6), (W_-6, H_/2), (W_-q, H_-6), (q, H_-6), (6, H_/2)]; d.polygon(p, fill=(12, 8, 10, 235)); d.line(p+[p[0], p[1]], fill=(255, 30, 34, 255), width=5*s, joint="curve"); return im
-    e.sprite(("hex", w), f, 540*K_, y*K_, a, K_/2); tx(e, t_, 540, y, tam, BL, a, peso="Black")
+    e.sprite(("hex", w), f, 540*K_, y*K_, a, K_/2); t_ and tx(e, t_, 540, y, tam, BL, a, peso="Black")
 # ---------- subtítulos: dos o tres palabras, la que suena en rojo ----------
 def _grupos():
     G = []; g = []
@@ -122,7 +124,7 @@ def b2(e, t, d, T_):
     nuc(e, dof=.9); cam(e, t, d, (-.55, -2.25, 1.62), (-.03, 0, 1.47), 31, (-.25, -1.95, 1.60), (-.03, 0, 1.49), 31); actor(e, "luod_s", (0, 0, .04), -6, [(0, CR), (.15, ((-.19, -.40, 1.40), (.24, -.10, 1.0)))], (4, -1, 0), voz=True)
 @toma(pal(2, "dante")-.1)
 def b3(e, t, d, T_):
-    nuc(e, exp=1.5, emi=.35); cam(e, t, d, (.35, -4.6, 1.35), (0, 0, 1.62), 36, (-.2, -4.2, 1.30), (0, 0, 1.62), 36); actor(e, "luod", (0, 0, .04), 0, CR, (0, -2, 0)); particulas(e, t); u = rebote(t, 0, .4); logo(e, 540, 420, 980, lim(t/.12), .75+.25*u); tx(e, "SERVICIOS DIGITALES", 540, 690, 58, BL, sale(t, pal(2, "servicios")-pal(2, "dante")+.1-.05, .3), peso="Bold")
+    nuc(e, exp=1.5, emi=.35); cam(e, t, d, (.35, -4.6, 1.35), (0, 0, 1.62), 36, (-.2, -4.2, 1.30), (0, 0, 1.62), 36); actor(e, "luod", (0, 0, .04), 0, CR, (0, -2, 0)); particulas(e, t); u = rebote(t, 0, .4); logo(e, 540, 420, 900, lim(t/.12), .75+.25*u); tx(e, "SERVICIOS DIGITALES", 540, 645, 58, BL, sale(t, pal(2, "servicios")-pal(2, "dante")+.1-.05, .3), peso="Bold")
 def titulo(e, t, n, s, t0=.1):
     u = sale(t, t0, .3); tx(e, n, 92, 250, 200, RO, u, "l", esc=.8+.2*u); tx(e, s, 400, 250, 76, BL, sale(t, t0+.12, .3), "l", inter=1.05)
 # 3 ─ páginas web: la página se arma sola
@@ -200,10 +202,10 @@ def g1(e, t, d, T_):
 @toma(LIN[7]["a"]-.2)
 def h1(e, t, d, T_):
     i0 = TOM[12][0]; nuc(e, exp=1.5, emi=.3); cam(e, t, d, (.5, -4.7, 1.15), (0, 0, 1.78), 38, (0, -4.3, 1.20), (0, 0, 1.78), 38); es = pal(7, "escr")-i0
-    actor(e, "luod_s" if t > es-.1 else "luod", (0, 0, .04), 0, [(0, CR), (es, ((-.20, -.42, 1.36), (.27, -.10, .98)))], (0, -2, 0), voz=True); particulas(e, t); u = rebote(t, .02, .45); logo(e, 540, 470, 1030, lim(t/.12), .8+.2*u, LT); piso2d(e, .95)
-    for i, s in enumerate(("PÁGINAS WEB", "CHATBOTS CON IA", "SOFTWARE")): a = sale(t, .9+i*.18, .3); tx(e, s, (190, 540, 890)[i], 1560, 34, GR, a, peso="Bold")
+    actor(e, "luod_s" if t > es-.1 else "luod", (0, 0, .04), 0, [(0, CR), (es, ((-.20, -.42, 1.36), (.27, -.10, .98)))], (0, -2, 0), voz=True); particulas(e, t); u = rebote(t, .02, .45); logo(e, 540, 440, 1000, lim(t/.12), .8+.2*u, LT); piso2d(e, .95)
+    for i, s in enumerate(("PÁGINAS WEB", "CHATBOTS CON IA", "SOFTWARE")): a = sale(t, .9+i*.18, .3); tx(e, s, (190, 540, 890)[i], 1585, 34, GR, a, peso="Bold")
     v = rebote(t, es-.05, .4)
-    if v > 0: boton(e, 1440, "ESCRÍBENOS HOY", lim(v), 860+0*int(8*math.sin(t*5)), 64)
+    if v > 0: tx(e, "ESCRÍBENOS *HOY*", 540, 1330, 66, BL, lim(v), esc=.8+.2*v); boton(e, 1455, "", lim(v), 940); im = (TEL, 740); e.sprite(("logo", TEL), lambda: _logo(TEL), 540*K_, 1455*K_, lim(v), im[1]*K_/_logo_w(TEL)*(.8+.2*v+.012*math.sin(t*6)))
     e.osc = 1-rampa(T_, TOTAL-.35, TOTAL-.02)
 TOM.sort(key=lambda x: x[0]); INI = [x[0] for x in TOM]
 def dibuja(m, T_, i=0):
@@ -217,6 +219,6 @@ if __name__ == "__main__":
     if sys.argv[1] == "hoja":
         L = [INI[int(x[1:].split(".")[0])]+float("0."+x.split(".")[1]) * ((INI+[TOTAL])[int(x[1:].split(".")[0])+1]-INI[int(x[1:].split(".")[0])]) if x[0] == "k" else float(x) for x in sys.argv[3].split(",")]; im = [Image.frombytes("RGB", (1080, 1920), m.cuadro(dibuja(m, t, 5))).resize((432, 768), Image.LANCZOS) for t in L]; c = min(6, len(im)); W_ = Image.new("RGB", (432*c, 768*((len(im)+c-1)//c))); [W_.paste(x, (432*(i % c), 768*(i//c))) for i, x in enumerate(im)]; W_.save(sys.argv[2], quality=92)
     else:
-        D, p, n = sys.argv[2], int(sys.argv[3]), int(sys.argv[4]); N = int(TOTAL*FPS); a, b = N*p//n, N*(p+1)//n; f = f"{D}/p{p}.mp4"; q = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "1080x1920", "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "8", "-pix_fmt", "yuv444p", "-threads", "1", f], stdin=subprocess.PIPE)
+        D, p, n = sys.argv[2], int(sys.argv[3]), int(sys.argv[4]); N = int(TOTAL*FPS); a, b = (N*p//n, N*(p+1)//n) if n > 0 else (p, N+n if n < 0 else N); f = f"{D}/p{p}.mp4"; q = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "1080x1920", "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "8", "-pix_fmt", "yuv444p", "-threads", "1", f], stdin=subprocess.PIPE)
         for i in range(a, b): q.stdin.write(m.cuadro(dibuja(m, i/FPS, i)))
         q.stdin.close(); sys.exit(q.wait())
