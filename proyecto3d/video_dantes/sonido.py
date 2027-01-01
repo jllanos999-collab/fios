@@ -33,7 +33,7 @@ while t < fin:
     t += COM; i += 1
 pon(M, TOT-2.3, pad((45, 57, 60, 64), 2.2), .05)
 for k, c in enumerate(C[1:], 1): pon(F, c-.15, soplo(), .10, rng.uniform(-.4, .4))
-for k in (3, 5, 12): pon(F, C[k], golpe(), .5)
+for k in (3, 4, 12): pon(F, C[k], golpe(), .5)
 for k in (2, 6, 7, 9): pon(F, C[k]+.05, golpe(), .22)
 for x in (.1, .8, C[1]+.1, C[1]+.65, C[1]+1.2): pon(F, x, vib(), .07); pon(F, x, blip(1318), .07)
 for x in [C[7]+.7+i*.62 for i in range(4)]+[C[8]+.05+i*.36 for i in range(4)]: pon(F, x, blip(784), .06); pon(F, x+.07, blip(1175), .05)

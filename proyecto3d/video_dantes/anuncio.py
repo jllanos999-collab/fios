@@ -116,15 +116,13 @@ def a3(e, t, d, T_):
 # 2 ─ Luo
 @toma(LIN[1]["b"]+.28)
 def b1(e, t, d, T_):
-    lz = pal(2, "soy")-TOM[3][0]-.25; k = rampa(t, lz-.35, lz); nuc(e, exp=mix(.25, 1.65, k)*(1 if t > lz or int(t*18) % 3 else .5), borde=(1.1, .12, .1)); cam(e, t, d, (.9, -4.3, .55), (0, 0, 1.05), 31, (.25, -3.2, .85), (0, 0, 1.18), 31); actor(e, "luo", (0, 0, .04), 8, [(0, AB), (lz+.05, CR)], (0, mix(14, -2, rampa(t, lz-.1, lz+.25)), 0), t=t, pecho=(0, mix(5, 0, rampa(t, lz-.1, lz+.3)), 0)); particulas(e, t)
-    u = rebote(t, lz+.15, .35)
-    if u > 0: tx(e, "LUO", 540, 1400, 250, BL, 1, esc=.75+.25*u)
-@toma(pal(2, "y", 1)-.06)
+    lz = pal(2, "somos")-TOM[3][0]-.25; k = rampa(t, lz-.35, lz); nuc(e, exp=mix(.25, 1.65, k)*(1 if t > lz or int(t*18) % 3 else .5), borde=(1.1, .12, .1)); cam(e, t, d, (.9, -4.3, .55), (0, 0, 1.05), 31, (.25, -3.2, .85), (0, 0, 1.18), 31); actor(e, "luo", (0, 0, .04), 8, [(0, AB), (lz+.05, CR)], (0, mix(14, -2, rampa(t, lz-.1, lz+.25)), 0), t=t, pecho=(0, mix(5, 0, rampa(t, lz-.1, lz+.3)), 0)); particulas(e, t)
+@toma(pal(2, "y", 1)-.14)
 def b2(e, t, d, T_):
     nuc(e, dof=.9); cam(e, t, d, (-.55, -2.25, 1.62), (-.03, 0, 1.47), 31, (-.25, -1.95, 1.60), (-.03, 0, 1.49), 31); actor(e, "luo_s", (0, 0, .04), -6, [(0, CR), (.15, ((-.19, -.40, 1.40), (.24, -.10, 1.0)))], (4, -1, 0), voz=True)
 @toma(pal(2, "dante")-.1)
 def b3(e, t, d, T_):
-    nuc(e, exp=1.5, emi=.35); cam(e, t, d, (.35, -4.6, 1.35), (0, 0, 1.62), 36, (-.2, -4.2, 1.30), (0, 0, 1.62), 36); actor(e, "luo", (0, 0, .04), 0, CR, (0, -2, 0)); particulas(e, t); u = rebote(t, 0, .4); logo(e, 540, 420, 980, lim(t/.12), .75+.25*u); tx(e, "SERVICIOS DIGITALES", 540, 690, 58, BL, sale(t, pal(2, "servicios")-TOM[5][0]-.05, .3), peso="Bold")
+    nuc(e, exp=1.5, emi=.35); cam(e, t, d, (.35, -4.6, 1.35), (0, 0, 1.62), 36, (-.2, -4.2, 1.30), (0, 0, 1.62), 36); actor(e, "luo", (0, 0, .04), 0, CR, (0, -2, 0)); particulas(e, t); u = rebote(t, 0, .4); logo(e, 540, 420, 980, lim(t/.12), .75+.25*u); tx(e, "SERVICIOS DIGITALES", 540, 690, 58, BL, sale(t, pal(2, "servicios")-pal(2, "dante")+.1-.05, .3), peso="Bold")
 def titulo(e, t, n, s, t0=.1):
     u = sale(t, t0, .3); tx(e, n, 92, 250, 200, RO, u, "l", esc=.8+.2*u); tx(e, s, 400, 250, 76, BL, sale(t, t0+.12, .3), "l", inter=1.05)
 # 3 ─ páginas web: la página se arma sola
@@ -210,8 +208,8 @@ def h1(e, t, d, T_):
 TOM.sort(key=lambda x: x[0]); INI = [x[0] for x in TOM]
 def dibuja(m, T_, i=0):
     k = bisect.bisect_right(INI, T_+1e-6)-1; ini, f = TOM[k]; fin = INI[k+1] if k+1 < len(INI) else TOTAL; e = Escena(i, T_-ini); e.T = T_; f(e, T_-ini, fin-ini, T_)
-    if k < 12: piso2d(e, .8); k == 3 or subt(e, T_)
-    fl = max(0, 1-(T_-ini)/.13) if k in (2, 3, 5, 9, 12) else 0
+    if k < 12: piso2d(e, .8); subt(e, T_)
+    fl = max(0, 1-(T_-ini)/.13) if k in (2, 3, 4, 9, 12) else 0
     if fl > 0: e.sprite(("rojo",), lambda: Image.new("RGBA", (8, 8), (255, 40, 40, 255)), 960, 1707, fl*.45, 430)
     return e
 if __name__ == "__main__":
