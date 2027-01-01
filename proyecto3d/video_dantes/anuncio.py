@@ -116,20 +116,20 @@ def a3(e, t, d, T_):
 # 2 ─ Luo
 @toma(LIN[1]["b"]+.28)
 def b1(e, t, d, T_):
-    lz = pal(2, "somos")-TOM[3][0]-.25; k = rampa(t, lz-.35, lz); nuc(e, exp=mix(.25, 1.65, k)*(1 if t > lz or int(t*18) % 3 else .5), borde=(1.1, .12, .1)); cam(e, t, d, (.9, -4.3, .55), (0, 0, 1.05), 31, (.25, -3.2, .85), (0, 0, 1.18), 31); actor(e, "luo", (0, 0, .04), 8, [(0, AB), (lz+.05, CR)], (0, mix(14, -2, rampa(t, lz-.1, lz+.25)), 0), t=t, pecho=(0, mix(5, 0, rampa(t, lz-.1, lz+.3)), 0)); particulas(e, t)
+    lz = pal(2, "somos")-TOM[3][0]-.25; k = rampa(t, lz-.35, lz); nuc(e, exp=mix(.25, 1.65, k)*(1 if t > lz or int(t*18) % 3 else .5), borde=(1.1, .12, .1)); cam(e, t, d, (.9, -4.3, .55), (0, 0, 1.05), 31, (.25, -3.2, .85), (0, 0, 1.18), 31); actor(e, "luod", (0, 0, .04), 8, [(0, AB), (lz+.05, CR)], (0, mix(14, -2, rampa(t, lz-.1, lz+.25)), 0), t=t, pecho=(0, mix(5, 0, rampa(t, lz-.1, lz+.3)), 0)); particulas(e, t)
 @toma(pal(2, "y", 1)-.14)
 def b2(e, t, d, T_):
-    nuc(e, dof=.9); cam(e, t, d, (-.55, -2.25, 1.62), (-.03, 0, 1.47), 31, (-.25, -1.95, 1.60), (-.03, 0, 1.49), 31); actor(e, "luo_s", (0, 0, .04), -6, [(0, CR), (.15, ((-.19, -.40, 1.40), (.24, -.10, 1.0)))], (4, -1, 0), voz=True)
+    nuc(e, dof=.9); cam(e, t, d, (-.55, -2.25, 1.62), (-.03, 0, 1.47), 31, (-.25, -1.95, 1.60), (-.03, 0, 1.49), 31); actor(e, "luod_s", (0, 0, .04), -6, [(0, CR), (.15, ((-.19, -.40, 1.40), (.24, -.10, 1.0)))], (4, -1, 0), voz=True)
 @toma(pal(2, "dante")-.1)
 def b3(e, t, d, T_):
-    nuc(e, exp=1.5, emi=.35); cam(e, t, d, (.35, -4.6, 1.35), (0, 0, 1.62), 36, (-.2, -4.2, 1.30), (0, 0, 1.62), 36); actor(e, "luo", (0, 0, .04), 0, CR, (0, -2, 0)); particulas(e, t); u = rebote(t, 0, .4); logo(e, 540, 420, 980, lim(t/.12), .75+.25*u); tx(e, "SERVICIOS DIGITALES", 540, 690, 58, BL, sale(t, pal(2, "servicios")-pal(2, "dante")+.1-.05, .3), peso="Bold")
+    nuc(e, exp=1.5, emi=.35); cam(e, t, d, (.35, -4.6, 1.35), (0, 0, 1.62), 36, (-.2, -4.2, 1.30), (0, 0, 1.62), 36); actor(e, "luod", (0, 0, .04), 0, CR, (0, -2, 0)); particulas(e, t); u = rebote(t, 0, .4); logo(e, 540, 420, 980, lim(t/.12), .75+.25*u); tx(e, "SERVICIOS DIGITALES", 540, 690, 58, BL, sale(t, pal(2, "servicios")-pal(2, "dante")+.1-.05, .3), peso="Bold")
 def titulo(e, t, n, s, t0=.1):
     u = sale(t, t0, .3); tx(e, n, 92, 250, 200, RO, u, "l", esc=.8+.2*u); tx(e, s, 400, 250, 76, BL, sale(t, t0+.12, .3), "l", inter=1.05)
 # 3 ─ páginas web: la página se arma sola
 @toma(LIN[3]["a"]-.18)
 def c1(e, t, d, T_):
     i0 = TOM[6][0]; nuc(e, exp=1.65); cam(e, t, d, (.45, -6.0, 1.45), (.0, 0, 1.32), 38, (-.35, -5.3, 1.40), (.0, 0, 1.34), 38); s = [pal(3, "modernas")-i0, pal(3, "rápidas")-i0, pal(3, "y")-i0]
-    actor(e, "luo_s", (-.60, -.35, .04), 24, [(0, AB), (.25, ((-.05, -.42, 1.50), (.42, -.10, .95)))], (18, -2, 0), voz=True, t=e.T); particulas(e, t, 14)
+    actor(e, "luod_s", (-.60, -.35, .04), 24, [(0, AB), (.25, ((-.05, -.42, 1.50), (.42, -.10, .95)))], (18, -2, 0), voz=True, t=e.T); particulas(e, t, 14)
     M = T(.24, .55, 1.74)@Rz(-7+2*math.sin(t*.8))@Es(.44+.44*rebote(t, .1, .4)); N = M; bl(e, N, (0, .03, 0), (1.66, .05, 1.96), "#16171E", .3); bl(e, N, (0, -.004, .92), (1.66, .03, .12), "#2A2C38", .8)
     for i, c in enumerate(("#FF4A48", "#F3B23C", "#5CC070")): e.pon(("pt", c), lambda c=c: Malla().cil((0, 0, 0), .022, .02, c, v=14, rot=Rx(90), emi=1.2), N@T(-.75+i*.07, -.024, .92))
     bl(e, N, (.12, -.02, .92), (1.1, .01, .06), "#15161C", .5); r = s[2]+.2; H = "#E0262B" if t < r else ("#E0262B", "#2F7BD9", "#2E9E62")[int((t-r)/.33) % 3]
@@ -168,7 +168,7 @@ def d2(e, t, d, T_):
 @toma(LIN[5]["a"]-.18)
 def f1(e, t, d, T_):
     i0 = TOM[9][0]; q = pal(5, "tu")-i0; nuc(e, exp=1.65); cam(e, t, d, (.4, -5.6, 1.5), (0, 0, 1.38), 37, (-.2, -4.9, 1.45), (0, 0, 1.40), 37); k = rampa(t, q-.1, q+.35)
-    actor(e, "luo_a", (-.50, -.25, .04), 22, [(0, AB), (.2, ((-.12, -.42, 1.28), (.34, -.34, 1.30)))], (20, 0, 0), voz=True); M = T(.36, .25, 1.60)@Rz(-14+4*math.sin(t*.9))
+    actor(e, "luod_a", (-.50, -.25, .04), 22, [(0, AB), (.2, ((-.12, -.42, 1.28), (.34, -.34, 1.30)))], (20, 0, 0), voz=True); M = T(.36, .25, 1.60)@Rz(-14+4*math.sin(t*.9))
     for p, s, v in (((0, 0, .0), .95, 40), ((.20, .05, .56), .60, -63), ((-.16, .05, -.57), .60, -63)): u = rebote(t, .2+(1.05-s)*.6, .4); P(e, "engrane", M@T(*p)@Ry(t*v)@Es(max(.001, s*u))); 
     particulas(e, t, 14); titulo(e, t, "03", "SOFTWARE\nA MEDIDA")
 @toma(pal(5, "tu")-.1)
@@ -189,7 +189,7 @@ def f2(e, t, d, T_):
 @toma(LIN[6]["a"]-.18)
 def g1(e, t, d, T_):
     i0 = TOM[11][0]; s = pal(6, "la")-i0; nuc(e, exp=1.8, espejo=.5, radio=2.0); h = 3.4*suave((t-s)/(d-s+.6))**1.1 if t > s else 0.; e.centro = V(0, 0, 1+h); cam(e, t, d, (.5, -3.0, 1.35), (0, 0, 1.30), 36, (-.35, -3.7, .95), (0, 0, 1.45), 36); e.ojo = e.ojo+V(0, 0, h*.93); e.obj = e.obj+V(0, 0, h)
-    B = actor(e, "luo_a", (0, 0, .04+h), 6, [(0, ((-.16, -.38, 1.20), (.27, -.10, .95))), (s, ((-.24, -.34, 1.62), (.27, -.10, .95)))], (-6, -2-5*rampa(t, s, s+.4), 0), voz=True); p = mano(B, "R", ART2)+V(0, -.03, .17); b = 1+.08*math.sin(t*6); k = rebote(t, .15, .4); bola(e, p, .075*b*k+.001, "#FFB0A0", 4, som=False); bola(e, p, .115*b*k+.001, "#FF2226", 1.2, alfa=.35, som=False)
+    B = actor(e, "luod_a", (0, 0, .04+h), 6, [(0, ((-.16, -.38, 1.20), (.27, -.10, .95))), (s, ((-.24, -.34, 1.62), (.27, -.10, .95)))], (-6, -2-5*rampa(t, s, s+.4), 0), voz=True); p = mano(B, "R", ART2)+V(0, -.03, .17); b = 1+.08*math.sin(t*6); k = rebote(t, .15, .4); bola(e, p, .075*b*k+.001, "#FFB0A0", 4, som=False); bola(e, p, .115*b*k+.001, "#FF2226", 1.2, alfa=.35, som=False)
     for i in range(3): a = rad(t*170+i*120); bola(e, p+V(.16*math.cos(a), .16*math.sin(a), .04*math.sin(a*2)), .014, "#FFFFFF", 3, som=False)
     cilindro(e, (0, 0, h-.06), .62, .1, "#1B1B21", met=.3); cilindro(e, (0, 0, h-.005), .64, .03, "#FF2226", 3.)
     if h > .02:
@@ -200,7 +200,7 @@ def g1(e, t, d, T_):
 @toma(LIN[7]["a"]-.2)
 def h1(e, t, d, T_):
     i0 = TOM[12][0]; nuc(e, exp=1.5, emi=.3); cam(e, t, d, (.5, -4.7, 1.15), (0, 0, 1.78), 38, (0, -4.3, 1.20), (0, 0, 1.78), 38); es = pal(7, "escr")-i0
-    actor(e, "luo_s" if t > es-.1 else "luo", (0, 0, .04), 0, [(0, CR), (es, ((-.20, -.42, 1.36), (.27, -.10, .98)))], (0, -2, 0), voz=True); particulas(e, t); u = rebote(t, .02, .45); logo(e, 540, 470, 1030, lim(t/.12), .8+.2*u, LT); piso2d(e, .95)
+    actor(e, "luod_s" if t > es-.1 else "luod", (0, 0, .04), 0, [(0, CR), (es, ((-.20, -.42, 1.36), (.27, -.10, .98)))], (0, -2, 0), voz=True); particulas(e, t); u = rebote(t, .02, .45); logo(e, 540, 470, 1030, lim(t/.12), .8+.2*u, LT); piso2d(e, .95)
     for i, s in enumerate(("PÁGINAS WEB", "CHATBOTS CON IA", "SOFTWARE")): a = sale(t, .9+i*.18, .3); tx(e, s, (190, 540, 890)[i], 1560, 34, GR, a, peso="Bold")
     v = rebote(t, es-.05, .4)
     if v > 0: boton(e, 1440, "ESCRÍBENOS HOY", lim(v), 860+0*int(8*math.sin(t*5)), 64)

@@ -6,6 +6,11 @@ HUE = ["hips", "spine", "chest", "neck", "head", "upperarm.L", "forearm.L", "han
 ART = {}
 for s, x in (("L", 1), ("R", -1)): ART.update({"sh"+s: V(x*.185, 0, 1.375), "el"+s: V(x*.30, 0, 1.14), "wr"+s: V(x*.40, -.01, .965), "hd"+s: V(x*.45, -.015, .87), "hp"+s: V(x*.095, 0, .9), "kn"+s: V(x*.125, 0, .53), "an"+s: V(x*.15, 0, .1)})
 COL = dict(piel="#E0AC82", pielo="#B98560", pelo="#B9B3C2", pelo2="#9A94A8", rojo="#8F2429", rojo2="#6E181D", rojo3="#A12E32", negro="#1E1F23", negro2="#15161A", pant="#2B2B2F", rod="#1B1D22", bota="#26262A", suela="#17171A", gris="#6A6B70", plata="#D4D2D8", plata2="#9C9AA3", ojo="#08080A", guante="#212226")
+COL.update(forro=COL["rojo2"], canto=COL["rojo3"], cejas=COL["piel"]); NEON = (0, 0); UNIFORME = False
+def uniforme_dantes():
+    """Uniforme del personaje de Dante's: pelo negro, chaqueta negra con circuitos rojos y audífonos con luz."""
+    global NEON, UNIFORME
+    UNIFORME, NEON = True, (2.0, 0); COL.update(pelo="#23232B", pelo2="#17171D", rojo="#2A2B33", rojo2="#1C1D23", rojo3="#383A45", forro="#8C161B", canto="#FF2226", negro="#131317", plata="#30313A", plata2="#1D1E24", neon="#FF2226", guante="#26272E")
 def hexl(h): h = h.lstrip('#'); return tuple((int(h[i:i+2], 16)/255)**2.2 for i in (0, 2, 4))
 def hue(a, b=None, w=0.):
     """Un hueso, o mezcla de dos (w = peso del segundo), en un solo número."""
@@ -88,7 +93,7 @@ def cabeza(K):
         a, b = A[max(i-1, 0)], A[min(i+1, len(A)-1)]; t = nor(V(b[0]-a[0], 0, b[1]-a[1])); o = V(-t[2], 0, t[0]); p = V(x, .018, z); R.append([p+V(0, -.017, 0)-o*.005, p+V(0, -.013, 0)+o*.007, p+V(0, .013, 0)+o*.007, p+V(0, .017, 0)-o*.005])
     K.piel(R, [h]*len(R), "negro")
     for x in (1, -1):
-        c = lambda d: V(x*d, .008, 1.632); e = V(x, 0, .05); K.piel([anillo(c(.100), e, .040, .046, 10), anillo(c(.123), e, .046, .053, 10)], [h]*2, "negro2", tapa=(True, True)); K.piel([anillo(c(.123), e, .051, .058, 10), anillo(c(.142), e, .051, .058, 10), anillo(c(.153), e, .040, .046, 10)], [h]*3, lambda i, j: "plata" if i else "plata2", tapa=(True, True), em=(0, .25)); K.caja((x*.139, .018, 1.69), (.014, .026, .05), "plata2", h, em=(0, .25)); K.piel([anillo(c(.153), e, .022, .026, 10), anillo(c(.1555), e, .020, .024, 10)], [h]*2, "plata2", tapa=(False, True))
+        c = lambda d: V(x*d, .008, 1.632); e = V(x, 0, .05); K.piel([anillo(c(.100), e, .040, .046, 10), anillo(c(.123), e, .046, .053, 10)], [h]*2, "negro2", tapa=(True, True)); K.piel([anillo(c(.123), e, .051, .058, 10), anillo(c(.142), e, .051, .058, 10), anillo(c(.153), e, .040, .046, 10)], [h]*3, lambda i, j: "plata" if i else "plata2", tapa=(True, True), em=(0, .25)); UNIFORME and (K.piel([anillo(c(.136), e, .0530, .060, 10), anillo(c(.1435), e, .0530, .060, 10)], [h]*2, "neon", em=NEON), signo(K, c(.1555), V(0, x, 0), V(0, 0, 1), V(x, 0, 0), .024, .0058, h)); K.caja((x*.139, .018, 1.69), (.014, .026, .05), "plata2", h, em=(0, .25)); K.piel([anillo(c(.153), e, .022, .026, 10), anillo(c(.1555), e, .020, .024, 10)], [h]*2, "plata2", tapa=(False, True))
 def torso(K):
     ch, hp = hue("chest"), hue("hips"); mz = hue("hips", "chest", .5); sim = lambda L: [V(*p) for p in L]+[V(-p[0], *p[1:]) for p in L[-2:0:-1]]
     n_, he = hue("neck"), hue("head"); K.piel([anillo((0, .012, 1.385), (0, 0, 1), .078, .066, 8, math.pi/8), anillo((0, .010, 1.45), (0, 0, 1), .054, .053, 8, math.pi/8), anillo((0, .004, 1.56), (0, 0, 1), .051, .052, 8, math.pi/8)], [ch, hue("chest", "head", .25), he], "piel")
@@ -103,10 +108,11 @@ def torso(K):
     J = [((.142, -.128, .905), (.178, -.100, .935), (.203, -.01, .94), (.135, .112, .935), (0, .128, .93)), ((.124, -.133, 1.0), (.160, -.10, 1.0), (.182, -.005, 1.0), (.12, .104, 1.0), (0, .116, 1.0)), ((.096, -.124, 1.13), (.124, -.09, 1.13), (.139, 0, 1.13), (.098, .09, 1.13), (0, .099, 1.13)),
          ((.078, -.132, 1.245), (.138, -.108, 1.25), (.170, 0, 1.25), (.125, .100, 1.25), (0, .112, 1.25)), ((.072, -.118, 1.345), (.142, -.100, 1.345), (.188, 0, 1.345), (.14, .095, 1.345), (0, .11, 1.345)), ((.066, -.062, 1.418), (.125, -.045, 1.428), (.178, 0, 1.418), (.12, .055, 1.43), (0, .068, 1.435))]
     Q = [[V(*p) for p in f]+[V(-p[0], *p[1:]) for p in f[-2::-1]] for f in J]; hs = [hp, hp, mz, ch, ch, ch]; cj = lambda i, j: "rojo2" if (i, j) in ((3, 1), (3, 6), (1, 0), (1, 7)) else "rojo"
-    K.piel(Q, hs, cj, cerrado=False); cen = V(0, 0, 0); D = [[p*V(.94, .93, 1) for p in f] for f in Q]; K.piel(D, hs, "rojo2", cerrado=False, vuelta=True)
+    K.piel(Q, hs, cj, cerrado=False); cen = V(0, 0, 0); D = [[p*V(.94, .93, 1) for p in f] for f in Q]; K.piel(D, hs, "forro", cerrado=False, vuelta=True)
     for L, M in ((0, 0), (-1, -1)):
-        for i in range(5): a, b, c_, d = Q[i][L], Q[i+1][L], D[i+1][L], D[i][L]; q = [a, b, c_, d]; w = [hs[i], hs[i+1], hs[i+1], hs[i]]; K.cara(q if L else q[::-1], "rojo3", w if L else w[::-1])
+        for i in range(5): a, b, c_, d = Q[i][L], Q[i+1][L], D[i+1][L], D[i][L]; q = [a, b, c_, d]; w = [hs[i], hs[i+1], hs[i+1], hs[i]]; K.cara(q if L else q[::-1], "canto", w if L else w[::-1], NEON)
     for j in range(8): K.cara([Q[0][j+1], Q[0][j], D[0][j], D[0][j+1]], "rojo2", hp)
+    if UNIFORME: circuitos(K, Q)
     for x in (1, -1):
         # solapa en punta
         a, b, c_, d = V(x*.064, -.083, 1.415), V(x*.150, -.108, 1.378), V(x*.160, -.122, 1.352), V(x*.080, -.146, 1.232); p = [a, d, c_, b]; p = p if x > 0 else p[::-1]; m = V(x*.073, -.140, 1.33); q = [[a, m, b], [b, m, c_], [m, d, c_]]
@@ -116,14 +122,39 @@ def torso(K):
         # cuello levantado
         ba = [V(x*.062, -.080, 1.408), V(x*.100, -.030, 1.420), V(x*.082, .045, 1.428), V(0, .066, 1.432)]; ar = [V(x*.160, -.092, 1.478), V(x*.138, -.020, 1.530), V(x*.100, .070, 1.548), V(0, .098, 1.552)]
         for i in range(3):
-            A, B_, C, D_ = ba[i], ba[i+1], ar[i+1], ar[i]; o = [A, B_, C, D_]; K.cara(o if x > 0 else o[::-1], "rojo3" if i == 0 else "rojo", ch); k = lambda p: p*V(.93, .93, 1)+V(0, -.001, .003); I = [k(A), k(D_), k(C), k(B_)]; K.cara(I if x > 0 else I[::-1], "rojo2" if i else "rojo", ch); T = [D_, C, k(C), k(D_)]; K.cara(T if x > 0 else T[::-1], "rojo3", ch)
-        T = [ba[0], ar[0], ar[0]*V(.93, .93, 1)+V(0, -.001, .003), ba[0]*V(.93, .93, 1)+V(0, -.001, .003)]; K.cara(T if x > 0 else T[::-1], "rojo3", ch)
+            A, B_, C, D_ = ba[i], ba[i+1], ar[i+1], ar[i]; o = [A, B_, C, D_]; K.cara(o if x > 0 else o[::-1], "rojo3" if i == 0 else "rojo", ch); k = lambda p: p*V(.93, .93, 1)+V(0, -.001, .003); I = [k(A), k(D_), k(C), k(B_)]; K.cara(I if x > 0 else I[::-1], "forro" if UNIFORME or i else "rojo", ch); T = [D_, C, k(C), k(D_)]; K.cara(T if x > 0 else T[::-1], "canto", ch, NEON)
+        T = [ba[0], ar[0], ar[0]*V(.93, .93, 1)+V(0, -.001, .003), ba[0]*V(.93, .93, 1)+V(0, -.001, .003)]; K.cara(T if x > 0 else T[::-1], "canto", ch, NEON)
+def linea(K, P, N, an, hs, col="neon", nodo=True):
+    """Tira luminosa que sigue una superficie: puntos, normales y ancho."""
+    P = [p+nor(n)*.0035 for p, n in zip(P, N)]
+    for i in range(len(P)-1):
+        t = nor(P[i+1]-P[i]); a, b = (nor(np.cross(nor(N[j]), t))*an/2 for j in (i, i+1)); K.cara([P[i]-a, P[i+1]-b+t*an*.4, P[i+1]+b+t*an*.4, P[i]+a][::-1], col, [hs[i], hs[i+1], hs[i+1], hs[i]], NEON)
+    if nodo:
+        n = nor(N[-1]); u = nor(np.cross(n, V(0, 0, 1))); w = np.cross(u, n); r_ = an*1.7; c = P[-1]; K.cara([c+u*r_*math.cos(q)+w*r_*math.sin(q)+n*.001 for q in np.linspace(0, 2*math.pi, 9)[:-1]], "#F3F4F8", hs[-1], (1.2, 0))
+def signo(K, c, u, w, n, e, an, h):
+    """El </> del logo."""
+    for L in (((-.55, .5), (-1, 0), (-.55, -.5)), ((.55, .5), (1, 0), (.55, -.5)), ((.2, .62), (-.2, -.62))): linea(K, [c+u*a*e+w*b*e for a, b in L], [n]*len(L), an, [h]*len(L), nodo=False)
+def circuitos(K, Q):
+    Q = np.array(Q)
+    def S(v, u):                                          # v: fila (abajo-arriba), u: columna (derecha-espalda-izquierda)
+        i, j = min(int(v), len(Q)-2), min(int(u), Q.shape[1]-2); a, b = v-i, u-j; p = (Q[i, j]*(1-b)+Q[i, j+1]*b)*(1-a)+(Q[i+1, j]*(1-b)+Q[i+1, j+1]*b)*a; n = np.cross(Q[i, j+1]-Q[i, j], Q[i+1, j]-Q[i, j]); c = V(0, 0, p[2]); n = n if n@(p-c) > 0 else -n; w = np.interp(v, [0, 1, 2, 3, 5], [0, 0, .5, 1, 1]); return p, nor(n), hue("hips", "chest", w)
+    def camino(L, an):
+        R = []
+        for (v0, u0), (v1, u1) in zip(L, L[1:]):         # puntos extra en cada doblez de la tela
+            cs = sorted({0.}|{(k-v0)/(v1-v0) for k in range(7) if v1 != v0 and 0 < (k-v0)/(v1-v0) < 1}|{(k-u0)/(u1-u0) for k in range(10) if u1 != u0 and 0 < (k-u0)/(u1-u0) < 1}); R += [S(v0+(v1-v0)*c, u0+(u1-u0)*c) for c in cs]
+        R.append(S(*L[-1])); linea(K, [q[0] for q in R], [q[1] for q in R], an, [q[2] for q in R])
+    for m in (lambda u: u, lambda u: 8-u):
+        for L, an in (([(.06, .55), (.8, .55), (1.25, .95), (1.85, .95)], .007), ([(.06, 1.35), (1.1, 1.35), (1.6, 1.75), (2.7, 1.75)], .007), ([(.06, 2.5), (1.3, 2.5), (1.9, 2.15), (3.5, 2.15)], .008), ([(.06, 3.3), (.9, 3.3), (1.4, 2.9), (2.6, 2.9)], .007)): camino([(v, m(u)) for v, u in L], an)
+    p, n, h = S(3.55, 4.0001); signo(K, V(0, p[1], p[2]), V(-1, 0, 0), V(0, 0, 1), V(0, 1, 0), .085, .014, h)
 DEDOS = dict(suelta=(38, 42, 46, 52, 20), senala=(4, 88, 92, 95, 40), abierta=(4, 2, 4, 8, -12), puno=(85, 88, 90, 92, 45))
 def brazo(K, s, gesto):
     x = 1 if s == "L" else -1; sh, el, wr, hd = (ART[k+s] for k in ("sh", "el", "wr", "hd")); ch, ua, fa = hue("chest"), hue("upperarm."+s), hue("forearm."+s); e1, e2 = nor(el-sh), nor(wr-el); em = nor(e1+e2); g = math.pi/6
     A = lambda p, e, a, b, gi=g: anillo(p, e, a, b, 6, gi)
     K.piel([A(V(x*.125, .0, 1.375), V(x, 0, -.35), .052, .070), A(sh+V(x*.010, 0, -.006), V(x*.8, 0, -.8), .064, .080), A(sh+e1*.09, e1, .064, .072), A(sh+e1*.185, e1, .060, .065), A(el+em*.004, em, .061, .066), A(el+e2*.035, e2, .068, .071), A(el+e2*.048, e2, .060, .063)], [ch, hue("chest", "upperarm."+s, .5), ua, ua, hue("upperarm."+s, "forearm."+s, .5), fa, fa], lambda i, j: "rojo2" if (i, j % 6) in ((3, 1), (4, 4), (2, 0 if x > 0 else 2)) else "rojo")
     K.piel([A(el+e2*.040, e2, .060, .064), A(el+e2*.036, e2, .078, .082), A(el+e2*.108, e2, .074, .077), A(el+e2*.110, e2, .058, .060)], [fa]*4, lambda i, j: "rojo3" if i == 1 and j % 3 == 1 else ("rojo2" if i != 1 else "rojo"))
+    if UNIFORME:
+        R = A(el+e2*.036, e2, .0795, .0835); R2 = A(el+e2*.050, e2, .0785, .0825); K.piel([R, R2], [fa]*2, "neon", em=NEON)
+        q = nor(V(x, 0, .45)-e1*(V(x, 0, .45)@e1)); linea(K, [sh+e1*a+q*b for a, b in ((.075, .0665), (.13, .0625), (.185, .0605))], [q]*3, .008, [ua]*3); q2 = nor(q*.75+V(0, -.66, 0)); linea(K, [sh+e1*a+q2*b for a, b in ((.10, .066), (.15, .0625), (.20, .0615))], [q2]*3, .006, [ua]*3)
     K.piel([A(el+e2*.085, e2, .050, .052), A(el+e2*.14, e2, .047, .049), A(wr-e2*.012, e2, .033, .037)], [fa]*3, "piel", tapa=(True, False))
     K.piel([A(wr-e2*.034, e2, .036, .040), A(wr-e2*.036, e2, .046, .050), A(wr+e2*.010, e2, .042, .047), A(wr+e2*.012, e2, .032, .038)], [fa]*4, lambda i, j: "guante" if i == 1 else "negro2")
     h = hue("hand."+s); d = nor(hd-wr); ou = nor(np.cross(d, V(0, 1, 0)))*x; ou = ou if ou[0]*x > 0 else -ou; fr = nor(np.cross(ou, d)); fr = fr if fr[1] < 0 else -fr   # ou: dorso de la mano; fr: lado del pulgar
@@ -168,8 +199,8 @@ def oclusion(P, N, T, mx=.20, n=40):
         h = np.cross(D[:, None], e2[None]); de = (h*e1).sum(-1); inv = np.where(np.abs(de) > 1e-12, 1/np.where(np.abs(de) > 1e-12, de, 1), 0); s = o-a; U = (h*s).sum(-1)*inv; c = np.cross(s, e1); W = (D@c.T)*inv; t = (c*e2).sum(-1)*inv; hit = (inv != 0) & (U >= 0) & (W >= 0) & (U+W <= 1) & (t > 1e-4); t = np.where(hit, t, 9).min(1); out[q] = np.clip(t/mx, 0, 1).mean()
     return out
 if __name__ == "__main__":
-    d = sys.argv[1]; rapido = "rapido" in sys.argv; sal = dict(art=np.array([ART[k] for k in sorted(ART)], 'f8'), artn=np.array(sorted(ART)))
+    d = sys.argv[1]; pre = "luod" if "dantes" in sys.argv else "luo"; pre == "luo" or uniforme_dantes(); rapido = "rapido" in sys.argv; sal = dict(art=np.array([ART[k] for k in sorted(ART)], 'f8'), artn=np.array(sorted(ART)))
     for nom, der, izq in (("luo", "suelta", "suelta"), ("luo_s", "senala", "suelta"), ("luo_a", "abierta", "abierta"), ("luo_p", "puno", "puno"))[:1 if rapido else 4]:
         K = construye(der, izq); T = np.array(K.t); H = np.array(K.h, 'f8'); C = np.c_[np.array(K.c), np.array(K.e)]; P, H, k = parte(T, H, np.arange(len(T))); N = np.cross(P[:, 1]-P[:, 0], P[:, 2]-P[:, 0]); N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12); p = P.reshape(-1, 3); n = np.repeat(N, 3, 0); c = np.repeat(C[k], 3, 0)
-        clave = np.round(np.c_[p, n], 4); _, ia, inv = np.unique(clave, axis=0, return_index=True, return_inverse=True); q = (p[ia]*.96+np.repeat(P.mean(1), 3, 0)[ia]*.04); ao = oclusion(q, n[ia], T)[inv.ravel()] if not rapido else np.ones(len(p)); c[:, :3] *= (.30+.70*ao[:, None]**1.15); sal[nom] = np.c_[p, n, c, H.ravel()].astype('f4'); print(nom, len(T), "caras;", len(P), "con detalle")
-    np.savez(os.path.join(d, "luo2.npz"), **sal)
+        clave = np.round(np.c_[p, n], 4); _, ia, inv = np.unique(clave, axis=0, return_index=True, return_inverse=True); q = (p[ia]*.96+np.repeat(P.mean(1), 3, 0)[ia]*.04); ao = oclusion(q, n[ia], T)[inv.ravel()] if not rapido else np.ones(len(p)); c[:, :3] *= np.where(c[:, 3:4] > .5, 1, .30+.70*ao[:, None]**1.15); sal[nom.replace("luo", pre)] = np.c_[p, n, c, H.ravel()].astype('f4'); print(nom, len(T), "caras;", len(P), "con detalle")
+    np.savez(os.path.join(d, "luo2.npz" if pre == "luo" else "luo2_dantes.npz"), **sal)

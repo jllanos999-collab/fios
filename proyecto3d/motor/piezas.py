@@ -249,8 +249,8 @@ _L = {}
 def abre_elenco(ruta):
     L = cargar_luo(ruta); m = Malla(); m.d.append(L["a"]); _L["luo"] = m
     for n, (c, x) in ELENCO.items(): _L[n] = persona(dict(L, a=L["a"], mat=np.where(np.isin(L["mat"], ("hair", "eye")), "X", L["mat"])), c, None); M = _L[n]; a = M.d[0]; keep = ~((a[:, 11] == hd) & np.isin(_mats_vivos(L), ("hair", "eye"))) ; t = np.repeat(keep.reshape(-1, 3).all(1), 3); M.d[0] = a[t]; x(M)
-    f2 = os.path.join(os.path.dirname(ruta), "luo2.npz")
-    if os.path.exists(f2):                            # diseño nuevo de Luo; el resto del elenco usa el cuerpo anterior
+    import glob
+    for f2 in glob.glob(os.path.join(os.path.dirname(ruta), "luo2*.npz")):   # Luo nuevo y sus uniformes; el resto del elenco usa el cuerpo anterior
         z = np.load(f2); ART2.update({str(n): v for n, v in zip(z["artn"], z["art"])})
         for n in z.files:
             if n.startswith("luo"): m = Malla(); m.d.append(z[n]); _L[n] = m
