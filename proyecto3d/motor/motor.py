@@ -69,20 +69,20 @@ ART = {}
 for _s, _x in (("L", 1), ("R", -1)): ART.update({"sh"+_s: V(_x*.24, 0, 1.38), "el"+_s: V(_x*.33, 0, 1.10), "wr"+_s: V(_x*.40, -.01, .86), "hd"+_s: V(_x*.43, -.015, .74), "hp"+_s: V(_x*.11, 0, .9), "kn"+_s: V(_x*.13, 0, .5), "an"+_s: V(_x*.15, 0, .1)})
 def ik(a, b, meta, l1, l2, polo):
     d = meta-a; D = lim(np.linalg.norm(d), abs(l1-l2)+.01, l1+l2-.004); u = nor(d); x = (l1*l1-l2*l2+D*D)/(2*D); h = math.sqrt(max(l1*l1-x*x, 0)); p = polo-a; p = nor(p-u*(p@u)); return a+u*x+p*h, a+u*D
-def pose_huesos(raiz=np.eye(4), R=None, L=None, cabeza=(0, 0, 0), pecho=(0, 0, 0), sentado=0., pies=None, codoR=None, codoL=None):
+def pose_huesos(raiz=np.eye(4), R=None, L=None, cabeza=(0, 0, 0), pecho=(0, 0, 0), sentado=0., pies=None, codoR=None, codoL=None, art=None):
     """R/L: mano en coordenadas del personaje (frente -Y). cabeza/pecho: (giro, inclinación, ladeo) en grados."""
-    B = np.tile(np.eye(4), (17, 1, 1)); base = raiz@T(0, 0, -.40*sentado); gy, gp, gr = pecho; C = sobre(Rz(gy)@Rx(gp)@Ry(gr), (0, 0, 1.0)); hy, hp, hr = cabeza; Cb = C@sobre(Rz(hy)@Rx(hp)@Ry(hr), (0, 0, 1.5)); Ci = np.linalg.inv(C)
+    A_ = art or ART; B = np.tile(np.eye(4), (17, 1, 1)); base = raiz@T(0, 0, -.40*sentado); gy, gp, gr = pecho; C = sobre(Rz(gy)@Rx(gp)@Ry(gr), (0, 0, 1.0)); hy, hp, hr = cabeza; Cb = C@sobre(Rz(hy)@Rx(hp)@Ry(hr), (0, 0, 1.5)); Ci = np.linalg.inv(C)
     for n in ("hips", "spine"): B[HI[n]] = base
     for n in ("chest", "neck"): B[HI[n]] = base@C
     B[HI["head"]] = base@Cb
     for s, x, meta, codo in (("L", 1, L, codoL), ("R", -1, R, codoR)):
-        sh, el, hd = ART["sh"+s], ART["el"+s], ART["hd"+s]
+        sh, el, hd = A_["sh"+s], A_["el"+s], A_["hd"+s]
         meta = V(x*.37, -.10, .74) if meta is None else np.asarray(meta, 'f8'); m = (Ci@np.r_[meta, 1])[:3]; po = V(x*.62, .30, .95) if codo is None else np.asarray(codo, 'f8')
         e, h = ik(sh, None, m, np.linalg.norm(el-sh), np.linalg.norm(hd-el), po); U = np.eye(4); U[:3, :3] = rot_ab(el-sh, e-sh); U[:3, 3] = sh-U[:3, :3]@sh; Fo = np.eye(4); Fo[:3, :3] = rot_ab(hd-el, h-e); Fo[:3, 3] = e-Fo[:3, :3]@el
         B[HI["upperarm."+s]] = base@C@U; B[HI["forearm."+s]] = B[HI["hand."+s]] = base@C@Fo
-        hpj, kn, an = ART["hp"+s], ART["kn"+s], ART["an"+s]
+        hpj, kn, an = A_["hp"+s], A_["kn"+s], A_["an"+s]
         if sentado > 0 or pies is not None:
-            pie = V(x*.15, -.42*sentado, .1+.40*sentado) if pies is None else np.asarray(pies[s], 'f8')+V(0, 0, .40*sentado); k, a_ = ik(hpj, None, pie, .4005, .4005, V(x*.16, -3, 1.2)); Q = np.eye(4); Q[:3, :3] = rot_ab(kn-hpj, k-hpj); Q[:3, 3] = hpj-Q[:3, :3]@hpj; Z = np.eye(4); Z[:3, :3] = rot_ab(an-kn, a_-k); Z[:3, 3] = k-Z[:3, :3]@kn
+            pie = V(x*.15, -.42*sentado, .1+.40*sentado) if pies is None else np.asarray(pies[s], 'f8')+V(0, 0, .40*sentado); k, a_ = ik(hpj, None, pie, np.linalg.norm(kn-hpj), np.linalg.norm(an-kn), V(x*.16, -3, 1.2)); Q = np.eye(4); Q[:3, :3] = rot_ab(kn-hpj, k-hpj); Q[:3, 3] = hpj-Q[:3, :3]@hpj; Z = np.eye(4); Z[:3, :3] = rot_ab(an-kn, a_-k); Z[:3, 3] = k-Z[:3, :3]@kn
             B[HI["thigh."+s]] = base@Q; B[HI["shin."+s]] = base@Z; B[HI["foot."+s]] = base@T(*(a_-an))
         else:
             for n in ("thigh.", "shin.", "foot."): B[HI[n+s]] = base
@@ -118,10 +118,10 @@ class Motor:
         s.sm = c.depth_texture((1024, 1024)); s.sm.compare_func = '<='; s.sm.repeat_x = s.sm.repeat_y = False; s.smf = c.framebuffer(depth_attachment=s.sm)
         s.pf = c.program(vertex_shader=GL_COMUN+'''in vec3 p; in vec3 n; in vec3 col; in vec2 em; in vec2 uv; out vec3 P,N,C; out vec2 E,U; void main(){P=p;N=n;C=col;E=em;U=uv;gl_Position=VP*vec4(p,1.);gl_ClipDistance[0]=dot(corte,vec4(p,1.));}''',
             fragment_shader=GL_COMUN+SOMBRA+'''in vec3 P,N,C; in vec2 E,U; out vec4 o; uniform sampler2D luz; uniform float exp0; uniform float emi; uniform float alfa; uniform vec3 niebla; uniform float kn; uniform sampler2D refl; uniform float krefl; uniform vec2 pant; void main(){vec3 L=texture(luz,U).rgb;L*=mix(1.-ks,1.,sombra(P,N));vec3 c=C*L+C*E.x*emi;if(E.y>.01){vec3 r=reflect(normalize(P-ojo),N);c+=C*E.y*L*(.35+.9*pow(max(r.z*.6+.4,0.),3.));}c*=exp0;if(krefl>0.){vec2 q=gl_FragCoord.xy/pant;float y=1./pant.y;vec3 m=(texture(refl,q).rgb*2.+texture(refl,q+vec2(y*2.,y*3.)).rgb+texture(refl,q-vec2(y*2.,y*3.)).rgb+texture(refl,q+vec2(-y*3.,y*6.)).rgb+texture(refl,q+vec2(y*3.,-y*6.)).rgb)/6.;float f=pow(1.-max(normalize(ojo-P).z,0.),4.);c+=min(m,vec3(6.))*krefl*(.35+1.6*f);}float d=length(P-ojo);c=mix(c,niebla,1.-exp(-d*kn));o=vec4(c,alfa);}''')
-        s.pd = c.program(vertex_shader=GL_COMUN+'''uniform mat4 M; uniform mat4 B[17]; uniform int piel; in vec3 p; in vec3 n; in vec3 col; in vec2 em; in float hu; out vec3 P,N,C; out vec2 E; void main(){mat4 m=piel==1?B[int(hu+.5)]:M;vec4 q=m*vec4(p,1.);P=q.xyz;N=transpose(inverse(mat3(m)))*n;C=col;E=em;gl_Position=VP*q;gl_ClipDistance[0]=dot(corte,q);}''',
-            fragment_shader=GL_COMUN+SH+SOMBRA+'''in vec3 P,N,C; in vec2 E; out vec4 o; uniform float exp0; uniform float alfa; uniform vec3 borde; uniform vec3 tinte; uniform float plano; uniform vec3 niebla; uniform float kn; void main(){vec3 n=normalize(N);vec3 v=normalize(ojo-P);vec3 L=irr(n)*mix(1.-ks,1.,sombra(P,n));if(plano>0.)L=vec3(plano);vec3 c=C*tinte*(L+E.x);float f=pow(1.-max(dot(n,v),0.),3.);c+=borde*f*max(.25+n.z*.75,0.);if(E.y>.01){vec3 r=reflect(-v,n);c+=C*E.y*irr(r)*(.5+1.6*pow(max(r.z,0.),6.));}c*=exp0;float d=length(P-ojo);c=mix(c,niebla,1.-exp(-d*kn));o=vec4(c,alfa);}''')
+        s.pd = c.program(vertex_shader=GL_COMUN+'''uniform mat4 M; uniform mat4 B[17]; uniform int piel; in vec3 p; in vec3 n; in vec3 col; in vec2 em; in float hu; out vec3 P,N,C; out vec2 E; mat4 hueso(float x){int k=int(x+.5);mat4 a=B[k%32];float w=float(k/1024)/8.;return w>0.?a*(1.-w)+B[(k/32)%32]*w:a;} void main(){mat4 m=piel==1?hueso(hu):M;vec4 q=m*vec4(p,1.);P=q.xyz;N=transpose(inverse(mat3(m)))*n;C=col;E=em;gl_Position=VP*q;gl_ClipDistance[0]=dot(corte,q);}''',
+            fragment_shader=GL_COMUN+SH+SOMBRA+'''in vec3 P,N,C; in vec2 E; out vec4 o; uniform float exp0; uniform float alfa; uniform vec3 borde; uniform vec3 tinte; uniform float plano; uniform vec3 niebla; uniform float kn; uniform int facetas; void main(){vec3 n=normalize(N);vec3 v=normalize(ojo-P);if(facetas==1){vec3 g=normalize(cross(dFdx(P),dFdy(P)));n=dot(g,v)<0.?-g:g;}vec3 L=irr(n)*mix(1.-ks,1.,sombra(P,n));if(plano>0.)L=vec3(plano);vec3 c=C*tinte*(L+E.x);float f=pow(1.-max(dot(n,v),0.),3.);c+=borde*f*max(.25+n.z*.75,0.);if(E.y>.01){vec3 r=reflect(-v,n);c+=C*E.y*irr(r)*(.5+1.6*pow(max(r.z,0.),6.));}c*=exp0;float d=length(P-ojo);c=mix(c,niebla,1.-exp(-d*kn));o=vec4(c,alfa);}''')
         s.ps = c.program(vertex_shader='''#version 330
-uniform mat4 LVP; uniform mat4 M; uniform mat4 B[17]; uniform int piel; in vec3 p; in float hu; void main(){mat4 m=piel==1?B[int(hu+.5)]:M;gl_Position=LVP*m*vec4(p,1.);}''', fragment_shader='#version 330\nvoid main(){}')
+uniform mat4 LVP; uniform mat4 M; uniform mat4 B[17]; uniform int piel; in vec3 p; in float hu; mat4 hueso(float x){int k=int(x+.5);mat4 a=B[k%32];float w=float(k/1024)/8.;return w>0.?a*(1.-w)+B[(k/32)%32]*w:a;} void main(){mat4 m=piel==1?hueso(hu):M;gl_Position=LVP*m*vec4(p,1.);}''', fragment_shader='#version 330\nvoid main(){}')
         VS = '#version 330\nout vec2 u; void main(){vec2 q=vec2((gl_VertexID<<1)&2,gl_VertexID&2);u=q;gl_Position=vec4(q*2.-1.,.99999,1.);}'
         s.pc = c.program(vertex_shader=VS, fragment_shader='#version 330\nin vec2 u; out vec4 o; uniform mat4 iVP; uniform vec3 ojo; uniform sampler2D lut; uniform float exp0; void main(){vec4 a=iVP*vec4(u*2.-1.,1.,1.);vec3 d=normalize(a.xyz/a.w-ojo);o=vec4(texture(lut,vec2(clamp(d.z,0.,1.),.5)).rgb*exp0,1.);}')
         s.pb = c.program(vertex_shader=VS, fragment_shader='''#version 330
@@ -167,7 +167,7 @@ c+=texture(bl,u).rgb*kbl;c=agx(c*tin);vec2 q=u-.5;c*=1.-vin*dot(q,q)*1.6;float g
             for x in sorted(e.dib, key=lambda q: q["alfa"] < .99):
                 if x["alfa"] < .99: c.enable(c.BLEND); des.depth_mask = False
                 else: c.disable(c.BLEND); des.depth_mask = True
-                s._uni(p, x); M0 = x["M"] if x["B"] is None else x["B"][2]; p['sh'].write((s._sh(S, M0[:3, 3]+V(0, 0, x["dz"]))*x["kl"]).astype('f4').tobytes()); p['alfa'] = x["alfa"]; p['borde'] = x["borde"] if x["borde"] is not None else e.borde; p['tinte'] = x["tinte"]; p['plano'] = x["plano"]; p['ks'] = e.ks if x["som"] else 0.; s.malla(x["k"], x["f"])[0].render()
+                s._uni(p, x); M0 = x["M"] if x["B"] is None else x["B"][2]; p['sh'].write((s._sh(S, M0[:3, 3]+V(0, 0, x["dz"]))*x["kl"]).astype('f4').tobytes()); p['alfa'] = x["alfa"]; p['borde'] = x["borde"] if x["borde"] is not None else e.borde; p['tinte'] = x["tinte"]; p['plano'] = x["plano"]; p['facetas'] = int(x.get("fac", 0)); p['ks'] = e.ks if x["som"] else 0.; s.malla(x["k"], x["f"])[0].render()
             c.disable(c.BLEND); des.depth_mask = True
         if S: S["lut"].use(0); s.pc['lut'] = 0; s.pc['iVP'].write(mat(np.linalg.inv(VP))); s.pc['ojo'] = tuple(e.ojo); s.pc['exp0'] = e.exp*e.kcielo; s.fb.depth_mask = False; c.disable(c.DEPTH_TEST); s.nada.render(moderngl.TRIANGLES, vertices=3); c.enable(c.DEPTH_TEST); s.fb.depth_mask = True
         c.enable_direct(0x3000); c.blend_func = c.SRC_ALPHA, c.ONE_MINUS_SRC_ALPHA

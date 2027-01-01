@@ -249,6 +249,12 @@ _L = {}
 def abre_elenco(ruta):
     L = cargar_luo(ruta); m = Malla(); m.d.append(L["a"]); _L["luo"] = m
     for n, (c, x) in ELENCO.items(): _L[n] = persona(dict(L, a=L["a"], mat=np.where(np.isin(L["mat"], ("hair", "eye")), "X", L["mat"])), c, None); M = _L[n]; a = M.d[0]; keep = ~((a[:, 11] == hd) & np.isin(_mats_vivos(L), ("hair", "eye"))) ; t = np.repeat(keep.reshape(-1, 3).all(1), 3); M.d[0] = a[t]; x(M)
+    f2 = os.path.join(os.path.dirname(ruta), "luo2.npz")
+    if os.path.exists(f2):                            # diseño nuevo de Luo; el resto del elenco usa el cuerpo anterior
+        z = np.load(f2); ART2.update({str(n): v for n, v in zip(z["artn"], z["art"])})
+        for n in z.files:
+            if n.startswith("luo"): m = Malla(); m.d.append(z[n]); _L[n] = m
+ART2 = {}
 def _mats_vivos(L): m, h = L["mat"], L["h"]; ok = ~((h == hd) & np.isin(m, ("silver", "grey", "boot"))); t = np.repeat(ok.reshape(-1, 3).all(1), 3); return m[t]
 REP = dict(mesa=((-.2, -.5, 1.2), (.2, -.52, 1.2)), explica=((-.3, -.44, 1.42), (.2, -.52, 1.2)), dos=((-.36, -.42, 1.36), (.36, -.42, 1.36)), dedo=((-.27, -.34, 1.56), (.2, -.52, 1.2)), senala=((-.12, -.56, 1.42), (.2, -.52, 1.2)), piensa=((-.05, -.24, 1.47), (.18, -.42, 1.2)), junta=((-.05, -.42, 1.3), (.05, -.42, 1.3)), izq=((-.2, -.5, 1.2), (.34, -.42, 1.44)), abajo=(None, None), cintura=((-.3, -.1, 1.0), (.3, -.1, 1.0)), cabeza=((-.13, -.2, 1.6), (.13, -.2, 1.6)), abre=((-.52, -.2, 1.25), (.52, -.2, 1.25)), saluda=((-.42, -.2, 1.72), (.2, -.52, 1.2)), volante=((-.17, -.48, 1.3), (.17, -.48, 1.3)), telefono=((-.1, -.36, 1.38), (.12, -.36, 1.36)), repara=((-.12, -.5, 1.18), (.16, -.5, 1.05)), cruza=((.14, -.2, 1.2), (-.14, -.24, 1.24)), arriba=((-.34, -.1, 1.85), (.34, -.1, 1.85)))
 def _p(r, i): q = REP[r][i] if isinstance(r, str) else r[i]; return V(-.37 if i == 0 else .37, -.10, .74) if q is None else V(*q)
@@ -267,9 +273,9 @@ def habla(T):
         if 0 <= k < len(VOZ): a, b = VOZ[k][:2]; x = (T-a)/max(.26, b-a+.08); y += math.sin(math.pi*lim(x))*(.6+.4*math.sin(k*2.3)) if 0 <= x <= 1 else 0
     return y
 def actor(e, n, p=(0, 0, 0), rz=0, plan="abajo", mira=(0, 0, 0), sentado=0., voz=False, pies=None, pecho=(0, 0, 0), t=None, borde=None, tam=1., tinte=(1, 1, 1), M=None, codos=(None, None), s=0, plano=0.):
-    t = e.t if t is None else t; s = s or (hash(n) % 97 if False else sum(map(ord, n)) % 17); R, L = gesto(t, [(0, plan)]) if isinstance(plan, str) or (isinstance(plan, tuple) and len(plan) == 2 and not isinstance(plan[0], (int, float)) and (plan[0] is None or len(plan[0]) == 3)) else gesto(t, plan)
-    b = math.sin(t*1.9+s)*.006; v = habla(e.T) if voz else 0; R = R+V(0, -.012*v, b*1.5+.022*v); L = L+V(0, 0, b*1.5+.012*v); cab = (mira[0]+2.2*ruido(t*.6, s)+(1.5*v if voz else 0), mira[1]+1.2*ruido(t*.5, s+3)-(4.2*v if voz else 0), mira[2]+1.2*ruido(t*.4, s+7)); raiz = (np.eye(4) if M is None else M)@T(p[0], p[1], p[2]+b*.5)@Rz(rz)@Es(tam)
-    B = pose_huesos(raiz, R, L, cab, (pecho[0], pecho[1]+b*60-(1.0*v if voz else 0), pecho[2]), sentado, pies, *codos); e.pon(("act", n), _L[n], B[0]*0, B=B, borde=borde, tinte=tinte, dz=.9*tam, plano=plano); return B
+    nuevo = bool(ART2) and n.startswith("luo"); t = e.t if t is None else t; s = s or (hash(n) % 97 if False else sum(map(ord, n)) % 17); R, L = gesto(t, [(0, plan)]) if isinstance(plan, str) or (isinstance(plan, tuple) and len(plan) == 2 and not isinstance(plan[0], (int, float)) and (plan[0] is None or len(plan[0]) == 3)) else gesto(t, plan)
+    b = math.sin(t*1.9+s)*.006; v = habla(e.T) if voz else 0; R = R+V(0, -.012*v, b*1.5+.022*v); L = L+V(0, 0, b*1.5+.012*v); cab = (mira[0]+2.2*ruido(t*.6, s)+(1.5*v if voz else 0), mira[1]+1.2*ruido(t*.5, s+3)-(4.2*v if voz else 0), mira[2]+1.2*ruido(t*.4, s+7)); pies = dict(L=V(.185, -.01, .1), R=V(-.185, -.01, .1)) if nuevo and pies is None and not sentado else pies; raiz = (np.eye(4) if M is None else M)@T(p[0], p[1], p[2]+b*.5)@Rz(rz)@Es(tam)
+    B = pose_huesos(raiz, R, L, cab, (pecho[0], pecho[1]+b*60-(1.0*v if voz else 0), pecho[2]), sentado, pies, *codos, art=ART2 if nuevo else None); e.pon(("act", n), _L[n], B[0]*0, B=B, borde=borde, tinte=tinte, dz=.9*tam, plano=plano); e.dib[-1]["fac"] = nuevo; return B
 def camina(t, v=1.2, paso=.62):
     f = t*v/paso*math.pi; S = lambda q: V(0, -.30*math.sin(q), .1+.13*max(0, math.cos(q))); a, b = S(f), S(f+math.pi); return dict(L=a+V(.13, 0, 0), R=b+V(-.13, 0, 0)), ((-.38, -.12-.2*math.sin(f), .84), (.38, -.12+.2*math.sin(f), .84))
-def mano(B, lado): return (B[HI["hand."+lado]]@np.r_[ART["hd"+lado], 1])[:3]
+def mano(B, lado, art=None): return (B[HI["hand."+lado]]@np.r_[(art or ART)["hd"+lado], 1])[:3]

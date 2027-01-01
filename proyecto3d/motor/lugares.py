@@ -33,6 +33,48 @@ def arbol(k, x, y, e=1, c=("#4C9A55", "#5DB063"), rnd=random):
     k.cil((x, y, .6*e), .1*e, 1.2*e, m_("#7A5236", .9), 7, r2=.07*e)
     for i in range(5): k.ico((x+rnd.uniform(-.4, .4)*e, y+rnd.uniform(-.3, .3)*e, (1.5+i*.22)*e), rnd.uniform(.42, .62)*e, m_(c[i % len(c)], .9))
 
+def nucleo(k):
+    """Estudio negro y rojo para los anuncios de Dante's: aro de neón, circuitos y piso brillante."""
+    cielo([(0, "#050507"), (1, "#020203")], .4); k.caja((0, -1, -.025), (16, 13, .05), m_("#131317", .25)); w = m_("#15151A", .8); w2 = m_("#1D1D24", .75); rj = m_("#FF1A1F", .5, 7); rj2 = m_("#FF2A2A", .5, 3); bl = m_("#E9ECF5", .5, 3)
+    for i in range(15): k.caja((-7+i, 3.9+(.12 if i % 2 else 0), 5), (.96, .2, 10), w if i % 2 else w2)
+    for s_ in (-1, 1):
+        for j in range(7): k.caja((s_*(5.6+(.12 if j % 2 else 0)), 3.2-j*1.3, 5), (.2, 1.26, 10), w if j % 2 else w2)
+        k.caja((s_*3.1, 3.5, 5), (.34, .34, 10), m_("#26262E", .6)); k.caja((s_*3.1, 3.31, 5), (.05, .04, 10), rj); k.caja((s_*5.35, .2, 4), (.05, .05, 8), rj2)
+    def aro(R_, z, y, m, r, a0=0, a1=360, n=64):
+        P_ = [(R_*math.cos(R(a0+(a1-a0)*i/n)), y, z+R_*math.sin(R(a0+(a1-a0)*i/n))) for i in range(n+1)]
+        for a, b in zip(P_, P_[1:]): k.tubo(a, b, r, m, v=6)
+    aro(1.72, 1.75, 3.35, rj, .035); aro(1.88, 1.75, 3.4, bl, .01, 20, 160); aro(1.88, 1.75, 3.4, bl, .01, 200, 340)
+    for s_ in (-1, 1):                                  # circuitos como los del logo
+        for i, (z, l, d, m) in enumerate(((2.5, .55, .35, rj2), (2.25, .35, .25, bl), (1.95, .65, -.1, rj2), (1.55, .5, .1, rj2), (1.3, .3, -.3, bl), (1.0, .6, -.35, rj2))):
+            x0 = 1.95; p = [(s_*x0, 3.62, z), (s_*(x0+l*.5), 3.62, z), (s_*(x0+l*.5+abs(d)*.6), 3.62, z+d), (s_*(x0+l*.6+abs(d)*.6+.12), 3.62, z+d)]
+            for a, b in zip(p, p[1:]): k.tubo(a, b, .012, m, v=5)
+            k.cil(p[-1], .04, .03, m, 12, r90)
+    for z in (4.2, 5.6, 7.0, 8.4): k.caja((0, 3.72, z), (6, .04, .05), rj2)
+    for x, y, l in ((-1.5, -1, 9), (1.5, -1, 9)): k.caja((x, y, .003), (.025, l, .006), rj2)
+    k.cil((0, 0, .02), 1.0, .04, m_("#1B1B21", .35), 48); aro2 = [(1.02*math.cos(R(i*7.5)), 1.02*math.sin(R(i*7.5)), .03) for i in range(49)]; [k.tubo(a, b, .012, rj, v=5) for a, b in zip(aro2, aro2[1:])]
+    area((-2.6, -3.4, 3.6), (0, 0, 1.2), 1.6, 300, "#FFF1E6"); area((2.9, 1.9, 2.9), (0, 0, 1.3), 1.0, 260, "#FF4A40"); area((-2.9, 1.9, 2.9), (0, 0, 1.3), 1.0, 120, "#BFD0FF"); area((0, -2.5, 5.5), (0, 0, .5), 3, 120, "#FFFFFF")
+    return dict(sondas=[(0, 0, 1.2), (-.9, 0, 1.2), (.9, 0, 1.2), (0, -1.2, 1.2), (0, 0, 3.0)])
+def tienda(k):
+    """Negocio pequeño, cerrado y de noche: mostrador, estantes, reloj y letrero de cerrado."""
+    rnd = random.Random(9); cielo([(0, "#1B2550"), (1, "#070A18")], .35); cuarto(k, -3, 3, 2.2, 3.0, "#3A4160", ("#4A4038", "#433A33"), -4.2, "#20222E", "#22242E", .5)
+    wd, wo = m_("#7B4E30", .5), m_("#5A3822", .6)
+    for z in (.95, 1.42, 1.89, 2.36):
+        k.caja((-.2, 1.98, z), (4.6, .36, .04), wd); x = -2.4
+        while x < 1.95:
+            t = rnd.choice("cbl"); c = m_(rnd.choice(("#C9433B", "#E0A93B", "#3E7D9E", "#E8E2D4", "#4E9E6A", "#8E6FA8", "#D9743A")), .7); a = rnd.uniform(.1, .2); h = rnd.uniform(.18, .34)
+            if t == "c": k.caja((x+a/2, 1.97, z+.02+h/2), (a, .2, h), c)
+            elif t == "b": a = .09; k.cil((x+a/2, 1.97, z+.02+h*.36), .042, h*.72, c, 10); k.cil((x+a/2, 1.97, z+.02+h*.86), .018, h*.28, c, 8)
+            else: k.cil((x+a/2, 1.97, z+.02+.08), a/2, .16, c, 14)
+            x += a+rnd.uniform(.015, .05)
+    for x in (-2.52, 2.12): k.caja((x, 1.98, 1.3), (.05, .38, 2.6), wo)
+    k.caja((0, -.1, .5), (3.6, .6, 1.0), wo); k.caja((0, -.12, 1.02), (3.8, .74, .05), wd); [k.caja((-1.5+i*.6, -.41, .5), (.5, .02, .8), wd) for i in range(6)]
+    k.caja((1.15, -.02, 1.14), (.42, .36, .2), m_("#2A2C35", .6)); k.caja((1.15, .1, 1.33), (.36, .04, .24), m_("#15161B", .5), (R(-12), 0, 0)); k.caja((1.15, -.2, 1.07), (.38, .06, .05), m_("#8A93A6", .5))
+    k.maceta((-1.35, 0, 1.045), .5, "#3E7D55", "#D9D2C5", rnd)
+    k.cil((1.95, 2.12, 2.72), .0, .01, wd, 4); k.cil((0, 1.72, 2.70), .235, .05, m_("#E8ECF4", .5, .5), 32, r90); k.cil((0, 1.76, 2.70), .262, .05, m_("#15161B", .5), 32, r90)   # 11:00
+    ng = m_("#15161B", .5); k.tubo((0, 1.685, 2.70), (0, 1.685, 2.885), .009, ng); k.tubo((0, 1.68, 2.70), (-.06, 1.68, 2.804), .013, m_("#C9302C", .5)); k.caja((0, 1.95, 2.70), (.05, .4, .05), ng)
+    k.caja((-1.55, .9, 2.05), (1.24, .05, .42), m_("#1A0C0E", .6)); k.texto("CERRADO", .23, (-1.55, .85, 1.97), m_("#FF3B3B", .5, 7)); [k.tubo((x, .9, 2.26), (x, .9, 3.0), .008, ng) for x in (-2.0, -1.1)]
+    area((-2.6, -3.2, 2.7), (0, .5, 1.0), 1.6, 70, "#7F9BFF"); area((0, -.7, 2.9), (0, -.1, 1.0), .5, 26, "#FFC58A"); area((2.6, -2, 2.6), (0, 1.9, 1.5), 1, 30, "#9FB0FF")
+    return dict(sondas=[(0, -.15, 1.4), (.6, -.9, 1.3), (-.6, -.9, 1.3)])
 def estudio(k):
     """Estudio nocturno del presentador: escritorio, micrófono, luz cálida y ciudad de fondo."""
     rnd = random.Random(4); cielo([(0, "#3B3A66"), (.15, "#1C2145"), (.7, "#0C1026")], .7)
@@ -236,4 +278,4 @@ def sala(k, lujo=False):
     return dict(sondas=[(0, -.1, 1.2), (0, -.1, .8), (.4, -.7, .95), (-.4, -.7, .95), (-1, 0, 1.2), (1.1, 0, 1.2)])
 def sala_bruno(k): return sala(k, True)
 
-LARGOS = dict(estudio=estudio, datos=datos, calle=calle, campus=campus, guru=guru, taller=taller, terreno=terreno, casino=casino, sala=sala, sala_bruno=sala_bruno)
+LARGOS = dict(nucleo=nucleo, tienda=tienda, estudio=estudio, datos=datos, calle=calle, campus=campus, guru=guru, taller=taller, terreno=terreno, casino=casino, sala=sala, sala_bruno=sala_bruno)
