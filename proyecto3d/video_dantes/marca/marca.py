@@ -8,7 +8,7 @@ LETRAS = [
  "M1300 52L1336 90Q1336 146 1282 180Q1301 146 1291 110L1264 90Z",
  "M1341 210L1438 165L1499 215L1452 244L1419 208L1403 220L1403 277L1414 288L1475 262Q1500 279 1511 300L1511 378L1406 433Q1381 400 1325 382L1383 347L1433 385L1449 376L1449 312L1436 302L1372 328L1341 292Z"]
 CURSOR = "M1573 394L1697 394L1663 428L1539 428Z"
-RO, AZ, FO, BL, GR, LI = "#E3161F", "#3D83FF", "#0A1122", "#EFEBE3", "#98A1B5", "#2A3348"
+RO, AZ, FO, BL, GR, LI = "#3F7DFF", "#B4CEFF", "#0A1122", "#EFEBE3", "#98A1B5", "#2A3348"
 def logo(w, letras=RO, cur=AZ, x=0, y=0, extra=""):
     k = w/(1697-163); h = (433-52)*k; return f'<svg {extra} width="{w}" height="{h:.1f}" viewBox="163 52 1534 381" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Dante\'s"><path fill="{letras}" fill-rule="evenodd" d="{"".join(LETRAS)}"/><path fill="{cur}" d="{CURSOR}"/></svg>'
 CSS = f"""@font-face{{font-family:Archivo;src:url(archivo.woff2);font-weight:100 900;font-stretch:62% 125%}}
