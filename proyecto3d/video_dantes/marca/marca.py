@@ -26,3 +26,4 @@ Q = doc(f"""@page{{size:1080px 1080px;margin:0}}body{{width:1080px;height:1080px
 .p{{position:absolute;left:80px;right:80px;bottom:76px}}.p div{{font-size:29px;margin-bottom:10px}}.p strong{{display:block;font-size:108px;line-height:.9;font-weight:700;font-stretch:104%;letter-spacing:-.025em;white-space:nowrap}}""",
  logo(920)+f'<p class=s>Servicios digitales</p><ul>{filas()}</ul><div class=p><div>Escríbenos por WhatsApp</div><strong class=n>(829) 385-5865</strong></div>')
 open("horizontal.html", "w").write(H); open("cuadrado.html", "w").write(Q); open("logo.svg", "w").write(logo(1534)); open("logo_negro.svg", "w").write(logo(1534, "#111", "#111")); open("logo_blanco.svg", "w").write(logo(1534, "#fff", "#fff"))
+open("video_letras.svg", "w").write(logo(1534, RO, "none")); open("video_cursor.svg", "w").write(logo(1534, "none", AZ))

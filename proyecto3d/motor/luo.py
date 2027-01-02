@@ -8,9 +8,9 @@ for s, x in (("L", 1), ("R", -1)): ART.update({"sh"+s: V(x*.185, 0, 1.375), "el"
 COL = dict(piel="#E0AC82", pielo="#B98560", pelo="#B9B3C2", pelo2="#9A94A8", rojo="#8F2429", rojo2="#6E181D", rojo3="#A12E32", negro="#1E1F23", negro2="#15161A", pant="#2B2B2F", rod="#1B1D22", bota="#26262A", suela="#17171A", gris="#6A6B70", plata="#D4D2D8", plata2="#9C9AA3", ojo="#08080A", guante="#212226")
 COL.update(forro=COL["rojo2"], canto=COL["rojo3"], cejas=COL["piel"]); NEON = (0, 0); UNIFORME = False
 def uniforme_dantes():
-    """Uniforme del personaje de Dante's: pelo negro, chaqueta negra con circuitos rojos y audífonos con luz."""
+    """Uniforme del personaje de Dante's: pelo negro, chaqueta negra con circuitos azules y audífonos con luz."""
     global NEON, UNIFORME
-    UNIFORME, NEON = True, (2.0, 0); COL.update(pelo="#23232B", pelo2="#17171D", rojo="#2A2B33", rojo2="#1C1D23", rojo3="#383A45", forro="#8C161B", canto="#FF2226", negro="#131317", plata="#30313A", plata2="#1D1E24", neon="#FF2226", guante="#26272E")
+    UNIFORME, NEON = True, (2.0, 0); COL.update(pelo="#23232B", pelo2="#17171D", rojo="#2A2B33", rojo2="#1C1D23", rojo3="#383A45", forro="#16389C", canto="#2B66FF", negro="#131317", plata="#30313A", plata2="#1D1E24", neon="#2B66FF", guante="#26272E")
 def hexl(h): h = h.lstrip('#'); return tuple((int(h[i:i+2], 16)/255)**2.2 for i in (0, 2, 4))
 def hue(a, b=None, w=0.):
     """Un hueso, o mezcla de dos (w = peso del segundo), en un solo número."""
