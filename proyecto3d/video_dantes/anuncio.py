@@ -4,7 +4,7 @@ import sys, os, json, subprocess, bisect
 AQ = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, AQ+"/../motor")
 from piezas import *
 import piezas as Z
-SETS = os.environ.get("SETS", "/tmp/claude-0/s/947719347072/scratchpad/v6/sets"); J = json.load(open(AQ+"/tiempos.json")); PAL, LIN, TOTAL = J["palabras"], J["lineas"], J["total"]; VOZ[:] = [(a, b) for a, b, _, _ in PAL]; RO, BL, GR = "#4C88FF", "#F3F4F8", "#B9BCC8"; K_ = 1920/1080
+SETS = os.environ.get("SETS", "/tmp/claude-0/s/947719347072/scratchpad/v6/sets"); J = json.load(open(AQ+"/tiempos.json")); PAL, LIN, TOTAL = J["palabras"], J["lineas"], J["total"]; VOZ[:] = [(a, b) for a, b, _, _ in PAL]; RO, BL, GR = "#6EA2FF", "#F3F4F8", "#B9BCC8"; K_ = 1920/1080
 def pal(i, tx, n=1):
     for a, b, p, l in PAL:
         if l == i and p.lower().strip("¿¡.,:;?!").startswith(tx):
@@ -78,7 +78,7 @@ def ojos_robot(e, M, t, feliz=0.):
     if feliz > 0: bl(e, M, (0, -.212, .295), (.12*feliz, .012, .016), "#8FB4FF", 2.)
 # ---------- ambiente ----------
 def nuc(e, **k):
-    e.lugar = "nucleo"; d = dict(exp=1.65, espejo=.5, borde=(.07, .17, .55), bloom=.22, ks=.55, vin=.4, radio=2.2, dof=0.); d.update(k); [setattr(e, a, v) for a, v in d.items()]; e.centro = V(0, 0, 1.)
+    e.lugar = "nucleo"; d = dict(exp=1.65, espejo=.5, borde=(.07, .17, .55), bloom=.15, emi=.6, ks=.55, vin=.4, radio=2.2, dof=0.); d.update(k); [setattr(e, a, v) for a, v in d.items()]; e.centro = V(0, 0, 1.)
 def tie(e, **k):
     e.lugar = "tienda"; d = dict(exp=3.4, espejo=.25, borde=(.10, .13, .24), bloom=.25, ks=.5, vin=.55, radio=1.6, dof=.7); d.update(k); [setattr(e, a, v) for a, v in d.items()]; e.centro = V(0, -.2, 1.1)
 def cam(e, t, d, o0, b0, f0, o1=None, b1=None, f1=None, m=.010, lin=False, giro=0):
@@ -200,7 +200,7 @@ def g1(e, t, d, T_):
 def h1(e, t, d, T_):
     i0 = TOM[12][0]; nuc(e, exp=1.5, emi=.3); cam(e, t, d, (.5, -4.7, 1.15), (0, 0, 1.78), 38, (0, -4.3, 1.20), (0, 0, 1.78), 38); es = pal(7, "escr")-i0
     actor(e, "luod_s" if t > es-.1 else "luod", (0, 0, .04), 0, [(0, CR), (es, ((-.20, -.42, 1.36), (.27, -.10, .98)))], (0, -2, 0), voz=True); particulas(e, t); u = rebote(t, .02, .45); logo(e, 540, 420, 940, lim(t/.12), .8+.2*u); tx(e, "SERVICIOS DIGITALES", 540, 640, 54, BL, sale(t, .3, .3), peso="Bold"); piso2d(e, .95)
-    for i, s in enumerate(("PÁGINAS WEB", "CHATBOTS CON IA", "SOFTWARE")): a = sale(t, .9+i*.18, .3); tx(e, s, (190, 540, 890)[i], 1585, 34, GR, a, peso="Bold")
+    for i, s in enumerate(("PÁGINAS WEB", "CHATBOTS CON IA", "SOFTWARE")): a = sale(t, .9+i*.18, .3); tx(e, s, (187, 540, 870)[i], 1585, 34, GR, a, peso="Bold")
     v = rebote(t, es-.05, .4)
     if v > 0: tx(e, "ESCRÍBENOS POR *WHATSAPP*", 540, 1330, 54, BL, lim(v), esc=.8+.2*v); boton(e, 1455, "(829) 385-5865", lim(v), 940, 92, .8+.2*v+.012*math.sin(t*6))
     e.osc = 1-rampa(T_, TOTAL-.35, TOTAL-.02)
